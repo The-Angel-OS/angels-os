@@ -33,17 +33,24 @@ export function SidebarChat({
   // Try ChatProvider context first (persistent LEO DM)
   const chatCtx = useChatContext()
 
-  // Fallback: direct useChat for when no provider is available
-  const directChat = useChat(spaceId, channelSlug)
-
   // Determine which state source to use
   const hasProvider = chatCtx !== null
   const leoDM = chatCtx?.leoDMChannel
 
-  // If provider is available and has LEO DM, navigate to it on mount
+  // Fallback: direct useChat ONLY when no ChatProvider is mounted (avoid
+  // background polling against #general when ChatProvider is active).
+  const directChat = useChat(hasProvider ? undefined : spaceId, channelSlug)
+
+  // If provider is available and has LEO DM, default to it on mount (unless a
+  // Spaces deep-link URL is currently active) so the LEO sidebar always opens
+  // on the exact same private `dm-{userId}-leo` channel as the brochure bubble.
   useEffect(() => {
     if (hasProvider && leoDM && chatCtx) {
-      chatCtx.switchChannel(leoDM.slug)
+      const onSpacesDeepLink =
+        typeof window !== 'undefined' && /\/dashboard\/spaces\/\d+\//.test(window.location.pathname)
+      if (!onSpacesDeepLink) {
+        chatCtx.switchChannel(leoDM.slug)
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasProvider, leoDM?.slug])
@@ -102,7 +109,21 @@ export function SidebarChat({
     <>
       {/* Toggle Button — always visible */}
       <button
-        onClick={() => setIsExpanded(!isExpanded)}
+        onClick={() => {
+          const next = !isExpanded
+          setIsExpanded(next)
+          // Whenever the LEO sidebar is opened outside a Spaces deep-link, ensure it
+          // lands on the user's canonical private `dm-{userId}-leo` channel (synced
+          // with the brochure FloatingBubble) instead of a stale #general channel.
+          if (next && hasProvider && leoDM && chatCtx) {
+            const onSpacesDeepLink =
+              typeof window !== 'undefined' &&
+              /\/dashboard\/spaces\/\d+\//.test(window.location.pathname)
+            if (!onSpacesDeepLink && chatCtx.activeChannelSlug !== leoDM.slug) {
+              chatCtx.switchChannel(leoDM.slug)
+            }
+          }
+        }}
         className={`fixed right-0 top-1/2 z-40 -translate-y-1/2 flex items-center justify-center rounded-l-lg border border-r-0 border-border bg-background shadow-md transition-colors hover:bg-muted active:bg-muted/80 ${
           isMobile ? 'h-14 w-10' : 'h-12 w-8'
         }`}
@@ -240,7 +261,7 @@ export function SidebarChat({
           <MessageInput
             onSend={sendMessage}
             disabled={isLoading}
-            spaceId={activeSpaceId}
+            spaceId={isLeoDM && leoDM?.spaceId ? leoDM.spaceId : activeSpaceId}
             channelSlug={activeChannel}
             tenantId={tenantId}
             placeholder={`Ask LEO anything...`}

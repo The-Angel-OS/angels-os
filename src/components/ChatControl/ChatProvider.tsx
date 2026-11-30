@@ -146,12 +146,15 @@ export function ChatProvider({
   // DM messages were invisible because useChat queried the wrong space.
   const effectiveSpaceId = useMemo(() => {
     if (!activeChannelSlugLocal) return activeSpaceId
+    if (leoDMChannel && activeChannelSlugLocal === leoDMChannel.slug) {
+      return leoDMChannel.spaceId || dmSpaceId || activeSpaceId
+    }
     const isDM = dmChannels.find((c) => c.slug === activeChannelSlugLocal)
     // Route to the DM channel's OWN home (post-fold: the AI Bus; pre-fold: the
     // legacy DM space) — each DM row carries its spaceId, so this survives the fold.
     if (isDM) return isDM.spaceId || dmSpaceId || activeSpaceId
     return activeSpaceId
-  }, [activeChannelSlugLocal, activeSpaceId, dmSpaceId, dmChannels])
+  }, [activeChannelSlugLocal, activeSpaceId, dmSpaceId, dmChannels, leoDMChannel])
 
   // The core useChat hook drives messages/channels for the effective space+channel.
   // channelSpaceId is always the visually-active space so the sidebar channel list
@@ -159,7 +162,11 @@ export function ChatProvider({
   // dmSlugs: a DM's slug is never in the active space's channel list (it lives in
   // the AI Bus), so useChat's resolved-channel gate has to be told about them or
   // it refuses to load any DM's history.
-  const dmSlugs = useMemo(() => dmChannels.map((c) => c.slug), [dmChannels])
+  const dmSlugs = useMemo(() => {
+    const set = new Set(dmChannels.map((c) => c.slug))
+    if (leoDMChannel?.slug) set.add(leoDMChannel.slug)
+    return Array.from(set)
+  }, [dmChannels, leoDMChannel])
   const chat = useChat(
     effectiveSpaceId || undefined,
     undefined,
@@ -241,11 +248,16 @@ export function ChatProvider({
             })
             const leoData = leoRes.ok ? await leoRes.json() : null
             if (leoData?.channel) {
-              const leoSpaceId = dmSpaceId || String(
+              // IMPORTANT: Prefer `leoData.dmSpaceId` (the channel's ACTUAL home space
+              // returned by /api/dm/find-or-create) over the current portal's `dmSpaceId`
+              // prop! A user's private `dm-{userId}-leo` channel is global across portals,
+              // so using the current portal's DM space caused the dashboard sidebar to query
+              // a different space than the brochure FloatingBubble on other portals.
+              const rawChannelSpace =
                 typeof leoData.channel.space === 'object'
                   ? leoData.channel.space?.id
-                  : leoData.channel.space,
-              )
+                  : leoData.channel.space
+              const leoSpaceId = String(leoData.dmSpaceId || rawChannelSpace || dmSpaceId || '')
               const leoCh: ChatChannel = {
                 id: String(leoData.channel.id),
                 name: leoData.channel.name || 'LEO',
