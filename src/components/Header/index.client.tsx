@@ -504,6 +504,14 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
                                         />
                                       ) : null}
                                       <span className={cn('min-w-0 truncate text-start', c.image && 'normal-case')}>{c.link?.label}</span>
+                                      {c.membersOnly && (
+                                        <span
+                                          className="ml-auto shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400"
+                                          title="Members-only page"
+                                        >
+                                          Members
+                                        </span>
+                                      )}
                                     </Link>
                                   </NavigationMenuLink>
                                 </li>
@@ -524,7 +532,15 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
                             href={resolveHref(item.link)}
                             {...(item.link.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                           >
-                            {item.link.label}
+                            <span>{item.link.label}</span>
+                            {item.membersOnly && (
+                              <span
+                                className="ml-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-500"
+                                title="Members-only page"
+                              >
+                                Members
+                              </span>
+                            )}
                           </Link>
                         </NavigationMenuLink>
                       </NavigationMenuItem>

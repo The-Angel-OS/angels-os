@@ -842,7 +842,17 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
             linkItem('Creator Examples', '/examples'),
             linkItem('Storefront & Merch', '/#creator-storefront'),
             linkItem('Fee Calculator', '/#fee-calculator'),
-            linkItem('Start Your Portal', '/start'),
+            linkItem('Start Creator Portal', '/start?archetype=creator'),
+          ],
+        },
+        {
+          ...linkItem('For Service Providers', '/#built-for-every-universe'),
+          children: [
+            linkItem('Local & Service Business', '/start?archetype=business'),
+            linkItem('Coaches & LMS Educators', '/start?archetype=coach'),
+            linkItem('Agencies & Studios', '/start?archetype=agency'),
+            linkItem('Bookings & Paid Events', '/#four-pillars'),
+            linkItem('Why Spaces vs AI Builders', '/#why-angel-os'),
           ],
         },
         linkItem('Pricing', '/pricing'),

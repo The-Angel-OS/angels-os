@@ -3,6 +3,10 @@
 import React, { useState, useCallback } from 'react'
 import { Headphones, PhoneOff, Loader2, Mic, Video } from 'lucide-react'
 import { LiveKitRoom } from './LiveKitRoom'
+import {
+  formatLiveKitSessionArchiveMessage,
+  type LiveKitSessionSummary,
+} from '@/utilities/livekitSession'
 
 // Relative URLs — see useChat.ts for why NEXT_PUBLIC_SERVER_URL breaks on subdomains
 const SERVER_URL = ''
@@ -82,16 +86,32 @@ export function LiveKitButton({ spaceId, channelSlug, embedded = false }: LiveKi
     }
   }, [spaceId, channelSlug, isConnecting, isJoined]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleLeave = useCallback(() => {
+  const handleLeave = useCallback((summary?: LiveKitSessionSummary) => {
     setIsJoined(false)
     setRoomData(null)
-    // Post a system message for channel activity tracking
+    // Post a system message with call duration, participants, and any captured transcript snippets
+    const archiveText = formatLiveKitSessionArchiveMessage(summary)
     fetch(`${SERVER_URL}/api/chat/send`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        content: { type: 'text', text: '📞 Left the voice channel' },
+        content: {
+          type: 'text',
+          text: archiveText,
+          ...(summary
+            ? {
+                metadata: {
+                  livekitSession: {
+                    roomName: summary.roomName,
+                    durationSeconds: summary.durationSeconds,
+                    participants: summary.participants,
+                    transcriptCount: summary.transcriptSnippets.length,
+                  },
+                },
+              }
+            : {}),
+        },
         space: spaceId,
         channel: channelSlug,
         messageType: 'system',

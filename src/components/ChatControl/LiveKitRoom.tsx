@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LiveKitRoom as LKRoom,
   RoomAudioRenderer,
@@ -8,11 +8,17 @@ import {
   GridLayout,
   ParticipantTile,
   useTracks,
+  useRoomContext,
   MediaDeviceMenu,
 } from '@livekit/components-react'
 import '@livekit/components-styles'
-import { Track } from 'livekit-client'
-import { X, Maximize2, Minimize2, Settings2, FlipHorizontal } from 'lucide-react'
+import { RoomEvent, Track, type Participant, type TranscriptionSegment } from 'livekit-client'
+import { X, Maximize2, Minimize2, Settings2, FlipHorizontal, Captions } from 'lucide-react'
+import {
+  buildOptimalLiveKitRoomOptions,
+  type LiveKitSessionSummary,
+  type LiveKitTranscriptSnippet,
+} from '@/utilities/livekitSession'
 
 interface LiveKitRoomProps {
   /** LiveKit server URL (wss://) */
@@ -21,8 +27,8 @@ interface LiveKitRoomProps {
   token: string
   /** Room name for display */
   roomName: string
-  /** Called when user leaves the room */
-  onLeave: () => void
+  /** Called when user leaves the room (receives session summary + transcript snippets if any) */
+  onLeave: (summary?: LiveKitSessionSummary) => void
   /** Start in full-screen overlay mode */
   fullScreen?: boolean
   /** Embedded mode — fills parent container (for applet content area) */
@@ -30,6 +36,8 @@ interface LiveKitRoomProps {
   /** Start with video enabled */
   initialVideo?: boolean
 }
+
+const MAX_TRANSCRIPT_SEGMENTS = 200
 
 /**
  * Participant grid — renders video tiles for all tracks.
@@ -43,11 +51,6 @@ function ParticipantGrid() {
     { onlySubscribed: false },
   )
 
-  // The grid sizes itself from the box it is handed, so the box has to be a box:
-  // every ancestor is `min-h-0 flex-1` and nothing carries `height: 100%`. A
-  // `height: 100%` child of a flex-1 column resolves against the WHOLE parent and
-  // then sits below the header — which is why two participants overflowed the
-  // frame and you had to scroll to see the second one.
   return (
     <GridLayout tracks={tracks} className="h-full w-full">
       <ParticipantTile />
@@ -57,12 +60,6 @@ function ParticipantGrid() {
 
 /**
  * Device pickers + mirror toggle.
- *
- * These existed already and were unreachable: the panel was a block child of a
- * container whose next sibling carried `height: 100%`, so the grid covered it
- * and the menus were rendered off-screen. Hence "no option to select vid or mic
- * device" on a build that shipped both. The room body is a flex column now, and
- * this row sizes to content.
  */
 function DevicePanel({ mirrored, onToggleMirror }: { mirrored: boolean; onToggleMirror: () => void }) {
   return (
@@ -97,21 +94,96 @@ function DevicePanel({ mirrored, onToggleMirror }: { mirrored: boolean; onToggle
 }
 
 /**
+ * Subscribes to LiveKit RoomEvent.TranscriptionReceived and participant joins
+ * so session metadata and finalized transcript snippets are archived on disconnect.
+ */
+function RoomSessionTracker({
+  participantsRef,
+  transcriptRef,
+  showCaptions,
+}: {
+  participantsRef: React.MutableRefObject<Set<string>>
+  transcriptRef: React.MutableRefObject<LiveKitTranscriptSnippet[]>
+  showCaptions: boolean
+}) {
+  const room = useRoomContext()
+  const [liveLine, setLiveLine] = useState<{ speaker: string; text: string } | null>(null)
+  const seenIdsRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    const recordParticipant = (p?: Participant) => {
+      const label = (p?.name || p?.identity || '').trim()
+      if (label) participantsRef.current.add(label)
+    }
+
+    if (room.localParticipant) recordParticipant(room.localParticipant)
+    room.remoteParticipants.forEach((p) => recordParticipant(p))
+
+    const onParticipantConnected = (p: Participant) => recordParticipant(p)
+
+    const onTranscription = (
+      segments: TranscriptionSegment[],
+      participant?: Participant,
+    ) => {
+      const speaker = (participant?.name || participant?.identity || 'Speaker').trim()
+      if (speaker) participantsRef.current.add(speaker)
+
+      for (const seg of segments) {
+        const text = (seg.text || '').trim()
+        if (!text) continue
+        setLiveLine({ speaker, text })
+        if (seg.final && !seenIdsRef.current.has(seg.id)) {
+          seenIdsRef.current.add(seg.id)
+          transcriptRef.current.push({
+            id: seg.id,
+            speaker,
+            text,
+            timestamp: new Date().toISOString(),
+          })
+          if (transcriptRef.current.length > MAX_TRANSCRIPT_SEGMENTS) {
+            transcriptRef.current.shift()
+          }
+        }
+      }
+    }
+
+    room.on(RoomEvent.ParticipantConnected, onParticipantConnected)
+    room.on(RoomEvent.TranscriptionReceived, onTranscription)
+    return () => {
+      room.off(RoomEvent.ParticipantConnected, onParticipantConnected)
+      room.off(RoomEvent.TranscriptionReceived, onTranscription)
+    }
+  }, [room, participantsRef, transcriptRef])
+
+  if (!showCaptions || !liveLine) return null
+
+  return (
+    <div className="shrink-0 border-t border-border/60 bg-black/75 px-3 py-1.5 text-xs text-white backdrop-blur-sm">
+      <span className="font-semibold text-amber-300 mr-1.5">{liveLine.speaker}:</span>
+      <span>{liveLine.text}</span>
+    </div>
+  )
+}
+
+/**
  * Everything inside <LKRoom>, in one place.
- *
- * Was copy-pasted three times (embedded, full-screen, panel), which is how the
- * device panel came to exist in exactly one of them.
  */
 function RoomBody({
   showDeviceSettings,
   mirrored,
   onToggleMirror,
   showGrid = true,
+  showCaptions,
+  participantsRef,
+  transcriptRef,
 }: {
   showDeviceSettings: boolean
   mirrored: boolean
   onToggleMirror: () => void
   showGrid?: boolean
+  showCaptions: boolean
+  participantsRef: React.MutableRefObject<Set<string>>
+  transcriptRef: React.MutableRefObject<LiveKitTranscriptSnippet[]>
 }) {
   return (
     <div className={`flex h-full min-h-0 flex-col ${mirrored ? '' : 'angel-lk-unmirrored'}`}>
@@ -122,6 +194,11 @@ function RoomBody({
           <ParticipantGrid />
         </div>
       )}
+      <RoomSessionTracker
+        participantsRef={participantsRef}
+        transcriptRef={transcriptRef}
+        showCaptions={showCaptions}
+      />
       <div className="shrink-0">
         <ControlBar
           variation="minimal"
@@ -135,10 +212,9 @@ function RoomBody({
 /**
  * LiveKitRoom — Wraps the LiveKit React components for voice/video in a channel.
  *
- * Three modes:
- * - **Floating panel** (default): 280px panel at bottom of chat area
- * - **Full-screen overlay**: fills entire viewport (z-100)
- * - **Embedded** (embedded=true): fills parent container, used as channel applet
+ * Uses optimal RoomOptions (adaptiveStream, dynacast, 720p/540p/180p simulcast
+ * with maintain-framerate) and archives session duration + finalized transcripts
+ * into chat history on disconnect.
  */
 export function LiveKitRoom({
   url,
@@ -152,10 +228,16 @@ export function LiveKitRoom({
   const [isFullScreen, setIsFullScreen] = useState(initialFullScreen)
   const [isConnected, setIsConnected] = useState(false)
   const [showDeviceSettings, setShowDeviceSettings] = useState(false)
-  // Mirroring your own preview is the right default for a webcam and wrong for
-  // anything pointed at the world — a phone camera over DroidCam renders every
-  // word backwards. Remembered, because whichever you are, you are it every time.
+  const [showCaptions, setShowCaptions] = useState(true)
   const [mirrored, setMirrored] = useState(true)
+
+  const connectedAtRef = useRef<number | null>(null)
+  const participantsRef = useRef<Set<string>>(new Set())
+  const transcriptRef = useRef<LiveKitTranscriptSnippet[]>([])
+  const leftOnceRef = useRef(false)
+
+  const roomOptions = useMemo(() => buildOptimalLiveKitRoomOptions(), [])
+
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem('angel.livekit.mirror')
@@ -164,6 +246,7 @@ export function LiveKitRoom({
       // Private mode; the default stands.
     }
   }, [])
+
   const toggleMirror = useCallback(() => {
     setMirrored((prev) => {
       const next = !prev
@@ -176,10 +259,27 @@ export function LiveKitRoom({
     })
   }, [])
 
+  const handleConnected = useCallback(() => {
+    setIsConnected(true)
+    if (!connectedAtRef.current) {
+      connectedAtRef.current = Date.now()
+    }
+  }, [])
+
   const handleDisconnect = useCallback(() => {
+    if (leftOnceRef.current) return
+    leftOnceRef.current = true
     setIsConnected(false)
-    onLeave()
-  }, [onLeave])
+    const durationSeconds = connectedAtRef.current
+      ? Math.max(0, Math.round((Date.now() - connectedAtRef.current) / 1000))
+      : 0
+    onLeave({
+      roomName,
+      durationSeconds,
+      participants: Array.from(participantsRef.current),
+      transcriptSnippets: [...transcriptRef.current],
+    })
+  }, [onLeave, roomName])
 
   // Escape key exits full-screen
   useEffect(() => {
@@ -192,139 +292,88 @@ export function LiveKitRoom({
     return () => document.removeEventListener('keydown', handleKey)
   }, [isFullScreen])
 
-  // ─── Embedded mode: fills parent container (applet content area) ──
-  if (embedded) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        {/* Header bar */}
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <div className="flex items-center gap-2">
-            <div className={`h-2.5 w-2.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-amber-500 animate-pulse'}`} />
-            <span className="text-sm font-medium text-foreground">
-              {isConnected ? roomName : 'Connecting...'}
-            </span>
-            {isConnected && (
-              <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">
-                Connected
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setShowDeviceSettings(!showDeviceSettings)}
-              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${showDeviceSettings ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              title="Device settings"
-            >
-              <Settings2 size={14} />
-            </button>
-            <button
-              onClick={() => setIsFullScreen(true)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-              title="Full-screen"
-            >
-              <Maximize2 size={14} />
-            </button>
-            <button
-              onClick={handleDisconnect}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400 transition-colors"
-              title="Leave call"
-            >
-              <X size={14} />
-              <span>Leave</span>
-            </button>
-          </div>
-        </div>
-
-        {/* LiveKit room — fills remaining space */}
-        <LKRoom
-          serverUrl={url}
-          token={token}
-          video={initialVideo}
-          audio={true}
-          onConnected={() => setIsConnected(true)}
-          onDisconnected={handleDisconnect}
-          data-lk-theme="default"
-          className="min-h-0 flex-1 overflow-hidden"
-        >
-          <RoomBody showDeviceSettings={showDeviceSettings} mirrored={mirrored} onToggleMirror={toggleMirror} />
-        </LKRoom>
-
-        {/* Full-screen overlay when toggled */}
-        {isFullScreen && (
-          <div className="fixed inset-0 z-[100] flex flex-col bg-background">
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <div className="flex items-center gap-2">
-                <div className="h-2.5 w-2.5 rounded-full bg-green-500" />
-                <span className="text-sm font-medium">{roomName}</span>
-              </div>
-              <button
-                onClick={() => setIsFullScreen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                title="Exit full-screen (Esc)"
-              >
-                <Minimize2 size={14} />
-              </button>
-            </div>
-            <LKRoom
-              serverUrl={url}
-              token={token}
-              data-lk-theme="default"
-              className="min-h-0 flex-1 overflow-hidden"
-            >
-              <RoomBody showDeviceSettings={showDeviceSettings} mirrored={mirrored} onToggleMirror={toggleMirror} />
-            </LKRoom>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // ─── Floating / fullscreen mode (original) ────────────────────
+  // Single <LKRoom> instance — toggles fixed fullscreen CSS instead of remounting a duplicate connection
   const containerClass = isFullScreen
     ? 'fixed inset-0 z-[100] flex flex-col bg-background'
-    : 'absolute inset-x-0 bottom-0 z-50 flex flex-col border-t border-border bg-background'
+    : embedded
+      ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-background'
+      : 'absolute inset-x-0 bottom-0 z-50 flex flex-col border-t border-border bg-background'
 
-  // Height for non-fullscreen: enough for audio-only + controls
-  const style = isFullScreen ? undefined : { height: '280px' }
+  const style = !isFullScreen && !embedded ? { height: '280px' } : undefined
 
   return (
     <div className={containerClass} style={style}>
       {/* Header bar */}
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <div className="flex items-center gap-2">
-          <div className={`h-2 w-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-amber-500 animate-pulse'}`} />
-          <span className="text-xs font-medium text-muted-foreground">
+          <div className={`h-2.5 w-2.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-amber-500 animate-pulse'}`} />
+          <span className="text-sm font-medium text-foreground">
             {isConnected ? roomName : 'Connecting...'}
           </span>
+          {isConnected && (
+            <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">
+              HD · Adaptive
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setIsFullScreen(!isFullScreen)}
-            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            title={isFullScreen ? 'Exit full-screen' : 'Full-screen'}
+            type="button"
+            onClick={() => setShowCaptions(!showCaptions)}
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${showCaptions ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+            title={showCaptions ? 'Hide live captions' : 'Show live captions'}
           >
-            {isFullScreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            <Captions size={14} />
           </button>
           <button
+            type="button"
+            onClick={() => setShowDeviceSettings(!showDeviceSettings)}
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${showDeviceSettings ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+            title="Device settings"
+          >
+            <Settings2 size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullScreen(!isFullScreen)}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            title={isFullScreen ? 'Exit full-screen (Esc)' : 'Full-screen'}
+          >
+            {isFullScreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+          <button
+            type="button"
             onClick={handleDisconnect}
-            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400 transition-colors"
             title="Leave call"
           >
-            <X size={12} />
+            <X size={14} />
+            <span>Leave</span>
           </button>
         </div>
       </div>
 
-      {/* LiveKit room */}
+      {/* Single LiveKit room instance */}
       <LKRoom
         serverUrl={url}
         token={token}
-        onConnected={() => setIsConnected(true)}
+        video={initialVideo}
+        audio={true}
+        options={roomOptions}
+        onConnected={handleConnected}
         onDisconnected={handleDisconnect}
         data-lk-theme="default"
         className="min-h-0 flex-1 overflow-hidden"
       >
-        <RoomBody showDeviceSettings={showDeviceSettings} mirrored={mirrored} onToggleMirror={toggleMirror} showGrid={isFullScreen} />
+        <RoomBody
+          showDeviceSettings={showDeviceSettings}
+          mirrored={mirrored}
+          onToggleMirror={toggleMirror}
+          showGrid={embedded || isFullScreen}
+          showCaptions={showCaptions}
+          participantsRef={participantsRef}
+          transcriptRef={transcriptRef}
+        />
       </LKRoom>
     </div>
   )

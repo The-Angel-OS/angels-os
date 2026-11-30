@@ -30,6 +30,8 @@ export interface PageLite {
   navOrder?: number | null
   /** When false, the page is published but excluded from the nav (e.g. a campaign page). */
   showInNav?: boolean | null
+  /** Page access level ('public' | 'members' | 'good_standing' | 'authenticated' | etc.). */
+  access?: string | null
   /**
    * Nested-docs parent. An id at depth 0, the populated doc at depth > 0 —
    * accept both so callers are not forced to pay for a join they do not need.
@@ -62,9 +64,14 @@ const isHomeItem = (item: NavItem): boolean => {
   return link?.url === '/' || (typeof link?.label === 'string' && link.label.toLowerCase() === 'home')
 }
 
+/** True when a page requires login or membership standing (not open public). */
+export const isMembersOnlyAccess = (access?: string | null): boolean =>
+  Boolean(access && access !== 'public')
+
 /** Build a child nav link from a page (navLabel overrides title). */
 const pageToChild = (p: PageLite): NavItem => ({
   link: { type: 'custom', label: (p.navLabel || p.title || p.slug) as string, url: `/${p.slug}` },
+  ...(isMembersOnlyAccess(p.access) ? { membersOnly: true } : {}),
 })
 
 /** Sort: by navOrder ascending (blank/last), then alphabetically by display label. */
@@ -139,8 +146,12 @@ export function injectPagesUnderHome(
     }
   }
 
+  const membersOnlyUrls = new Set<string>(
+    eligible.filter((p) => isMembersOnlyAccess(p.access)).map((p) => `/${p.slug}`),
+  )
+
   const pageChildren = underHome.slice(0, max)
-  if (pageChildren.length === 0 && nested.size === 0) return items
+  if (pageChildren.length === 0 && nested.size === 0 && membersOnlyUrls.size === 0) return items
 
   /** Merge new children onto an item, keeping hand-authored ones and deduping by URL. */
   const withChildren = (item: NavItem, add: NavItem[]): NavItem => {
@@ -153,6 +164,9 @@ export function injectPagesUnderHome(
   return items.map((item) => {
     const own = nested.get(item?.link?.url)
     let next = own ? withChildren(item, own.slice(0, max)) : item
+    if (typeof item?.link?.url === 'string' && membersOnlyUrls.has(item.link.url)) {
+      next = { ...next, membersOnly: true }
+    }
     if (!injected && isHomeItem(item) && pageChildren.length > 0) {
       injected = true
       next = withChildren(next, pageChildren)

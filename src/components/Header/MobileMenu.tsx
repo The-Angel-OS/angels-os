@@ -152,8 +152,13 @@ export function MobileMenu({ menu, pinnedUrls = [], hiddenUrls = [], siteName }:
                       <ul className="mt-1 ml-3 flex flex-col border-l border-border pl-3">
                         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                         {children.map((c: any, ci: number) => (
-                          <li className="py-1.5" key={c.id || `${item.id}-c${ci}`}>
+                          <li className="py-1.5 flex items-center justify-between gap-2" key={c.id || `${item.id}-c${ci}`}>
                             <CMSLink {...c.link} appearance="link" />
+                            {c.membersOnly && (
+                              <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                                Members
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>

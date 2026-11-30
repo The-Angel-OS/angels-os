@@ -146,6 +146,7 @@ export async function Header({ tenant }: Props) {
           navLabel: p.navLabel,
           navOrder: p.navOrder,
           showInNav: p.showInNav,
+          access: p.access,
           parent: p.parent as PageLite['parent'],
         }))
 
