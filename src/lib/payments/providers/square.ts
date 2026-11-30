@@ -205,7 +205,6 @@ async function ensureSquareSubscriptionPlanVariation(
       object: {
         type: 'SUBSCRIPTION_PLAN',
         id: `#plan_${opts.planKey}`,
-        present_at_all_locations: true,
         subscription_plan_data: {
           name: opts.title.slice(0, 250),
           subscription_plan_variations: [

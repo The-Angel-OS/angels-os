@@ -162,19 +162,21 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
     }))
   }
 
-  const rowsRes = await req.payload.find({
-    collection: 'permissions',
-    where: {
-      and: [
-        { tenant: { equals: ctx.tenantId } },
-        { entityName: { equals: entityName } },
-      ],
-    },
-    limit: 1000,
-    depth: 0,
-    overrideAccess: true,
-    req,
-  })
+  const rowsRes = await req.payload
+    .find({
+      collection: 'permissions',
+      where: {
+        and: [
+          { tenant: { equals: ctx.tenantId } },
+          { entityName: { equals: entityName } },
+        ],
+      },
+      limit: 1000,
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })
+    .catch(() => ({ docs: [] }))
 
   // Map key `${entityId}::${roleName}::${permissionName}` -> 'allow' | 'deny'
   const cells: Record<string, MatrixCellState> = {}

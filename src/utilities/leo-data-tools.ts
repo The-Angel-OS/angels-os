@@ -10810,9 +10810,9 @@ async function handleQueryKnowledge(
       lines.push('') // Blank line between results
     }
 
-    // Add RAG chunks if available for most relevant result
-    const topDoc = results.docs[0] as unknown as Record<string, unknown>
-    if (topDoc.ragChunks && Array.isArray(topDoc.ragChunks) && topDoc.ragChunks.length > 0) {
+    // Add RAG chunks if available for most relevant MediaMeta result (topDoc is undefined when only transcriptResults matched)
+    const topDoc = results.docs[0] as unknown as Record<string, unknown> | undefined
+    if (topDoc && topDoc.ragChunks && Array.isArray(topDoc.ragChunks) && topDoc.ragChunks.length > 0) {
       const relevantChunk = (topDoc.ragChunks as Array<{ text: string }>).find(
         (c) => c.text.toLowerCase().includes(query.toLowerCase()),
       )

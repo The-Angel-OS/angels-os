@@ -2,6 +2,7 @@ import type { PayloadHandler } from 'payload'
 import { findOrCreateDM } from '@/utilities/dmChannels'
 import { ensureDMSpace } from '@/utilities/ensureSystemSpace'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 
 /**
  * POST /api/dm/find-or-create
@@ -36,7 +37,16 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
     return Response.json({ message: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { targetUserId, tenantId } = body
+  const { targetUserId, tenantId: bodyTenantId } = body
+  let tenantId = bodyTenantId ? String(bodyTenantId) : ''
+  if (!tenantId) {
+    try {
+      const resolved = await resolveTenantFromHeaders()
+      if (resolved.tenantId != null) tenantId = String(resolved.tenantId)
+    } catch {
+      /* handled below */
+    }
+  }
 
   if (!targetUserId || !tenantId) {
     return Response.json(
