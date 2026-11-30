@@ -25,6 +25,8 @@ export interface NavOverrides {
   hidden: string[]
   /** URLs kept in the primary bar regardless of the inline cap. */
   pinned: string[]
+  /** URLs explicitly demoted into the "More ▾" dropdown (overrides auto-promotion). */
+  demoted?: string[]
   /** Explicit top-bar ordering by URL, e.g. ['/', '/posts', '/shop', '/events', '/book']. */
   order?: string[]
   /** Items inline before the rest collapse into "More". 0 = pinned only. */
@@ -51,10 +53,12 @@ export function normalizeNavOverrides(raw: unknown): NavOverrides {
       : []
   const max = Number(o.maxInline)
   const pinned = list(o.pinned)
+  const demoted = list(o.demoted)
   const order = list(o.order)
   return {
     hidden: list(o.hidden),
     pinned,
+    ...(demoted.length > 0 ? { demoted } : {}),
     ...(order.length > 0 ? { order } : {}),
     // ZERO IS MEANINGFUL, BUT ONLY ALONGSIDE PINS. Pinned items bypass the cap,
     // so `maxInline: 0` is the only way to say "the bar holds exactly what I

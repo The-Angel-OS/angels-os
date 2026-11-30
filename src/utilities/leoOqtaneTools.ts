@@ -16,6 +16,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import type { Payload } from 'payload'
 
 import { getSetting, getSettings, setSetting } from '@/services/SettingService'
+import { getNavOverrides, setNavOverrides } from '@/utilities/navOverrides'
 import {
   buildJobView,
   formatDurationMs,
@@ -164,14 +165,50 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'manage_portal_ops',
     description:
-      'Manage portal URL Redirects (301/302), Role x Permission Matrix rules (View/Edit/Manage for Pages, Spaces, Applets), or summarize the portal Site Blueprint.',
+      'Manage portal Site Navigation Menu (list_menu, update_menu — demote items like Contact/Discovery/Join to More, pin items, hide/show items, set maxInline), URL Redirects (301/302), Role x Permission Matrix rules (View/Edit/Manage for Pages, Spaces, Applets), or summarize the portal Site Blueprint.',
     input_schema: {
       type: 'object' as const,
       properties: {
         action: {
           type: 'string',
-          enum: ['list_redirects', 'create_redirect', 'delete_redirect', 'set_permission', 'blueprint_summary'],
+          enum: [
+            'list_menu',
+            'update_menu',
+            'list_redirects',
+            'create_redirect',
+            'delete_redirect',
+            'set_permission',
+            'blueprint_summary',
+          ],
           description: 'Portal operations action.',
+        },
+        demoteToMore: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Menu labels or URLs to move into the "More" dropdown (for update_menu), e.g. ["Join the Crew", "Contact", "Discovery"] or ["/contact", "/federation/discover"].',
+        },
+        pinToBar: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Menu labels or URLs to pin inline in the top bar (for update_menu).',
+        },
+        hideFromMenu: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Menu labels or URLs to hide completely from the header nav (for update_menu).',
+        },
+        restoreToMenu: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Menu labels or URLs to remove from hidden/demoted lists (for update_menu).',
+        },
+        maxInline: {
+          type: 'number',
+          description: 'Max inline top-bar items before collapsing into "More" (default 5, for update_menu).',
+        },
+        hideMore: {
+          type: 'boolean',
+          description: 'Whether to hide the "More" dropdown completely on desktop (for update_menu).',
         },
         from: { type: 'string', description: 'Source path starting with / (for create_redirect).' },
         toUrl: { type: 'string', description: 'Destination path or https:// URL (for create_redirect).' },
@@ -501,6 +538,132 @@ async function handleManagePortalOps(
       payload.count({ collection: 'connectors', where: { tenant: { equals: tenantVal } }, overrideAccess: true }),
     ])
     return `Portal Blueprint Ready: ${pagesCount.totalDocs} pages, ${spacesCount.totalDocs} spaces, ${connectorsCount.totalDocs} connectors. Download or clone the full JSON at /dashboard/admin/templates.`
+  }
+
+  if (action === 'list_menu' || action === 'update_menu') {
+    const [current, pagesRes] = await Promise.all([
+      getNavOverrides(payload, tenantVal),
+      payload.find({
+        collection: 'pages',
+        where: { tenant: { equals: tenantVal } },
+        limit: 100,
+        depth: 0,
+        overrideAccess: true,
+      }),
+    ])
+
+    const pages = (pagesRes.docs || []) as Array<{
+      id: string | number
+      title?: string
+      slug?: string
+      navLabel?: string | null
+      showInNav?: boolean | null
+    }>
+
+    // Map friendly labels (e.g. "Discovery", "Contact", "Join the Crew", "Book Us") to URLs
+    const KNOWN_DERIVED: Record<string, string> = {
+      home: '/',
+      posts: '/posts',
+      videos: '/videos',
+      shows: '/shows',
+      episodes: '/episodes',
+      shop: '/shop',
+      store: '/shop',
+      events: '/events',
+      book: '/book',
+      'book us': '/book',
+      donate: '/donate',
+      giving: '/donate',
+      discovery: '/federation/discover',
+      discover: '/federation/discover',
+      works: '/works',
+      spaces: '/dashboard/spaces',
+      support: '/support',
+      'join the crew': '/support',
+      join: '/support',
+      contact: '/contact',
+      'contact us': '/contact',
+    }
+
+    const resolveMenuUrl = (raw: string): string => {
+      const trimmed = raw.trim()
+      if (!trimmed) return ''
+      if (trimmed.startsWith('/')) return trimmed.toLowerCase()
+      const lower = trimmed.toLowerCase()
+      // Match against portal's actual CMS pages first
+      const pageMatch = pages.find(
+        (p) =>
+          (p.navLabel && p.navLabel.trim().toLowerCase() === lower) ||
+          (p.title && p.title.trim().toLowerCase() === lower) ||
+          (p.slug && p.slug.trim().toLowerCase() === lower),
+      )
+      if (pageMatch?.slug) {
+        return pageMatch.slug === 'home' ? '/' : `/${pageMatch.slug}`
+      }
+      if (KNOWN_DERIVED[lower]) return KNOWN_DERIVED[lower]
+      return `/${lower.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`
+    }
+
+    if (action === 'list_menu') {
+      const topPages = pages
+        .filter((p) => p.showInNav !== false)
+        .slice(0, 25)
+        .map((p) => `- ${p.navLabel || p.title || p.slug} (\`${p.slug === 'home' ? '/' : `/${p.slug}`}\`)`)
+      return [
+        `Site Navigation Menu Settings (maxInline: ${current.maxInline ?? 5}, hideMore: ${Boolean(current.hideMore)}):`,
+        `- **Pinned inline**: ${current.pinned.length ? current.pinned.join(', ') : '(none)'}`,
+        `- **Demoted to More**: ${current.demoted?.length ? current.demoted.join(', ') : '(none)'}`,
+        `- **Hidden**: ${current.hidden.length ? current.hidden.join(', ') : '(none)'}`,
+        '',
+        `Published Pages (${topPages.length}):`,
+        ...topPages,
+      ].join('\n')
+    }
+
+    const toUrls = (val: unknown): string[] =>
+      Array.isArray(val) ? val.map((v) => resolveMenuUrl(String(v))).filter(Boolean) : []
+
+    const demoteAdd = toUrls(input.demoteToMore)
+    const pinAdd = toUrls(input.pinToBar)
+    const hideAdd = toUrls(input.hideFromMenu)
+    const restore = new Set(toUrls(input.restoreToMenu))
+
+    const hiddenSet = new Set(current.hidden.filter((u) => !restore.has(u)))
+    const demotedSet = new Set((current.demoted ?? []).filter((u) => !restore.has(u)))
+    const pinnedSet = new Set(current.pinned)
+
+    for (const u of demoteAdd) {
+      demotedSet.add(u)
+      pinnedSet.delete(u)
+      hiddenSet.delete(u)
+    }
+    for (const u of pinAdd) {
+      pinnedSet.add(u)
+      demotedSet.delete(u)
+      hiddenSet.delete(u)
+    }
+    for (const u of hideAdd) {
+      hiddenSet.add(u)
+      pinnedSet.delete(u)
+      demotedSet.delete(u)
+    }
+
+    const saved = await setNavOverrides(
+      payload,
+      tenantVal,
+      {
+        hidden: Array.from(hiddenSet),
+        pinned: Array.from(pinnedSet),
+        demoted: Array.from(demotedSet),
+        ...(typeof input.maxInline === 'number' && Number.isFinite(input.maxInline)
+          ? { maxInline: Math.max(0, Math.min(10, Math.floor(input.maxInline))) }
+          : {}),
+        ...(typeof input.hideMore === 'boolean' ? { hideMore: input.hideMore } : {}),
+      },
+      { replace: true },
+    )
+
+    return `Updated site navigation menu! Inline cap: **${saved.maxInline ?? 5}**. Demoted to More: ${saved.demoted?.length ? saved.demoted.join(', ') : '(none)'}. Pinned: ${saved.pinned.length ? saved.pinned.join(', ') : '(none)'}. Hidden: ${saved.hidden.length ? saved.hidden.join(', ') : '(none)'}. Changes are live immediately on the header bar.`
   }
 
   return `Unsupported manage_portal_ops action: "${action}".`

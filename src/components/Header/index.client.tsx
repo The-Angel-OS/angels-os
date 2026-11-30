@@ -28,7 +28,9 @@ import {
 } from '@/components/ui/navigation-menu'
 
 // How many primary nav items stay inline before the rest collapse into "More ▾".
-const MAX_INLINE_NAV = 7
+// Kept at 5 so every portal leaves clean breathing room for Log in / CTA / Cart
+// on 1024px–1280px viewports without ever overlapping the right rail.
+const MAX_INLINE_NAV = 5
 
 type Props = {
   header: Header | null
@@ -61,10 +63,11 @@ type Props = {
    * Clearwater, nested three deep under Home behind five product listings.
    */
   membership?: { url: string; label: string } | null
-  /** Owner overrides on the derived menu: hide, pin, order, inline cap. */
+  /** Owner overrides on the derived menu: hide, pin, demote to More, order, inline cap. */
   navOverrides?: {
     hidden: string[]
     pinned: string[]
+    demoted?: string[]
     order?: string[]
     maxInline?: number
     hideMore?: boolean
@@ -379,37 +382,30 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
   const demoteUrls: string[] = []
   if (!hasProducts) demoteUrls.push('/shop')
   if (!hasWorks) demoteUrls.push('/works')
-  // Revenue CTAs stay PRIMARY when populated — booking a service and buying a
-  // product are how the endeavor earns, so they're never buried in More past the
-  // inline cap. (Populated = the section actually has something to sell/book.)
-  const forcePrimaryUrls: string[] = discoveryEnabled ? ['/federation/discover'] : []
-  if (hasBook) forcePrimaryUrls.push('/book')
-  if (hasEpisodes) forcePrimaryUrls.push('/episodes', '/shows', '/videos')
-  if (hasProducts) forcePrimaryUrls.push('/shop')
-  if (givingOrg) forcePrimaryUrls.push('/donate')
-  if (membership) forcePrimaryUrls.push(membership.url)
-  // The menu above is DERIVED from what the endeavor actually has. These three
-  // are the only things derivation can't know, because they're the owner's
-  // intent rather than a fact about their content:
-  //   hidden    — "I have this, but don't advertise it"
-  //   pinned    — "keep this up front regardless of the cap"
-  //   maxInline — how many ride the top bar
-  // Hidden wins over pinned: an owner who says don't show it means it, even if
-  // they pinned it earlier and forgot.
+  // Discovery belongs in More by default unless the owner explicitly pins it —
+  // forcing it inline alongside Videos + Shop + Book + Join crowded narrow headers.
+  if (discoveryEnabled) demoteUrls.push('/federation/discover')
+  // Only owner-pinned items bypass the inline cap; derived sections respect
+  // MAX_INLINE_NAV (5) so headers never collide with Log in / Get Started / Cart.
+  const forcePrimaryUrls: string[] = []
+  // Owner overrides: hidden > demoted > pinned.
   const hiddenUrls = new Set(navOverrides?.hidden ?? [])
+  const demotedUrls = new Set(navOverrides?.demoted ?? [])
   const visibleMenu = useMemo(
     () => applyNavOrder(menu.filter((i) => !hiddenUrls.has(i?.link?.url ?? '')), navOverrides?.order),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [menu, navOverrides?.hidden, navOverrides?.order],
   )
   for (const u of navOverrides?.pinned ?? []) {
-    if (!hiddenUrls.has(u) && !forcePrimaryUrls.includes(u)) forcePrimaryUrls.push(u)
+    if (!hiddenUrls.has(u) && !demotedUrls.has(u) && !forcePrimaryUrls.includes(u)) {
+      forcePrimaryUrls.push(u)
+    }
   }
 
   const { primary: primaryItems, overflow: overflowItems } = partitionNavItems(visibleMenu, {
     maxInline: navOverrides?.maxInline ?? MAX_INLINE_NAV,
     forcePrimaryUrls,
-    forceOverflowUrls: ['/dashboard'],
+    forceOverflowUrls: ['/dashboard', ...Array.from(demotedUrls)],
     demoteUrls,
   })
 
@@ -465,7 +461,7 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
               <NavigationMenu viewport={false} className="hidden md:flex justify-start min-w-0">
                 {/* justify-start (not the shadcn default justify-center) = left-aligned,
                     and direction-aware: it flips to the right under dir="rtl" (Arabic). */}
-                <NavigationMenuList className="gap-5 justify-start flex-nowrap">
+                <NavigationMenuList className="gap-3.5 lg:gap-5 justify-start flex-nowrap">
                   {primaryItems.map((item) => {
                     // Hierarchical: any item with children renders as a dropdown
                     // (the parent stays reachable as the first entry), so Pages

@@ -387,7 +387,7 @@ export const chatSendHandler: PayloadHandler = async (req) => {
       const senderUser = req.user as { id: number | string; name?: string; email?: string }
       const senderName = senderUser.name || senderUser.email?.split('@')[0] || 'A member'
       void dispatchSpaceMessageEmails(req.payload, {
-        spaceId,
+        spaceId: spaceId as number | string,
         spaceName,
         channelSlug: channel,
         tenantId,
