@@ -30,6 +30,7 @@ import {
 } from '@payloadcms/richtext-lexical'
 import { DefaultDocumentIDType, Where } from 'payload'
 import { managedTenantIds } from '@/access/portalManager'
+import { createRecycleBinBeforeDeleteHook } from '@/utilities/recycleBin'
 
 export const ProductsCollection: CollectionOverride = ({ defaultCollection }) => ({
   ...defaultCollection,
@@ -452,4 +453,11 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
     },
     simpleSlugField,
   ],
+  hooks: {
+    ...defaultCollection?.hooks,
+    beforeDelete: [
+      ...(defaultCollection?.hooks?.beforeDelete ?? []),
+      createRecycleBinBeforeDeleteHook('products'),
+    ],
+  },
 })

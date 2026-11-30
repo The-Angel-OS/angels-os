@@ -165,6 +165,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/kdp-studio'),
         visible: portalManager,
       },
+      {
+        key: 'recycle-bin',
+        label: 'Recycle Bin',
+        icon: 'history',
+        href: (p) => `${p}/dashboard/recycle-bin`,
+        isActive: active('/dashboard/recycle-bin'),
+        visible: portalManager,
+      },
     ],
   },
 
@@ -408,6 +416,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         icon: 'history',
         href: (p) => `${p}/dashboard/admin/backups`,
         isActive: active('/dashboard/admin/backups'),
+        visible: always,
+      },
+      {
+        key: 'scheduled-jobs',
+        label: 'Scheduled Jobs',
+        icon: 'activity',
+        href: (p) => `${p}/dashboard/admin/jobs`,
+        isActive: active('/dashboard/admin/jobs'),
         visible: always,
       },
       {

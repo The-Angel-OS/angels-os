@@ -52,6 +52,7 @@ import {
 } from '@payloadcms/plugin-seo/fields'
 import { revalidatePage, revalidateDelete } from './hooks/revalidatePage'
 import { pagePublishedDirective } from './hooks/pagePublishedDirective'
+import { createRecycleBinBeforeDeleteHook } from '@/utilities/recycleBin'
 
 export const Pages: CollectionConfig = {
   slug: 'pages',
@@ -286,6 +287,7 @@ export const Pages: CollectionConfig = {
   hooks: {
     beforeValidate: [enforceManagedTenant],
     beforeChange: [enforceManagedTenantOnChange],
+    beforeDelete: [createRecycleBinBeforeDeleteHook('pages')],
     afterChange: [revalidatePage, pagePublishedDirective],
     afterDelete: [revalidateDelete],
   },

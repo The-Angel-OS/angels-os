@@ -36,6 +36,7 @@ import {
   deleteTranscriptChunksAfterDelete,
 } from './hooks/indexTranscriptChunks'
 import { PAGE_ACCESS_OPTIONS } from '@/utilities/pageAccess'
+import { createRecycleBinBeforeDeleteHook } from '@/utilities/recycleBin'
 
 export const Posts: CollectionConfig = {
   slug: 'posts',
@@ -282,6 +283,7 @@ export const Posts: CollectionConfig = {
   hooks: {
     beforeValidate: [enforceManagedTenant],
     beforeChange: [enforceManagedTenantOnChange, fillMetaFromContent],
+    beforeDelete: [createRecycleBinBeforeDeleteHook('posts')],
     afterChange: [revalidatePost, indexTranscriptChunksAfterChange],
     afterDelete: [revalidateDelete, deleteTranscriptChunksAfterDelete],
   },

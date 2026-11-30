@@ -1,4 +1,5 @@
 import type { CollectionConfig } from 'payload'
+import { createRecycleBinBeforeDeleteHook } from '@/utilities/recycleBin'
 
 import { adminOnly } from '@/access/adminOnly'
 import { adminOnlyFieldAccess } from '@/access/adminOnlyFieldAccess'
@@ -45,6 +46,7 @@ export const Spaces: CollectionConfig = {
     // this hook implements it. Nullable refs (connectors/events/endeavors) SET NULL
     // automatically and are left alone. Order: memberships → messages → channels.
     beforeDelete: [
+      createRecycleBinBeforeDeleteHook('spaces'),
       async ({ req, id }) => {
         const { payload } = req
         for (const collection of ['space-memberships', 'messages', 'channels'] as const) {

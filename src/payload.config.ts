@@ -224,6 +224,12 @@ import {
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
 import { pageTreeUpdateHandler } from '@/endpoints/page-tree-ops'
+import { jobsStatusHandler, jobsToggleHandler, jobsRunHandler } from '@/endpoints/jobs-ops'
+import {
+  recycleBinListHandler,
+  recycleBinRestoreHandler,
+  recycleBinPurgeHandler,
+} from '@/endpoints/recycle-bin-ops'
 import {
   kdpProjectsHandler,
   kdpPlanHandler,
@@ -1308,6 +1314,38 @@ export default buildConfig({
       path: '/page-tree-ops/update',
       method: 'post',
       handler: pageTreeUpdateHandler,
+    },
+    // Oqtane Management Suite #21.3 — Scheduled Jobs Console
+    {
+      path: '/jobs-ops/status',
+      method: 'get',
+      handler: jobsStatusHandler,
+    },
+    {
+      path: '/jobs-ops/toggle',
+      method: 'post',
+      handler: jobsToggleHandler,
+    },
+    {
+      path: '/jobs-ops/run',
+      method: 'post',
+      handler: jobsRunHandler,
+    },
+    // Oqtane Management Suite #21.4 — Recycle Bin (Dr. Crusher's Healing Wand)
+    {
+      path: '/recycle-bin-ops/list',
+      method: 'get',
+      handler: recycleBinListHandler,
+    },
+    {
+      path: '/recycle-bin-ops/restore',
+      method: 'post',
+      handler: recycleBinRestoreHandler,
+    },
+    {
+      path: '/recycle-bin-ops/purge',
+      method: 'post',
+      handler: recycleBinPurgeHandler,
     },
     // Personal planner: the caller's merged bookings+events+quests timeline.
     {
