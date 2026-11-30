@@ -101,6 +101,17 @@ describe('Oqtane #21.7 template-ops', () => {
               { id: 10, name: 'general', slug: 'general', space: 9 },
               { id: 11, name: 'dm', slug: 'dm-7-leo', space: 9 },
             ],
+          })
+          .mockResolvedValueOnce({
+            docs: [
+              {
+                id: 21,
+                name: 'Clearwater YT',
+                type: 'youtube_channel',
+                enabled: true,
+                config: { channelId: 'UCdOAHfkg7LcKLlzpD8Spydw', refreshToken: 'secret-should-strip' },
+              },
+            ],
           }),
       },
     }
@@ -111,6 +122,10 @@ describe('Oqtane #21.7 template-ops', () => {
     expect(json.blueprint.schemaVersion).toBe('angel-os-blueprint/v1')
     expect(json.blueprint.pages[1].parentSlug).toBe('home')
     expect(json.blueprint.spaces[0].channels).toHaveLength(1) // dm-7-leo filtered out!
+    expect(json.blueprint.connectors).toHaveLength(1)
+    expect(json.blueprint.connectors[0].config.channelId).toBe('UCdOAHfkg7LcKLlzpD8Spydw')
+    expect(json.blueprint.connectors[0].config.refreshToken).toBeUndefined()
+    expect(json.blueprint.scheduledJobs[0].jobId).toBe('youtube-poll')
   })
 
   it('applies a blueprint idempotently and wires parent-child links', async () => {

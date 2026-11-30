@@ -38,6 +38,20 @@ export interface BlueprintSpace {
   channels: Array<{ name: string; slug: string; type?: string }>
 }
 
+export interface BlueprintConnector {
+  name: string
+  type: string
+  enabled: boolean
+  config: Record<string, unknown>
+}
+
+export interface BlueprintScheduledJob {
+  jobId: string
+  schedule: string
+  enabled: boolean
+  connectorType?: string
+}
+
 export interface PortalBlueprint {
   schemaVersion: 'angel-os-blueprint/v1'
   exportedAt: string
@@ -45,6 +59,41 @@ export interface PortalBlueprint {
   checksum: string
   pages: BlueprintPage[]
   spaces: BlueprintSpace[]
+  connectors?: BlueprintConnector[]
+  scheduledJobs?: BlueprintScheduledJob[]
+}
+
+const SECRET_CONFIG_KEY_RE = /secret|token|password|apikey|api_key|private|credential|cookie/i
+
+export function sanitizeConnectorConfig(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (SECRET_CONFIG_KEY_RE.test(k)) continue
+    out[k] = v
+  }
+  return out
+}
+
+export function derivePortalScheduledJobs(connectors: BlueprintConnector[]): BlueprintScheduledJob[] {
+  const jobs: BlueprintScheduledJob[] = []
+  if (connectors.some((c) => c.type === 'youtube_channel' && c.enabled)) {
+    jobs.push({
+      jobId: 'youtube-poll',
+      schedule: '0 7 * * * *',
+      enabled: true,
+      connectorType: 'youtube_channel',
+    })
+  }
+  if (connectors.some((c) => c.type === 'email_inbound' && c.enabled)) {
+    jobs.push({
+      jobId: 'email-poll',
+      schedule: 'manual',
+      enabled: true,
+      connectorType: 'email_inbound',
+    })
+  }
+  return jobs
 }
 
 async function requireManagerAndTenant(
@@ -68,7 +117,7 @@ export const templateExportHandler: PayloadHandler = async (req: PayloadRequest)
   const ctx = await requireManagerAndTenant(req)
   if (ctx instanceof Response) return ctx
 
-  const [tenantDoc, pagesRes, spacesRes, channelsRes] = await Promise.all([
+  const [tenantDoc, pagesRes, spacesRes, channelsRes, connectorsRes] = await Promise.all([
     req.payload.findByID({
       collection: 'tenants',
       id: ctx.tenantId,
@@ -101,6 +150,16 @@ export const templateExportHandler: PayloadHandler = async (req: PayloadRequest)
       overrideAccess: true,
       req,
     }),
+    req.payload
+      .find({
+        collection: 'connectors',
+        where: { tenant: { equals: ctx.tenantId } },
+        limit: 100,
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      .catch(() => ({ docs: [] })),
   ])
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -149,7 +208,19 @@ export const templateExportHandler: PayloadHandler = async (req: PayloadRequest)
         })),
     }))
 
-  const payloadBody = { pages, spaces }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const connectors: BlueprintConnector[] = ((connectorsRes?.docs || []) as any[])
+    .filter((c) => Boolean(c?.type))
+    .map((c) => ({
+      name: String(c.name || c.type),
+      type: String(c.type),
+      enabled: c.enabled !== false,
+      config: sanitizeConnectorConfig(c.config),
+    }))
+
+  const scheduledJobs = derivePortalScheduledJobs(connectors)
+
+  const payloadBody = { pages, spaces, connectors, scheduledJobs }
   const checksum = crypto.createHash('sha256').update(JSON.stringify(payloadBody)).digest('hex')
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -164,6 +235,8 @@ export const templateExportHandler: PayloadHandler = async (req: PayloadRequest)
     checksum,
     pages,
     spaces,
+    connectors,
+    scheduledJobs,
   }
 
   return Response.json({ ok: true, blueprint })
@@ -265,10 +338,51 @@ export const templateApplyHandler: PayloadHandler = async (req: PayloadRequest) 
     }
   }
 
+  // Pass 3: idempotently restore non-secret connectors (e.g. youtube_channel cron sync)
+  let connectorsCreated = 0
+  if (Array.isArray(blueprint.connectors) && blueprint.connectors.length > 0) {
+    const existingConns = await req.payload
+      .find({
+        collection: 'connectors',
+        where: { tenant: { equals: ctx.tenantId } },
+        limit: 100,
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      .catch(() => ({ docs: [] }))
+
+    for (const conn of blueprint.connectors.slice(0, 20)) {
+      if (conn.type !== 'youtube_channel') continue
+      const channelId = String(conn.config?.channelId || '').trim()
+      if (!channelId) continue
+      const dup = (existingConns.docs || []).some(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (c: any) => c.type === 'youtube_channel' && String(c?.config?.channelId || '').trim() === channelId,
+      )
+      if (dup) continue
+      await req.payload.create({
+        collection: 'connectors',
+        data: {
+          tenant: tenantVal,
+          name: String(conn.name || 'YouTube Channel Sync').slice(0, 120),
+          type: 'youtube_channel',
+          enabled: conn.enabled !== false,
+          status: 'active',
+          config: sanitizeConnectorConfig(conn.config),
+        } as never,
+        overrideAccess: true,
+        req,
+      })
+      connectorsCreated++
+    }
+  }
+
   return Response.json({
     ok: true,
     pagesCreated,
     pagesUpdated,
     pagesSkipped,
+    connectorsCreated,
   })
 }

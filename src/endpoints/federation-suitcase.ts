@@ -19,6 +19,11 @@
 import type { PayloadHandler } from 'payload'
 import crypto from 'crypto'
 import { verifySignature } from '@/federation/protocol'
+import {
+  derivePortalScheduledJobs,
+  sanitizeConnectorConfig,
+  type BlueprintConnector,
+} from '@/endpoints/template-ops'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -138,15 +143,36 @@ export const federationSuitcaseExportHandler: PayloadHandler = async (req) => {
         }),
       ])
 
-    // Resolve Endeavor for federation identity
-    const endeavors = await req.payload.find({
-      collection: 'endeavors',
-      where: { tenant: { equals: tenantId } },
-      limit: 1,
-      depth: 0,
-      overrideAccess: true,
-    })
+    // Resolve Endeavor for federation identity + tenant connectors / scheduled jobs
+    const [endeavors, connectorsRes] = await Promise.all([
+      req.payload.find({
+        collection: 'endeavors',
+        where: { tenant: { equals: tenantId } },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      }),
+      req.payload
+        .find({
+          collection: 'connectors',
+          where: { tenant: { equals: tenantId } },
+          limit: 100,
+          depth: 0,
+          overrideAccess: true,
+        })
+        .catch(() => ({ docs: [] })),
+    ])
     const endeavor = endeavors.docs?.[0] as any
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sanitizedConnectors: BlueprintConnector[] = ((connectorsRes?.docs || []) as any[])
+      .filter((c) => Boolean(c?.type))
+      .map((c) => ({
+        name: String(c.name || c.type),
+        type: String(c.type),
+        enabled: c.enabled !== false,
+        config: sanitizeConnectorConfig(c.config),
+      }))
+    const scheduledJobs = derivePortalScheduledJobs(sanitizedConnectors)
 
     // Build the manifest
     const suitcaseData = {
@@ -159,6 +185,8 @@ export const federationSuitcaseExportHandler: PayloadHandler = async (req) => {
       bookings: bookings.docs,
       orders: orders.docs,
       users: users.docs,
+      connectors: sanitizedConnectors,
+      scheduledJobs,
       endeavor: endeavor || null,
     }
 

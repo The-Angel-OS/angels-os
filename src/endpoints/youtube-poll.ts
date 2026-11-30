@@ -59,6 +59,76 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  // Optional idempotent backfill for known flagship YouTube channels (?ensureKnown=1)
+  const reqUrl = new URL(req.url || '', 'http://localhost')
+  if (reqUrl.searchParams.get('ensureKnown') === '1') {
+    const knownChannels = [
+      {
+        tenantSlug: 'clearwater-cruisin',
+        name: "Clearwater Cruisin' YouTube Sync",
+        channelId: 'UCdOAHfkg7LcKLlzpD8Spydw',
+        categories: ['Videos'],
+      },
+      {
+        tenantSlug: 'mlb',
+        name: 'My Lunch Break YouTube Sync',
+        channelId: 'UC7Za5DiASIbqT8fuhiDBU6Q',
+        categories: ['Episodes'],
+      },
+    ]
+    for (const known of knownChannels) {
+      try {
+        const tRes = await payload.find({
+          collection: 'tenants',
+          where: { slug: { equals: known.tenantSlug } },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        })
+        const tenant = tRes.docs?.[0] as { id?: number | string } | undefined
+        if (!tenant?.id) continue
+
+        const existingConn = await payload.find({
+          collection: 'connectors',
+          where: {
+            and: [
+              { tenant: { equals: tenant.id } },
+              { type: { equals: 'youtube_channel' } },
+            ],
+          },
+          limit: 5,
+          depth: 0,
+          overrideAccess: true,
+        })
+        const alreadyHas = (existingConn.docs || []).some(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (c: any) => String(c?.config?.channelId || '').trim() === known.channelId,
+        )
+        if (!alreadyHas) {
+          await payload.create({
+            collection: 'connectors',
+            data: {
+              tenant: tenant.id,
+              name: known.name,
+              type: 'youtube_channel',
+              enabled: true,
+              status: 'active',
+              config: {
+                channelId: known.channelId,
+                limit: 15,
+                status: 'published',
+                categories: known.categories,
+              },
+            } as never,
+            overrideAccess: true,
+          })
+        }
+      } catch (err) {
+        logCaughtError('youtube-poll/ensure-known', err)
+      }
+    }
+  }
+
   // ── Find all enabled youtube_channel connectors ───────────────
   let connectors: Awaited<ReturnType<typeof findAllConnectors>>
   try {
@@ -163,14 +233,19 @@ async function pollSingleChannel(
     }
   }
 
-  // Resolve categories once (by name → ID)
+  // Resolve categories once (tenant-scoped, by name → ID)
   const categoryIds: (number | string)[] = []
   if (categoryNames?.length) {
     for (const name of categoryNames) {
       try {
         const found = await (payload as any).find({
           collection: 'categories',
-          where: { title: { contains: name } } as Where,
+          where: {
+            and: [
+              { tenant: { equals: tenantId } },
+              { title: { contains: name } },
+            ],
+          } as Where,
           limit: 1,
           overrideAccess: true,
         })
@@ -186,11 +261,21 @@ async function pollSingleChannel(
   let failed = 0
 
   for (const video of feed) {
-    // Deduplication: check if sourceUrl already exists
+    // Deduplication: tenant-scoped check on sourceUrl OR videoId substring
     try {
       const existing = await (payload as any).find({
         collection: 'posts',
-        where: { sourceUrl: { equals: video.sourceUrl } } as Where,
+        where: {
+          and: [
+            { tenant: { equals: tenantId } },
+            {
+              or: [
+                { sourceUrl: { equals: video.sourceUrl } },
+                ...(video.videoId ? [{ sourceUrl: { contains: video.videoId } }] : []),
+              ],
+            },
+          ],
+        } as Where,
         limit: 1,
         overrideAccess: true,
       })
