@@ -11,7 +11,8 @@ describe('Platform Flagship Feature Posts', () => {
     expect(slugs).toContain('join-the-angel-os-builders-space')
     expect(slugs).toContain('spaces-and-pluggable-channel-surfaces')
     expect(slugs).toContain('the-ai-bus-and-unified-channel-architecture')
-    expect(slugs.length).toBe(8)
+    expect(slugs).toContain('kdp-coloring-book-studio-angel-os')
+    expect(slugs.length).toBe(9)
   })
 
   it('never inserts h1 headings inside Content blocks (Rule C compliance)', () => {
