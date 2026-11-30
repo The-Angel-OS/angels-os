@@ -351,6 +351,10 @@ interface MessageListProps {
   onLoadMore?: () => void
   /** Catch-All triage view: show each message's source channel as a badge. */
   showChannelTags?: boolean
+  /** Pinned message IDs for the active channel (for Pin/Unpin affordance). */
+  pinnedIds?: Set<string>
+  /** Toggle pin state on a message (persists to Channels.data.pinnedMessages). */
+  onTogglePin?: (msg: ChatMessage) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -778,6 +782,116 @@ function useCurrentViewer() {
   return viewer
 }
 
+const QUICK_REACTIONS = ['👍', '🔥', '❤️', '🙌', '🎉'] as const
+
+function MessageReactions({
+  messageId,
+  initialReactions,
+  viewerId,
+  alignRight,
+}: {
+  messageId: string
+  initialReactions?: Record<string, string[]>
+  viewerId?: string | null
+  alignRight?: boolean
+}) {
+  const [reactions, setReactions] = useState<Record<string, string[]>>(initialReactions || {})
+  const [pickerOpen, setPickerOpen] = useState(false)
+
+  useEffect(() => {
+    if (initialReactions) setReactions(initialReactions)
+  }, [initialReactions])
+
+  // Only show reactions on persisted numeric/real message IDs (skip transient streaming IDs)
+  if (!messageId || messageId.startsWith('temp-') || messageId.startsWith('stream-')) return null
+
+  const toggle = async (emoji: string) => {
+    if (!viewerId) return
+    setPickerOpen(false)
+    const uid = String(viewerId)
+    const snapshot = reactions
+    setReactions((prev) => {
+      const next: Record<string, string[]> = { ...prev }
+      const list = next[emoji] ? [...next[emoji]] : []
+      const idx = list.indexOf(uid)
+      if (idx >= 0) list.splice(idx, 1)
+      else list.push(uid)
+      if (list.length > 0) next[emoji] = list
+      else delete next[emoji]
+      return next
+    })
+    try {
+      const res = await fetch('/api/chat/react', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId, emoji }),
+      })
+      if (res.ok) {
+        const json = await res.json().catch(() => null)
+        if (json?.reactions) setReactions(json.reactions)
+      } else {
+        setReactions(snapshot)
+      }
+    } catch {
+      setReactions(snapshot)
+    }
+  }
+
+  const entries = Object.entries(reactions).filter(([, users]) => Array.isArray(users) && users.length > 0)
+
+  return (
+    <div className={`mt-1 flex flex-wrap items-center gap-1 ${alignRight ? 'justify-end' : ''}`}>
+      {entries.map(([emoji, users]) => {
+        const reacted = Boolean(viewerId && users.includes(String(viewerId)))
+        return (
+          <button
+            key={emoji}
+            type="button"
+            onClick={() => void toggle(emoji)}
+            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition-colors ${
+              reacted
+                ? 'border-primary/50 bg-primary/15 text-foreground'
+                : 'border-border bg-muted/40 text-muted-foreground hover:border-primary/30 hover:text-foreground'
+            }`}
+            title={reacted ? 'Remove your reaction' : 'Add reaction'}
+          >
+            <span>{emoji}</span>
+            <span className="font-mono text-[10px]">{users.length}</span>
+          </button>
+        )
+      })}
+      {viewerId && (
+        <div className="relative inline-flex items-center">
+          <button
+            type="button"
+            onClick={() => setPickerOpen((v) => !v)}
+            className="rounded-full border border-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:border-border hover:bg-muted hover:text-foreground group-hover/msg:opacity-100"
+            title="Add reaction"
+            aria-label="Add reaction"
+          >
+            ☺+
+          </button>
+          {pickerOpen && (
+            <div className="absolute bottom-full left-0 z-20 mb-1 flex items-center gap-0.5 rounded-full border border-border bg-popover px-1.5 py-1 shadow-md">
+              {QUICK_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => void toggle(emoji)}
+                  className="rounded-full p-1 text-sm hover:bg-muted transition-transform hover:scale-110"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // A single message row — owns its edit / history / moderation state
 // ---------------------------------------------------------------------------
@@ -929,6 +1043,16 @@ function CompactMessageRow({
           )}
         </div>
 
+        {/* Persisted Emoji Reactions (#20.1) */}
+        {!msg.isStreaming && msg.role !== 'system' && (
+          <MessageReactions
+            messageId={msg.id}
+            initialReactions={msg.reactions}
+            viewerId={viewer?.id != null ? String(viewer.id) : null}
+            alignRight={msg.role === 'user'}
+          />
+        )}
+
         {/* Action row — LEO feedback buttons + author edit + moderator remove */}
         <div className={`mt-0.5 flex items-center gap-1 ${msg.role === 'user' ? 'justify-end' : ''}`}>
           {msg.role === 'leo' && !msg.isStreaming && msg.content && (
@@ -961,7 +1085,17 @@ function CompactMessageRow({
 // Compact Mode (existing bubble style — for MinimalistChat & MultiChannelChat)
 // ---------------------------------------------------------------------------
 
-function CompactMessageList({ messages, isLoading, isLoadingMore, hasMore, onLoadMore, showChannelTags }: MessageListProps) {
+function CompactMessageList({
+  messages,
+  isLoading,
+  isLoadingMore,
+  hasMore,
+  onLoadMore,
+  showChannelTags,
+  pinnedIds,
+  onTogglePin,
+}: MessageListProps) {
+  const viewer = useCurrentViewer()
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -1377,10 +1511,36 @@ function FullPageMessageList({
                         )}
                       </div>
 
-                      {/* Action buttons — LEO messages only, visible on hover */}
-                      {isLeo && !msg.isStreaming && msg.content && (
-                        <MessageActions message={msg} onDispute={setDisputeMsg} />
+                      {/* Persisted Emoji Reactions (#20.1) */}
+                      {!msg.isStreaming && msg.role !== 'system' && (
+                        <MessageReactions
+                          messageId={msg.id}
+                          initialReactions={msg.reactions}
+                          viewerId={viewer?.id != null ? String(viewer.id) : null}
+                          alignRight={isUser}
+                        />
                       )}
+
+                      {/* Action buttons — LEO feedback + Pin/Unpin */}
+                      <div className={`mt-0.5 flex items-center gap-1.5 ${isUser ? 'justify-end' : ''}`}>
+                        {isLeo && !msg.isStreaming && msg.content && (
+                          <MessageActions message={msg} onDispute={setDisputeMsg} />
+                        )}
+                        {onTogglePin && !msg.isStreaming && msg.role !== 'system' && !msg.id.startsWith('temp-') && (
+                          <button
+                            type="button"
+                            onClick={() => onTogglePin(msg)}
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] transition-opacity ${
+                              pinnedIds?.has(msg.id)
+                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 opacity-100'
+                                : 'text-muted-foreground opacity-50 hover:opacity-100 hover:bg-muted hover:text-foreground'
+                            }`}
+                            title={pinnedIds?.has(msg.id) ? 'Unpin message' : 'Pin message to channel'}
+                          >
+                            {pinnedIds?.has(msg.id) ? '📌 Pinned' : '📌 Pin'}
+                          </button>
+                        )}
+                      </div>
 
                       {isLast && (
                         <div

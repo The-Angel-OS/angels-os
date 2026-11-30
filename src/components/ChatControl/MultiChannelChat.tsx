@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Hash, MessageSquare, Plus, X, PanelLeftClose, PanelLeftOpen, Settings, Bot, User } from 'lucide-react'
+import { Hash, MessageSquare, Plus, X, PanelLeftClose, PanelLeftOpen, Settings, Bot, User, Search, Pin } from 'lucide-react'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { useChat, CATCH_ALL_SLUG } from './useChat'
@@ -20,10 +20,11 @@ import { ChannelSettingsPanel } from './ChannelSettingsPanel'
 import { AppletBar } from './AppletBar'
 import { FilesBrowser } from './applets/FilesBrowser'
 import { TaskBoard } from './applets/TaskBoard'
+import { PollsBoard } from './applets/PollsBoard'
 import { NotesTree } from './applets/NotesTree'
 import { BookViewer } from './applets/BookViewer'
 import { useIsMobile } from '@/utilities/useMediaQuery'
-import type { ChatControlProps, ChatChannel } from './types'
+import type { ChatControlProps, ChatChannel, ChatMessage } from './types'
 import { DEFAULT_APPLETS } from './types'
 
 /** Hoisted style to avoid per-render allocation in scrollable touch container */
@@ -238,14 +239,81 @@ export function MultiChannelChat({
   // A Guardian Angel DM needs LiveKit voice. A vendor DM needs file sharing.
   // Chat is always on; everything else is opt-in but available.
   const enabledApplets = useMemo(() => {
-    const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'notes', 'book']
+    const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book']
     return DEFAULT_APPLETS.filter((a) => spaceAppletIds.includes(a.id))
   }, [activeSpace])
 
-  // Reset applet to chat when switching channels
+  // Reset applet & search when switching channels
+  const [chatSearch, setChatSearch] = useState('')
+  const [pinnedOpen, setPinnedOpen] = useState(false)
+  const [pinnedMessages, setPinnedMessages] = useState<
+    Array<{ id: string; excerpt: string; authorName: string; pinnedAt: string }>
+  >([])
+
+  useEffect(() => {
+    const raw = (activeChannelData?.data as Record<string, unknown> | null | undefined)?.pinnedMessages
+    setPinnedMessages(
+      Array.isArray(raw)
+        ? (raw as Array<{ id: string; excerpt: string; authorName: string; pinnedAt: string }>)
+        : [],
+    )
+    setPinnedOpen(false)
+  }, [activeChannelData?.id, activeChannelData?.data])
+
+  const pinnedIds = useMemo(() => new Set(pinnedMessages.map((p) => String(p.id))), [pinnedMessages])
+
+  const handleTogglePin = useCallback(
+    async (msg: ChatMessage) => {
+      const chId = activeChannelData?.id
+      if (!chId) return
+      const exists = pinnedMessages.some((p) => String(p.id) === String(msg.id))
+      const nextPinned = exists
+        ? pinnedMessages.filter((p) => String(p.id) !== String(msg.id))
+        : [
+            {
+              id: String(msg.id),
+              excerpt: (msg.content || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+              authorName: msg.authorName || (msg.role === 'leo' ? 'LEO' : 'Member'),
+              pinnedAt: new Date().toISOString(),
+            },
+            ...pinnedMessages,
+          ].slice(0, 15)
+
+      const snapshot = pinnedMessages
+      setPinnedMessages(nextPinned)
+      try {
+        const currentData =
+          activeChannelData?.data && typeof activeChannelData.data === 'object'
+            ? (activeChannelData.data as Record<string, unknown>)
+            : {}
+        const res = await fetch(`/api/channels/${chId}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: { ...currentData, pinnedMessages: nextPinned } }),
+        })
+        if (!res.ok) setPinnedMessages(snapshot)
+      } catch {
+        setPinnedMessages(snapshot)
+      }
+    },
+    [activeChannelData?.id, activeChannelData?.data, pinnedMessages],
+  )
+
+  const filteredMessages = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase()
+    if (!q) return messages
+    return messages.filter(
+      (m) =>
+        (m.content || '').toLowerCase().includes(q) ||
+        (m.authorName || '').toLowerCase().includes(q),
+    )
+  }, [messages, chatSearch])
+
   const handleSwitchChannel = useCallback(
     (slug: string) => {
       setActiveApplet('chat')
+      setChatSearch('')
       switchChannel(slug)
     },
     [switchChannel],
@@ -720,6 +788,30 @@ export function MultiChannelChat({
               )}
             </div>
 
+            {/* In-Channel Search (Chat applet) */}
+            {activeApplet === 'chat' && (
+              <div className="relative hidden md:block">
+                <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={chatSearch}
+                  onChange={(e) => setChatSearch(e.target.value)}
+                  placeholder="Search channel…"
+                  className="h-7 w-40 rounded-md border border-border bg-background pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:w-52 focus:border-primary focus:outline-none transition-all"
+                />
+                {chatSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setChatSearch('')}
+                    aria-label="Clear channel search"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Applet toggle bar — hidden for DM channels (only chat) */}
             <AppletBar
               applets={enabledApplets}
@@ -744,7 +836,85 @@ export function MultiChannelChat({
         {/* Content area — switches based on active applet */}
         {activeApplet === 'chat' ? (
           <>
-            <MessageList messages={messages} isLoading={isLoading} isLoadingMore={isLoadingMore} hasMore={hasMore} onLoadMore={loadMoreMessages} showChannelTags={activeChannel === CATCH_ALL_SLUG} />
+            {/* Collapsible Pinned Messages Banner */}
+            {pinnedMessages.length > 0 && (
+              <div className="border-b border-border bg-amber-500/5 px-4 py-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPinnedOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left text-amber-600 dark:text-amber-400 hover:opacity-90"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                    <Pin size={12} className="shrink-0" />
+                    <span>
+                      {pinnedMessages.length} pinned message{pinnedMessages.length !== 1 ? 's' : ''}
+                    </span>
+                    {!pinnedOpen && (
+                      <span className="truncate font-normal text-muted-foreground">
+                        — {pinnedMessages[0].excerpt}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[10px] uppercase tracking-wider">
+                    {pinnedOpen ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+                {pinnedOpen && (
+                  <div className="mt-2 space-y-1.5 pb-1">
+                    {pinnedMessages.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-start justify-between gap-2 rounded-md border border-amber-500/20 bg-background/80 px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-foreground">{p.authorName}: </span>
+                          <span className="text-muted-foreground">{p.excerpt}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleTogglePin({
+                              id: p.id,
+                              role: 'user',
+                              content: p.excerpt,
+                              timestamp: new Date(),
+                            })
+                          }
+                          className="shrink-0 text-[10px] text-muted-foreground hover:text-destructive"
+                          title="Unpin"
+                        >
+                          Unpin
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {chatSearch.trim() && (
+              <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-1 text-[11px] text-muted-foreground">
+                <span>
+                  Showing {filteredMessages.length} of {messages.length} loaded messages matching &ldquo;{chatSearch.trim()}&rdquo;
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChatSearch('')}
+                  className="text-primary hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+            <MessageList
+              messages={filteredMessages}
+              isLoading={isLoading}
+              isLoadingMore={isLoadingMore}
+              hasMore={hasMore}
+              onLoadMore={loadMoreMessages}
+              showChannelTags={activeChannel === CATCH_ALL_SLUG}
+              pinnedIds={pinnedIds}
+              onTogglePin={activeChannelData?.id ? handleTogglePin : undefined}
+            />
             <MessageInput
               onSend={sendMessage}
               disabled={isLoading}
@@ -777,6 +947,8 @@ export function MultiChannelChat({
           />
         ) : activeApplet === 'tasks' ? (
           <TaskBoard channelId={activeChannelData?.id} spaceId={activeSpaceId} />
+        ) : activeApplet === 'polls' ? (
+          <PollsBoard channelId={activeChannelData?.id} />
         ) : activeApplet === 'notes' ? (
           <NotesTree channelId={activeChannelData?.id} />
         ) : activeApplet === 'book' ? (

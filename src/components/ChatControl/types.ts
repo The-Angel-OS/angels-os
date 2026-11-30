@@ -20,6 +20,8 @@ export interface ChatMessage {
   revisions?: Array<{ content: string; editedAt?: string; editedBy?: string | number | null; moderation?: boolean }>
   /** True once a moderator (non-author) has redacted/edited this message. */
   moderated?: boolean
+  /** Persisted emoji reactions map: emoji -> array of user IDs (content.metadata.reactions). */
+  reactions?: Record<string, string[]>
   /** True while SSE is still streaming this message's content */
   isStreaming?: boolean
   /** Timestamp (ms) of the last SSE delta/tool_call event — drives the liveness indicator decay */
@@ -111,6 +113,7 @@ export const DEFAULT_APPLETS: Applet[] = [
   { id: 'voice', label: 'Voice', icon: 'Headphones' },
   { id: 'files', label: 'Files', icon: 'FolderOpen' },
   { id: 'tasks', label: 'Tasks', icon: 'CheckSquare' },
+  { id: 'polls', label: 'Polls', icon: 'BarChart2' },
   { id: 'notes', label: 'Notes', icon: 'ListTree' },
   { id: 'book', label: 'Read', icon: 'BookOpen' },
 ]

@@ -23,15 +23,18 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
   const chatCtx = useChatContext()
   const [resolvedSpaceId, setResolvedSpaceId] = useState(spaceId || '')
   const [resolvedLeoDM, setResolvedLeoDM] = useState<{ spaceId: string; slug: string } | null>(null)
+  const [leoDMResolving, setLeoDMResolving] = useState(false)
 
   const [retryCount, setRetryCount] = useState(0)
 
   // Outside /dashboard (on brochure pages), ChatProvider isn't mounted — resolve the
-  // user's canonical global LEO DM channel via /api/dm/find-or-create so brochure-site
-  // chats land in the EXACT SAME LEO channel as /dashboard/spaces!
+  // user's canonical private LEO DM channel via /api/dm/find-or-create so brochure-site
+  // chats NEVER leak into the public #general channel and always share the exact same
+  // private LEO DM as /dashboard/spaces!
   useEffect(() => {
     if (status !== 'loggedIn' || chatCtx?.leoDMChannel || resolvedLeoDM) return
     let cancelled = false
+    setLeoDMResolving(true)
     fetch('/api/dm/find-or-create', {
       method: 'POST',
       credentials: 'include',
@@ -42,15 +45,19 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
       .then((data) => {
         if (cancelled) return
         const ch = data?.channel
-        if (ch?.slug && (ch?.spaceId || data?.spaceId)) {
+        const dmSpace = data?.dmSpaceId || ch?.spaceId || data?.spaceId
+        if (ch?.slug && dmSpace) {
           setResolvedLeoDM({
-            spaceId: String(ch.spaceId || data.spaceId),
+            spaceId: String(dmSpace),
             slug: String(ch.slug),
           })
         }
       })
       .catch(() => {
-        /* fallback to resolvedSpaceId below */
+        /* never fall back to public #general */
+      })
+      .finally(() => {
+        if (!cancelled) setLeoDMResolving(false)
       })
     return () => {
       cancelled = true
@@ -84,23 +91,20 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
 
   // Full chat for authenticated users
   if (status === 'loggedIn') {
-    // Prefer canonical LEO DM channel (from ChatProvider inside dashboard, or
-    // resolved via /api/dm/find-or-create on the brochure site) so every surface
-    // shares one continuous LEO conversation.
-    const effectiveSpaceId =
-      chatCtx?.leoDMChannel?.spaceId || resolvedLeoDM?.spaceId || resolvedSpaceId
-    const effectiveChannelSlug =
-      chatCtx?.leoDMChannel?.slug || resolvedLeoDM?.slug || 'general'
+    // STRICT PRIVACY: Always route brochure/floating LEO chat to the user's private
+    // `dm-{userId}-leo` channel — NEVER fall back to public `#general`.
+    const effectiveSpaceId = chatCtx?.leoDMChannel?.spaceId || resolvedLeoDM?.spaceId || ''
+    const effectiveChannelSlug = chatCtx?.leoDMChannel?.slug || resolvedLeoDM?.slug || ''
 
-    // If no space resolved yet, show a placeholder bubble that links to dashboard
-    // instead of returning null (which leaves user with no chat access)
-    if (!effectiveSpaceId) {
+    // While resolving (or if DM provisioning is unavailable), link safely to Spaces
+    // instead of opening a public channel.
+    if (!effectiveSpaceId || !effectiveChannelSlug || leoDMResolving) {
       return (
         <Link
-          href="/dashboard"
+          href="/dashboard/spaces"
           className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-12 h-12 rounded-full bg-primary text-primary-foreground shadow-lg hover:scale-110 transition-transform"
-          title="Go to Dashboard to chat with LEO"
-          aria-label="Go to Dashboard to chat with LEO"
+          title="Open Spaces to chat privately with LEO"
+          aria-label="Open Spaces to chat privately with LEO"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />

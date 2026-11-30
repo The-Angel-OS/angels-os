@@ -63,6 +63,8 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
   const [candidates, setCandidates] = useState<Array<{ userId: string; name: string; email: string }>>([])
   const [searching, setSearching] = useState(false)
   const [addingId, setAddingId] = useState<string | null>(null)
+  const [memberFilter, setMemberFilter] = useState('')
+  const [onlineOnly, setOnlineOnly] = useState(false)
 
   const canInvite = currentUserRole === 'space_admin' || currentUserRole === 'moderator'
 
@@ -339,6 +341,31 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
           </div>
         )}
 
+        {/* Live member filter bar */}
+        {!isLoading && members.length > 0 && (
+          <div className="border-b border-border px-3 py-2 flex items-center gap-1.5">
+            <input
+              type="search"
+              value={memberFilter}
+              onChange={(e) => setMemberFilter(e.target.value)}
+              placeholder="Filter members…"
+              className="h-7 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setOnlineOnly((v) => !v)}
+              className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors ${
+                onlineOnly
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'border-border bg-background text-muted-foreground hover:bg-muted'
+              }`}
+              title="Show only online members"
+            >
+              Online
+            </button>
+          </div>
+        )}
+
         {/* Member list */}
         <div className="flex-1 overflow-y-auto p-2">
           {isLoading ? (
@@ -353,13 +380,27 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
                 </div>
               ))}
             </div>
-          ) : members.length === 0 ? (
-            <div className="p-4 text-center text-sm text-muted-foreground">
-              No members found
-            </div>
-          ) : (
+          ) : (() => {
+            const q = memberFilter.trim().toLowerCase()
+            const visibleMembers = members.filter((m) => {
+              if (onlineOnly && !onlineIds.has(String(m.userId))) return false
+              if (!q) return true
+              return (
+                m.userName.toLowerCase().includes(q) ||
+                m.userEmail.toLowerCase().includes(q) ||
+                m.role.toLowerCase().includes(q)
+              )
+            })
+            if (visibleMembers.length === 0) {
+              return (
+                <div className="p-4 text-center text-sm text-muted-foreground">
+                  No members match this filter
+                </div>
+              )
+            }
+            return (
             <div className="space-y-0.5">
-              {members.map((member) => {
+              {visibleMembers.map((member) => {
                 const config = ROLE_CONFIG[member.role] || ROLE_CONFIG.member
                 const RoleIcon = config.icon
                 return (
@@ -412,7 +453,8 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
                 )
               })}
             </div>
-          )}
+            )
+          })()}
         </div>
       </div>
     </>

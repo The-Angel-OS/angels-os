@@ -49,6 +49,7 @@ export const logConsolidateHandler: PayloadHandler = async (req) => {
   // bot/scraper rows aggressively (default 1 day; `?pruneBotsNow=true` wipes all bots).
   const visitDays = clampDays(url.searchParams.get('visitDays'), 30)
   const botDays = clampDays(url.searchParams.get('botDays'), 1)
+  const jobDays = clampDays(url.searchParams.get('jobDays'), 14)
   const pruneBotsNow = url.searchParams.get('pruneBotsNow') === 'true'
   const now = Date.now()
   const resolvedCutoff = new Date(now - resolvedDays * DAY_MS).toISOString()
@@ -166,13 +167,40 @@ export const logConsolidateHandler: PayloadHandler = async (req) => {
       // A node without the table yet — nothing to prune, nothing to report.
     }
 
+    // Prune aged Payload Jobs rows (>jobDays, cascading payload_jobs_log) so the
+    // job queue table never balloons Postgres backups.
+    let jobsForgotten = 0
+    try {
+      const jobCutoff = new Date(now - jobDays * DAY_MS).toISOString()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pool = (payload.db as any)?.pool
+      if (pool?.query) {
+        if (dry) {
+          const jQ = await pool.query(
+            `SELECT COUNT(*)::int AS cnt FROM "payload_jobs" WHERE "created_at" < $1`,
+            [jobCutoff],
+          )
+          jobsForgotten = jQ?.rows?.[0]?.cnt ?? 0
+        } else {
+          const jDel = await pool.query(
+            `DELETE FROM "payload_jobs" WHERE "created_at" < $1`,
+            [jobCutoff],
+          )
+          jobsForgotten = jDel?.rowCount ?? 0
+        }
+      }
+    } catch {
+      /* non-fatal if payload_jobs table is absent */
+    }
+
     return Response.json({
       ok: true,
       forgot: toForget.totalDocs,
       unresolvedKept: unresolved.totalDocs,
       botsForgotten,
       visitsForgotten,
-      policy: { maxDays, resolvedDays, noiseDays, visitDays, botDays, pruneBotsNow },
+      jobsForgotten,
+      policy: { maxDays, resolvedDays, noiseDays, visitDays, botDays, jobDays, pruneBotsNow },
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

@@ -400,6 +400,9 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
       ...(author?.id != null ? { authorId: String(author.id) } : {}),
       ...(msgMeta?.edited ? { edited: true } : {}),
       ...(msgMeta?.moderated ? { moderated: true } : {}),
+      ...(msgMeta?.reactions && typeof msgMeta.reactions === 'object'
+        ? { reactions: msgMeta.reactions as Record<string, string[]> }
+        : {}),
       ...(revisions.length > 0 ? { revisions } : {}),
       ...(allImages.length > 0 ? { images: allImages } : {}),
       ...(fileAttachments.length > 0 ? { attachments: fileAttachments } : {}),

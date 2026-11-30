@@ -244,6 +244,7 @@ import {
   redirectsCreateHandler,
   redirectsDeleteHandler,
 } from '@/endpoints/redirects-ops'
+import { chatReactHandler } from '@/endpoints/chat-react'
 import {
   kdpProjectsHandler,
   kdpPlanHandler,
@@ -1410,6 +1411,12 @@ export default buildConfig({
       path: '/redirects-ops/delete',
       method: 'post',
       handler: redirectsDeleteHandler,
+    },
+    // Spaces Punchlist #20.1 — Persisted Emoji Reactions on Messages
+    {
+      path: '/chat/react',
+      method: 'post',
+      handler: chatReactHandler,
     },
     // Personal planner: the caller's merged bookings+events+quests timeline.
     {
