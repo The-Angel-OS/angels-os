@@ -1817,6 +1817,27 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
           type: 'string',
           description: 'Custom prompt for the hero image (optional).',
         },
+        parentSlug: {
+          type: 'string',
+          description: 'DNN page-tree parent slug (e.g. "for-service-providers") to nest this page under that top-level dropdown.',
+        },
+        navLabel: {
+          type: 'string',
+          description: 'Short label to display in navigation menus (optional; defaults to title).',
+        },
+        navOrder: {
+          type: 'number',
+          description: 'Numeric sort order in navigation menus (lower appears first).',
+        },
+        showInNav: {
+          type: 'boolean',
+          description: 'Whether this page appears in navigation menus (default true).',
+        },
+        access: {
+          type: 'string',
+          enum: ['public', 'authenticated', 'members', 'good_standing', 'admin'],
+          description: 'Access standing required to view this page (non-public pages show a Members badge in nav).',
+        },
       },
       required: ['title'],
     },
@@ -1883,6 +1904,18 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
         heroImagePrompt: {
           type: 'string',
           description: 'Custom prompt for the hero image (optional).',
+        },
+        parentSlug: {
+          type: 'string',
+          description: 'DNN page-tree parent slug to nest under, or "none" to move back to root.',
+        },
+        navLabel: { type: 'string', description: 'Short navigation menu label override (optional).' },
+        navOrder: { type: 'number', description: 'Numeric sort order in navigation menus (optional).' },
+        showInNav: { type: 'boolean', description: 'Show or hide this page in navigation menus (optional).' },
+        access: {
+          type: 'string',
+          enum: ['public', 'authenticated', 'members', 'good_standing', 'admin'],
+          description: 'Update access standing (non-public pages show a Members badge in nav).',
         },
       },
       required: ['pageId'],
@@ -9497,6 +9530,24 @@ async function createPage(
   pageData.tenant = pageTenant
   if (input.slug) pageData.slug = (input.slug as string).toLowerCase().replace(/\s+/g, '-')
   if (content) pageData.layout = textToContentLayout(content)
+  if (typeof input.navLabel === 'string' && input.navLabel.trim()) pageData.navLabel = input.navLabel.trim()
+  if (typeof input.navOrder === 'number' && Number.isFinite(input.navOrder)) pageData.navOrder = input.navOrder
+  if (typeof input.showInNav === 'boolean') pageData.showInNav = input.showInNav
+  if (typeof input.access === 'string' && ['public', 'authenticated', 'members', 'good_standing', 'admin'].includes(input.access)) {
+    pageData.access = input.access
+  }
+  if (typeof input.parentSlug === 'string' && input.parentSlug.trim() && input.parentSlug.trim().toLowerCase() !== 'none') {
+    const parentRes = await (payload.find as any)({
+      collection: 'pages',
+      where: { and: [{ slug: { equals: input.parentSlug.trim().toLowerCase() } }, { tenant: { equals: pageTenant } }] },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (parentRes?.docs?.[0]?.id != null) {
+      pageData.parent = parentRes.docs[0].id
+    }
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await (payload.create as any)({
@@ -9593,6 +9644,32 @@ async function updatePage(
     updateData._status = input.status
   }
   if (input.content) updateData.layout = textToContentLayout(input.content as string)
+  if (typeof input.navLabel === 'string') updateData.navLabel = input.navLabel.trim() || null
+  if (typeof input.navOrder === 'number' && Number.isFinite(input.navOrder)) updateData.navOrder = input.navOrder
+  if (typeof input.showInNav === 'boolean') updateData.showInNav = input.showInNav
+  if (typeof input.access === 'string' && ['public', 'authenticated', 'members', 'good_standing', 'admin'].includes(input.access)) {
+    updateData.access = input.access
+  }
+  if (typeof input.parentSlug === 'string') {
+    const pSlug = input.parentSlug.trim().toLowerCase()
+    if (!pSlug || pSlug === 'none') {
+      updateData.parent = null
+    } else {
+      const parentWhere = scopeTenantId
+        ? { and: [{ slug: { equals: pSlug } }, { tenant: { equals: scopeTenantId } }] }
+        : { slug: { equals: pSlug } }
+      const parentRes = await (payload.find as any)({
+        collection: 'pages',
+        where: parentWhere,
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (parentRes?.docs?.[0]?.id != null) {
+        updateData.parent = parentRes.docs[0].id
+      }
+    }
+  }
   // meta is a group — merge so setting one field doesn't blank the other.
   const metaTitle = typeof input.metaTitle === 'string' ? input.metaTitle.trim() : ''
   const metaDescription = typeof input.metaDescription === 'string' ? input.metaDescription.trim() : ''

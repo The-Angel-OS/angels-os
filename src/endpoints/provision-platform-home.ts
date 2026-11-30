@@ -21,6 +21,7 @@ import { revalidatePath } from 'next/cache'
 import { generateImage } from '@/utilities/imageGeneration'
 import { setNavOverrides } from '@/utilities/navOverrides'
 import { syncPlatformFlagshipPosts } from '@/utilities/platformFlagshipPosts'
+import { syncPlatformServiceProviderPages } from '@/utilities/platformServiceProviderPages'
 import {
   createHeadingNode,
   createLexicalContent,
@@ -672,6 +673,8 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
   const shouldSyncGetStarted = onlyGetStarted || url.searchParams.get('syncGetStarted') === '1'
   const onlyPosts = url.searchParams.get('onlyPosts') === '1'
   const shouldSyncPosts = onlyPosts || url.searchParams.get('syncPosts') === '1'
+  const onlyServicePages = url.searchParams.get('onlyServicePages') === '1'
+  const shouldSyncServicePages = onlyServicePages || url.searchParams.get('syncServicePages') === '1'
 
   try {
     // 1. Resolve Platform Tenant (ID 1 or slug 'platform')
@@ -766,6 +769,24 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
           tenantId: platformTenantId,
           posts: postsResult,
           mediaIds,
+          timestamp: new Date().toISOString(),
+        })
+      }
+    }
+
+    if (shouldSyncServicePages) {
+      const spResult = await syncPlatformServiceProviderPages(payload, platformTenantId, {
+        showcaseVideo: mediaIds.showcaseVideo ?? null,
+        showcaseStore: mediaIds.showcaseStore ?? null,
+        showcaseCommunity: mediaIds.showcaseCommunity ?? null,
+        mediaMerch: mediaIds.mediaMerch ?? null,
+        mediaSpaces: mediaIds.mediaSpaces ?? null,
+      })
+      if (onlyServicePages) {
+        return Response.json({
+          ok: true,
+          tenantId: platformTenantId,
+          serviceProviderPages: spResult,
           timestamp: new Date().toISOString(),
         })
       }
@@ -867,16 +888,8 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
             linkItem('Start Creator Portal', '/start?archetype=creator'),
           ],
         },
-        {
-          ...linkItem('For Service Providers', '/#built-for-every-universe'),
-          children: [
-            linkItem('Local & Service Business', '/start?archetype=business'),
-            linkItem('Coaches & LMS Educators', '/start?archetype=coach'),
-            linkItem('Agencies & Studios', '/start?archetype=agency'),
-            linkItem('Bookings & Paid Events', '/#four-pillars'),
-            linkItem('Why Spaces vs AI Builders', '/#why-angel-os'),
-          ],
-        },
+        // DNN Page-Tree parent: child pages with parent=/for-service-providers nest automatically via pagesNav.ts!
+        linkItem('For Service Providers', '/for-service-providers'),
         linkItem('Pricing', '/pricing'),
         linkItem('Posts', '/posts'),
       ]
