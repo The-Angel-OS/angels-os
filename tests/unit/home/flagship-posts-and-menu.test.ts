@@ -9,7 +9,9 @@ describe('Platform Flagship Feature Posts', () => {
     expect(slugs).toContain('why-ai-website-builders-stop-halfway')
     expect(slugs).toContain('launch-your-portal-in-60-seconds')
     expect(slugs).toContain('join-the-angel-os-builders-space')
-    expect(slugs.length).toBe(6)
+    expect(slugs).toContain('spaces-and-pluggable-channel-surfaces')
+    expect(slugs).toContain('the-ai-bus-and-unified-channel-architecture')
+    expect(slugs.length).toBe(8)
   })
 
   it('never inserts h1 headings inside Content blocks (Rule C compliance)', () => {

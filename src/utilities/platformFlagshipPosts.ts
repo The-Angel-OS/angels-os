@@ -498,6 +498,203 @@ export const PLATFORM_FLAGSHIP_POSTS: FlagshipPostSpec[] = [
       },
     ],
   },
+  {
+    slug: 'spaces-and-pluggable-channel-surfaces',
+    title: 'Inside Angel OS Spaces: One Channel, Six Live Surfaces',
+    metaTitle: 'Inside Angel OS Spaces — Chat, LiveKit, Notes, Tasks, Files & Pluggable Surfaces',
+    metaDescription:
+      'In Angel OS, every page, post, and room is a Surface for a channel — uniting real-time Chat, HD LiveKit video, Notion-style Notes, Task Boards, Files, and Books.',
+    publishedOn: '2026-11-29T19:00:00.000Z',
+    imageKey: 'mediaSpaces',
+    buildLayout: (mediaIds) => [
+      {
+        blockType: 'content',
+        columns: [
+          {
+            size: 'full',
+            richText: createLexicalContent([
+              createHeadingNode('Everything in Angel OS Is a Surface for a Channel', 'h2'),
+              createParagraphNode(
+                'Most platforms force you to duct-tape six different apps together: Discord or Slack for chat, Zoom for calls, Notion for docs, Trello for tasks, Google Drive for files, and a separate CMS for your public website. Every tool has its own login, permissions, and siloed history.',
+              ),
+              createParagraphNode(
+                'Angel OS flips that model inside out. In Angel OS, every Space is organized into Channels — and every Page, every Post, and every collaborative workspace is simply a Surface attached to a Channel. Switch surfaces in one click via the channel Applet Bar without ever losing context.',
+              ),
+              createHeadingNode('Six Built-In Surfaces Ready in Every Channel Today', 'h3'),
+              createUnorderedListNode([
+                'Real-Time Chat Surface: Chronological threads, Markdown, inline YouTube previews, pinned #welcome guides, and @LEO archive answers.',
+                'LiveKit HD Voice & Video Surface: Gated conferencing powered by adaptiveStream, dynacast, and 720p/540p/180p maintain-framerate simulcast — with live captions and automatic session exit + transcript archiving straight back into the channel chat history.',
+                'Notion-Like Notes Tree Surface: Hierarchical, nested living documents and wikis scoped directly to the channel.',
+                'Task Board Surface: Track deliverables, milestones, and member action items right beside the conversation that spawned them.',
+                'Files Browser Surface: Shared uploads, assets, and media organized per channel with zero external drive links to manage.',
+                'Book & Works Viewer Surface: Structured long-form reading, courses, and study guides embedded natively inside the Space.',
+              ]),
+            ]),
+          },
+        ],
+      },
+      ...(mediaIds.mediaSpaces != null
+        ? [
+            {
+              blockType: 'mediaText',
+              eyebrow: 'Pluggable Surface Architecture',
+              heading: 'Built to Grow With New Surfaces Without Rebuilding Your Stack',
+              body: 'Because every surface plugs cleanly into the channel Applet Bar and inherits your tenant permissions, membership tiers, and identity automatically, new surfaces — from interactive polls and whiteboards to custom MCP apps — slot right into existing Spaces with zero friction.',
+              media: mediaIds.mediaSpaces,
+              aspect: '16/9',
+              width: 'split',
+              side: 'right',
+              playback: 'player',
+              ctaLabel: 'Preview Live Spaces',
+              ctaUrl: '/spaces',
+            },
+          ]
+        : []),
+      ...(mediaIds.showcaseCommunity != null
+        ? [
+            {
+              blockType: 'mediaText',
+              eyebrow: 'Public Discovery + Member Gates',
+              heading: 'Let Visitors Taste the Community Before They Sign Up',
+              body: 'Open channels like #welcome, #announcements, and #general render as Circle/Skool-style public previews at /spaces — complete with an interactive LEO Community Greeter — while private and paid member rooms stay cleanly gated behind 1-click Join and Membership tiers.',
+              media: mediaIds.showcaseCommunity,
+              aspect: '16/9',
+              width: 'split',
+              side: 'left',
+              playback: 'player',
+              ctaLabel: 'Launch Your Own Space',
+              ctaUrl: '/start?focus=spaces',
+            },
+          ]
+        : []),
+      {
+        blockType: 'cta',
+        richText: createLexicalContent([
+          createHeadingNode('Experience Multi-Surface Spaces Firsthand', 'h2'),
+          createParagraphNode(
+            'Browse open channels on /spaces right now or spin up your own multi-surface portal free in 60 seconds.',
+          ),
+        ]),
+        links: [
+          {
+            link: {
+              type: 'custom',
+              label: 'Preview Spaces Live',
+              url: '/spaces',
+              appearance: 'default',
+            },
+          },
+          {
+            link: {
+              type: 'custom',
+              label: 'Start Free Portal',
+              url: '/start?focus=spaces',
+              appearance: 'outline',
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'the-ai-bus-and-unified-channel-architecture',
+    title: 'The AI Bus & Unified Channel Architecture: How Spaces Ties Everything Together',
+    metaTitle: 'The AI Bus & Unified Channel Architecture | Angel OS',
+    metaDescription:
+      'Discover how Angel OS connects Pages, Posts, Spaces, live Surface sync, and the real-time AI Bus into one cohesive, AI-native operating system.',
+    publishedOn: '2026-11-29T18:30:00.000Z',
+    imageKey: 'showcaseVideo',
+    buildLayout: (mediaIds) => [
+      {
+        blockType: 'content',
+        columns: [
+          {
+            size: 'full',
+            richText: createLexicalContent([
+              createHeadingNode('Why Channels Are the Nervous System of Angel OS', 'h2'),
+              createParagraphNode(
+                'In traditional web apps, your CMS pages, your comments, your team chat, your video calls, and your AI assistant all live in separate databases with no shared memory. In Angel OS, Channels are the universal connective tissue that ties every part of your portal together.',
+              ),
+              createHeadingNode('One Shared Surface Across Every View', 'h3'),
+              createUnorderedListNode([
+                'Page-Backed Channels: Any public Page or Post can automatically bind to a backing channel — turning static content into a living discussion and collaboration surface.',
+                'App-Wide Surface Sync: Whether you are in Dashboard Spaces, the public /spaces preview, or the floating LEO sidebar, the active Surface ({ spaceId, channelSlug }) stays synchronized live across views and browser tabs.',
+                'Archived LiveKit Context: When a gated voice or video session ends, call duration, participants, and captured LiveKit transcript snippets archive directly into that channel — becoming permanently searchable by your team and LEO.',
+              ]),
+              createHeadingNode('Under the Hood: The AI Bus', 'h3'),
+              createParagraphNode(
+                'Powering every portal behind the scenes is the AI Bus — a dedicated, tenant-scoped system Space with structured message envelopes and real-time Server-Sent Event (SSE) streaming. Instead of opaque background scripts, agent actions, LEO tool executions, health telemetry, and federation handoffs flow over the same observable, auditable channel fabric.',
+              ),
+              createUnorderedListNode([
+                'Real-Time Event Streaming: Live SSE updates deliver messages, agent replies, and status changes instantly without heavy polling.',
+                'Tenant-Pinned Isolation: Every Space, Channel, and AI Bus stream is strictly scoped to its tenant — zero cross-tenant bleed.',
+                'Constitutional Observability: Every automated action and Remote MCP call is logged transparently so portal owners stay in full command.',
+              ]),
+            ]),
+          },
+        ],
+      },
+      {
+        blockType: 'content',
+        blockName: 'leo-rag-spotlight',
+        columns: [
+          {
+            size: 'full',
+            richText: createLexicalContent([
+              createHeadingNode('LEO Intelligence Woven Into Every Channel', 'h2'),
+              createParagraphNode(
+                'LEO reads your indexed posts, transcripts, and channel context to guide visitors, greet newcomers, and automate operations across your entire portal.',
+              ),
+            ]),
+          },
+        ],
+      },
+      ...(mediaIds.showcaseVideo != null
+        ? [
+            {
+              blockType: 'mediaText',
+              eyebrow: 'Unified Operating System',
+              heading: 'One Architecture. Infinite Use Cases.',
+              body: 'Creators, coaches, local service providers, ministries, and agencies all run on the exact same Channel + Surface + AI Bus foundation — meaning every upgrade we ship makes every portal smarter overnight.',
+              media: mediaIds.showcaseVideo,
+              aspect: '16/9',
+              width: 'split',
+              side: 'right',
+              playback: 'player',
+              ctaLabel: 'Build Your Portal in 60s',
+              ctaUrl: '/start',
+            },
+          ]
+        : []),
+      {
+        blockType: 'cta',
+        richText: createLexicalContent([
+          createHeadingNode('Put the Unified Channel Architecture to Work', 'h2'),
+          createParagraphNode(
+            'Launch your own Angel OS portal free at /start or step into the live Builders Space to see it in action.',
+          ),
+        ]),
+        links: [
+          {
+            link: {
+              type: 'custom',
+              label: 'Start Free Preview',
+              url: '/start',
+              appearance: 'default',
+            },
+          },
+          {
+            link: {
+              type: 'custom',
+              label: 'Explore Spaces',
+              url: '/spaces',
+              appearance: 'outline',
+            },
+          },
+        ],
+      },
+    ],
+  },
 ]
 
 export async function syncPlatformFlagshipPosts(
