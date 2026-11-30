@@ -1277,7 +1277,10 @@ function FullPageMessageList({
   isLoadingMore,
   hasMore,
   onLoadMore,
+  pinnedIds,
+  onTogglePin,
 }: MessageListProps) {
+  const viewer = useCurrentViewer()
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)

@@ -63,7 +63,12 @@ export const chatReactHandler: PayloadHandler = async (req: PayloadRequest) => {
     return Response.json({ message: `Unsupported reaction emoji: ${emoji}` }, { status: 400 })
   }
 
-  const msgId = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : rawId
+  const msgId: string | number =
+    typeof rawId === 'number'
+      ? rawId
+      : /^\d+$/.test(String(rawId))
+        ? Number(rawId)
+        : String(rawId)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let doc: any
