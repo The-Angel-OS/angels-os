@@ -3,6 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen, FileText, Download, MessageSquare, Loader2, Hash } from 'lucide-react'
 import { logClientError } from '@/utilities/logClientError'
+import {
+  extractFilesFromMessages,
+  resolveChannelSlugParam,
+  type ExtractedFileItem,
+} from '@/utilities/channelFiles'
 import type { ChatChannel } from '../types'
 
 // Relative URLs — NEXT_PUBLIC_SERVER_URL points at the apex, so on a tenant
@@ -25,20 +30,7 @@ interface FilesBrowserProps {
   onJumpToMessage?: (messageId: string, channelSlug?: string) => void
 }
 
-interface FileItem {
-  key: string
-  url: string
-  filename: string
-  mimeType: string
-  filesize?: number
-  caption?: string
-  messageId: string
-  messageSnippet: string
-  authorName: string
-  createdAt: string
-  isImage: boolean
-  channelSlug: string
-}
+type FileItem = ExtractedFileItem
 
 type Scope = 'channel' | 'space'
 
@@ -52,16 +44,6 @@ function formatSize(bytes?: number): string {
     i++
   }
   return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}`
-}
-
-function extractText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (content && typeof content === 'object') {
-    const c = content as Record<string, unknown>
-    if (typeof c.text === 'string') return c.text
-    if (typeof c.body === 'string') return c.body
-  }
-  return ''
 }
 
 /**
@@ -86,8 +68,13 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
     return map
   }, [channels])
 
+  const resolvedChannelSlug = useMemo(
+    () => resolveChannelSlugParam(channelSlug, channels),
+    [channelSlug, channels],
+  )
+
   const load = useCallback(async () => {
-    if (!spaceId || (scope === 'channel' && !channelSlug)) {
+    if (!spaceId || (scope === 'channel' && !resolvedChannelSlug)) {
       setFiles([])
       setLoading(false)
       return
@@ -100,7 +87,7 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
     try {
       const channelFilter =
         scope === 'channel'
-          ? `&where[channel][equals]=${encodeURIComponent(channelSlug as string)}`
+          ? `&where[channel][equals]=${encodeURIComponent(resolvedChannelSlug as string)}`
           : ''
       const res = await fetch(
         `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}` +
@@ -112,39 +99,7 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
       const data = await res.json()
       const docs: Array<Record<string, unknown>> = Array.isArray(data?.docs) ? data.docs : []
 
-      const collected: FileItem[] = []
-      for (const msg of docs) {
-        const atts = msg.attachments
-        if (!Array.isArray(atts)) continue
-        const author = msg.author as Record<string, unknown> | null
-        const authorName =
-          (author && typeof author === 'object'
-            ? (author.name as string) || (author.email as string)
-            : '') || 'Unknown'
-        const snippet = extractText(msg.content).slice(0, 80)
-        const msgChannel = typeof msg.channel === 'string' ? msg.channel : channelSlug || ''
-        atts.forEach((att: Record<string, unknown>, idx: number) => {
-          const media = att.media as Record<string, unknown> | number | null
-          if (!media || typeof media !== 'object') return
-          const url = (media.url as string) || `/api/media/file/${media.filename as string}`
-          const mimeType = (media.mimeType as string) || ''
-          collected.push({
-            key: `${msg.id}-${idx}`,
-            url,
-            filename: (media.filename as string) || 'file',
-            mimeType,
-            filesize: media.filesize as number | undefined,
-            caption: (att.caption as string) || undefined,
-            messageId: String(msg.id),
-            messageSnippet: snippet,
-            authorName,
-            createdAt: String(msg.createdAt || ''),
-            isImage: mimeType.startsWith('image/'),
-            channelSlug: msgChannel,
-          })
-        })
-      }
-      setFiles(collected)
+      setFiles(extractFilesFromMessages(docs, resolvedChannelSlug || ''))
     } catch (e) {
       if ((e as Error).name !== 'AbortError') {
         const msg = (e as Error).message || 'Failed to load files'
@@ -153,14 +108,14 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
         logClientError({
           source: 'FilesBrowser/load',
           message: msg,
-          details: `scope=${scope} channel=${channelSlug ?? ''} space=${spaceId ?? ''}`,
+          details: `scope=${scope} channel=${resolvedChannelSlug ?? ''} space=${spaceId ?? ''}`,
           spaceId,
         })
       }
     } finally {
       if (!ctrl.signal.aborted) setLoading(false)
     }
-  }, [channelSlug, spaceId, scope])
+  }, [resolvedChannelSlug, spaceId, scope])
 
   useEffect(() => {
     load()
