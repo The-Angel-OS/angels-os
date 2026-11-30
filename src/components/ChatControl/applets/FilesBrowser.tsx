@@ -277,16 +277,15 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
                 ) : (
                   <span />
                 )}
-                <a
-                  href={f.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
-                  title={`Open ${f.filename}`}
+                <button
+                  type="button"
+                  onClick={() => openViewerAt(idx)}
+                  className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground hover:text-foreground"
+                  title={`View ${f.filename} in lightbox`}
                 >
                   <Download size={11} />
-                  Open
-                </a>
+                  View
+                </button>
               </div>
             </div>
           </div>
