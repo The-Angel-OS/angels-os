@@ -223,6 +223,13 @@ import {
   mcpOAuthTokenHandler,
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
+import {
+  kdpProjectsHandler,
+  kdpPlanHandler,
+  kdpGeneratePageHandler,
+  kdpExportPdfHandler,
+  kdpPublishProductHandler,
+} from '@/endpoints/kdp-studio-ops'
 import { provisionClearwaterPortalHandler } from '@/endpoints/provision-clearwater-portal'
 import { ingestClearwaterYoutubeHandler } from '@/endpoints/ingest-clearwater-youtube'
 import { ingestUapSightingHandler } from '@/endpoints/ingest-uap-sighting'
@@ -1258,6 +1265,32 @@ export default buildConfig({
       path: '/mcp-oauth/revoke',
       method: 'post',
       handler: mcpOAuthRevokeHandler,
+    },
+    // Sprint J — Angel OS KDP & Coloring Book Studio (zero DB migrations)
+    {
+      path: '/kdp-ops/projects',
+      method: 'get',
+      handler: kdpProjectsHandler,
+    },
+    {
+      path: '/kdp-ops/plan',
+      method: 'post',
+      handler: kdpPlanHandler,
+    },
+    {
+      path: '/kdp-ops/generate-page',
+      method: 'post',
+      handler: kdpGeneratePageHandler,
+    },
+    {
+      path: '/kdp-ops/export-pdf',
+      method: 'get',
+      handler: kdpExportPdfHandler,
+    },
+    {
+      path: '/kdp-ops/publish-product',
+      method: 'post',
+      handler: kdpPublishProductHandler,
     },
     {
       path: '/mcp-ops/keys',

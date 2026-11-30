@@ -15,7 +15,8 @@ import {
   Loader2,
 } from 'lucide-react'
 
-const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL || ''
+// Same-origin relative URL so subdomain session cookies always ride along
+const SERVER_URL = ''
 
 /** A single note in the channel's note hierarchy (stored in Channels.data.notes). */
 interface NoteNode {

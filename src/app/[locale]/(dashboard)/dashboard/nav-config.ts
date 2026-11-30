@@ -157,6 +157,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/works'),
         visible: worksEndeavorOnly,
       },
+      {
+        key: 'kdp-studio',
+        label: 'Book Studio (KDP)',
+        icon: 'book-open',
+        href: (p) => `${p}/dashboard/kdp-studio`,
+        isActive: active('/dashboard/kdp-studio'),
+        visible: portalManager,
+      },
     ],
   },
 
