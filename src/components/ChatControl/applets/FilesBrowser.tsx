@@ -9,6 +9,7 @@ import {
   type ExtractedFileItem,
 } from '@/utilities/channelFiles'
 import type { ChatChannel } from '../types'
+import { ImageLightbox, type LightboxImage } from '../ImageLightbox'
 
 // Relative URLs — NEXT_PUBLIC_SERVER_URL points at the apex, so on a tenant
 // subdomain (clearwater-cruisin.spacesangels.com) an absolute URL is cross-origin
@@ -59,7 +60,26 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [scope, setScope] = useState<Scope>('channel')
+  const [viewerOpen, setViewerOpen] = useState(false)
+  const [viewerIndex, setViewerIndex] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
+
+  const lightboxItems: LightboxImage[] = useMemo(
+    () =>
+      files.map((f) => ({
+        url: f.url,
+        alt: f.caption || f.filename,
+        filename: f.filename,
+        mimeType: f.mimeType,
+        isImage: f.isImage,
+      })),
+    [files],
+  )
+
+  const openViewerAt = useCallback((idx: number) => {
+    setViewerIndex(idx)
+    setViewerOpen(true)
+  }, [])
 
   // slug → display name, for the per-file channel chips in space scope.
   const channelNames = useMemo(() => {
@@ -193,18 +213,17 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {files.map((f) => (
+        {files.map((f, idx) => (
           <div
             key={f.key}
             className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-primary/40"
           >
-            {/* Preview */}
-            <a
-              href={f.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="relative flex aspect-video items-center justify-center overflow-hidden bg-muted/40"
-              title={`Open ${f.filename}`}
+            {/* Preview — opens shared Prev/Next lightbox viewer instead of popping a new browser tab */}
+            <button
+              type="button"
+              onClick={() => openViewerAt(idx)}
+              className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-muted/40 cursor-pointer"
+              title={`Preview ${f.filename}`}
             >
               {f.isImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -222,13 +241,18 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
                   </span>
                 </div>
               )}
-            </a>
+            </button>
 
             {/* Meta */}
             <div className="flex flex-1 flex-col gap-1 p-2.5">
-              <p className="truncate text-xs font-medium" title={f.filename}>
+              <button
+                type="button"
+                onClick={() => openViewerAt(idx)}
+                className="truncate text-left text-xs font-medium hover:text-primary"
+                title={f.filename}
+              >
                 {f.caption || f.filename}
-              </p>
+              </button>
               <p className="text-[10px] text-muted-foreground">
                 {[formatSize(f.filesize), f.authorName].filter(Boolean).join(' · ')}
               </p>
@@ -268,6 +292,13 @@ export function FilesBrowser({ channelSlug, spaceId, channels, onJumpToMessage }
           </div>
         ))}
       </div>
+
+      <ImageLightbox
+        images={lightboxItems}
+        initialIndex={viewerIndex}
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+      />
     </div>
   )
 }
