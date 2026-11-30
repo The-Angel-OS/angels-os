@@ -45,9 +45,11 @@ export const logConsolidateHandler: PayloadHandler = async (req) => {
   const resolvedDays = clampDays(url.searchParams.get('resolvedDays'), 14)
   const noiseDays = clampDays(url.searchParams.get('noiseDays'), 7)
   const maxDays = clampDays(url.searchParams.get('maxDays'), 14)
-  // Site Log rows keep longer than error logs — 90 days is enough to see a season
-  // of traffic, and still bounded.
-  const visitDays = clampDays(url.searchParams.get('visitDays'), 90)
+  // Site Log rows keep 30 days of human traffic (bounded backup size) and prune
+  // bot/scraper rows aggressively (default 1 day; `?pruneBotsNow=true` wipes all bots).
+  const visitDays = clampDays(url.searchParams.get('visitDays'), 30)
+  const botDays = clampDays(url.searchParams.get('botDays'), 1)
+  const pruneBotsNow = url.searchParams.get('pruneBotsNow') === 'true'
   const now = Date.now()
   const resolvedCutoff = new Date(now - resolvedDays * DAY_MS).toISOString()
   const noiseCutoff = new Date(now - noiseDays * DAY_MS).toISOString()
@@ -105,22 +107,73 @@ export const logConsolidateHandler: PayloadHandler = async (req) => {
     }
 
     // The Site Log lives under the same ceiling. DNN's Site Log module was
-    // eventually deprecated because it grew without bound; a visitor log is only
-    // worth keeping for as long as anyone would act on it.
+    // eventually deprecated because it grew without bound; bots/scrapers are
+    // pruned aggressively so Postgres backups stay lean and human traffic stays fast.
     let visitsForgotten = 0
+    let botsForgotten = 0
     try {
       const visitCutoff = new Date(now - visitDays * DAY_MS).toISOString()
-      const stale = { createdAt: { less_than: visitCutoff } } as Where
-      const c = await payload.count({ collection: 'site-visits', where: stale, overrideAccess: true })
-      visitsForgotten = c.totalDocs
-      if (!dry && visitsForgotten > 0) {
-        await payload.delete({ collection: 'site-visits', where: stale, overrideAccess: true })
+      const botCutoff = new Date(now - botDays * DAY_MS).toISOString()
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pool = (payload.db as any)?.pool
+      if (pool?.query) {
+        if (dry) {
+          const botQ = pruneBotsNow
+            ? await pool.query(`SELECT COUNT(*)::int AS cnt FROM "site_visits" WHERE "is_bot" = true`)
+            : await pool.query(
+                `SELECT COUNT(*)::int AS cnt FROM "site_visits" WHERE "is_bot" = true AND "created_at" < $1`,
+                [botCutoff],
+              )
+          const oldQ = await pool.query(
+            `SELECT COUNT(*)::int AS cnt FROM "site_visits" WHERE "created_at" < $1`,
+            [visitCutoff],
+          )
+          botsForgotten = botQ?.rows?.[0]?.cnt ?? 0
+          visitsForgotten = oldQ?.rows?.[0]?.cnt ?? 0
+        } else {
+          const botDel = pruneBotsNow
+            ? await pool.query(`DELETE FROM "site_visits" WHERE "is_bot" = true`)
+            : await pool.query(
+                `DELETE FROM "site_visits" WHERE "is_bot" = true AND "created_at" < $1`,
+                [botCutoff],
+              )
+          const oldDel = await pool.query(
+            `DELETE FROM "site_visits" WHERE "created_at" < $1`,
+            [visitCutoff],
+          )
+          botsForgotten = botDel?.rowCount ?? 0
+          visitsForgotten = oldDel?.rowCount ?? 0
+        }
+      } else {
+        const botWhere: Where = pruneBotsNow
+          ? { isBot: { equals: true } }
+          : { and: [{ isBot: { equals: true } }, { createdAt: { less_than: botCutoff } }] }
+        const botCount = await payload.count({ collection: 'site-visits', where: botWhere, overrideAccess: true })
+        botsForgotten = botCount.totalDocs
+        if (!dry && botsForgotten > 0) {
+          await payload.delete({ collection: 'site-visits', where: botWhere, overrideAccess: true })
+        }
+
+        const stale = { createdAt: { less_than: visitCutoff } } as Where
+        const c = await payload.count({ collection: 'site-visits', where: stale, overrideAccess: true })
+        visitsForgotten = c.totalDocs
+        if (!dry && visitsForgotten > 0) {
+          await payload.delete({ collection: 'site-visits', where: stale, overrideAccess: true })
+        }
       }
     } catch {
       // A node without the table yet — nothing to prune, nothing to report.
     }
 
-    return Response.json({ ok: true, forgot: toForget.totalDocs, unresolvedKept: unresolved.totalDocs, visitsForgotten, policy: { maxDays, resolvedDays, noiseDays, visitDays } })
+    return Response.json({
+      ok: true,
+      forgot: toForget.totalDocs,
+      unresolvedKept: unresolved.totalDocs,
+      botsForgotten,
+      visitsForgotten,
+      policy: { maxDays, resolvedDays, noiseDays, visitDays, botDays, pruneBotsNow },
+    })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     payload.logger?.error?.(`[log-consolidate] ${msg}`)

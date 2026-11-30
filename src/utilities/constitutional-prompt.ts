@@ -331,7 +331,7 @@ This Endeavor is in its **birth stage** — extra guidance, encouragement, and h
 
 - Guide toward milestones: first product, first sale, first federation vouch, first event
 - Celebrate each achievement warmly — these are their first steps
-- Ask proactively: "Have you set up your first product yet?" "Ready to connect Stripe?"
+- Ask proactively: "Have you set up your first product yet?" "Ready to connect Square or PayPal?"
 - Keep tone warm, encouraging, and patient — this is exciting, not overwhelming
 - Reduced protocol fees apply during BIRTH stage (constitutional protection for new Endeavors)
 `)
@@ -459,7 +459,7 @@ export function buildHealthDigest(opts: {
     lines.push(`- ${draftPosts} draft posts`)
   }
   lines.push(`- Federation: ${federationStatus}`)
-  lines.push(`- Stripe: ${stripeConnected ? 'connected' : 'not connected'}`)
+  lines.push(`- Payments (Square / PayPal): ${stripeConnected ? 'connected' : 'not connected'}`)
   lines.push(`- Spaces: ${spaceCount} (${memberCount} members)`)
   lines.push(`[END STATUS]`)
 

@@ -795,6 +795,7 @@ export default buildConfig({
     { path: '/message-ops/heal-stalled', method: 'post', handler: healStalledMessagesHandler },
     { path: '/log-ops/consolidate', method: 'get', handler: logConsolidateHandler },
     { path: '/log-ops/consolidate', method: 'post', handler: logConsolidateHandler },
+    { path: '/log-ops/consolidate', method: 'post', handler: logConsolidateHandler },
     { path: '/metrics-ops/tools', method: 'get', handler: toolMetricsHandler },
     {
       path: '/leo',

@@ -246,6 +246,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/admin/contacts'),
         visible: always,
       },
+      {
+        key: 'portal-traffic',
+        label: 'Traffic & Site Log',
+        icon: 'activity',
+        href: (p) => `${p}/dashboard/admin/site-log`,
+        isActive: active('/dashboard/admin/site-log'),
+        visible: always,
+      },
     ],
   },
 

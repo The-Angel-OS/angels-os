@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { SiteLogCharts } from './SiteLogCharts'
 
 /**
  * Site Log — the DNN Site Log module's reports, for a portal owner.
@@ -99,6 +100,34 @@ export function SiteLogViewer({
   const [verdict, setVerdict] = useState<Verdict | null>(null)
   const [goals, setGoals] = useState<string[]>([])
   const [PAGE, setPage] = useState(50)
+  const [pruningBots, setPruningBots] = useState(false)
+  const [pruneMsg, setPruneMsg] = useState<string | null>(null)
+  const [chartRefreshKey, setChartRefreshKey] = useState(0)
+
+  const handlePruneBotsNow = async () => {
+    setPruningBots(true)
+    setPruneMsg(null)
+    try {
+      const res = await fetch('/api/log-ops/consolidate?pruneBotsNow=true', {
+        method: 'POST',
+        credentials: 'include',
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setPruneMsg(json?.error || `Prune failed (HTTP ${res.status})`)
+      } else {
+        setPruneMsg(
+          `Pruned ${Number(json.botsForgotten || 0).toLocaleString()} bot rows & ${Number(json.visitsForgotten || 0).toLocaleString()} aged visits.`,
+        )
+        setChartRefreshKey((k) => k + 1)
+        void load()
+      }
+    } catch (err) {
+      setPruneMsg(err instanceof Error ? err.message : 'Prune error')
+    } finally {
+      setPruningBots(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -148,14 +177,37 @@ export function SiteLogViewer({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Site Log</h1>
-        <p className="text-muted-foreground">
-          {wholeNode
-            ? 'Who is visiting every portal on this node, and what they are reading.'
-            : `Who is visiting ${tenantName}, and what they are reading.`}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Site Log &amp; Traffic Analytics</h1>
+          <p className="text-muted-foreground">
+            {wholeNode
+              ? 'Who is visiting every portal on this node, and what they are reading.'
+              : `Who is visiting ${tenantName}, and what they are reading.`}
+          </p>
+        </div>
+        {canSeeWholeNode && (
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              disabled={pruningBots}
+              onClick={() => void handlePruneBotsNow()}
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+            >
+              {pruningBots ? 'Pruning bots…' : '🧹 Prune Bots Now'}
+            </button>
+            {pruneMsg && <span className="text-[11px] text-emerald-500">{pruneMsg}</span>}
+          </div>
+        )}
       </div>
+
+      {/* Cloudflare-style Visual Traffic Charts */}
+      <SiteLogCharts
+        days={days}
+        includeBots={includeBots}
+        scope={wholeNode && canSeeWholeNode ? 'platform' : 'portal'}
+        refreshKey={chartRefreshKey}
+      />
 
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
