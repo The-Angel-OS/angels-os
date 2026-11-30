@@ -51,7 +51,8 @@ async function resolveManagerContext(req: Parameters<PayloadHandler>[0]): Promis
 }
 
 async function loadProjects(payload: Payload, tenantId: number | string): Promise<KdpBookProject[]> {
-  const raw = await getSetting(payload, SETTING_CATEGORY, PROJECTS_KEY, tenantId)
+  const scope = { entityName: SETTING_CATEGORY, entityId: String(tenantId), tenantId }
+  const raw = await getSetting(payload, scope, PROJECTS_KEY)
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw)
@@ -66,7 +67,8 @@ async function saveProjects(
   tenantId: number | string,
   projects: KdpBookProject[],
 ): Promise<void> {
-  await setSetting(payload, SETTING_CATEGORY, PROJECTS_KEY, JSON.stringify(projects.slice(0, 25)), tenantId)
+  const scope = { entityName: SETTING_CATEGORY, entityId: String(tenantId), tenantId }
+  await setSetting(payload, scope, PROJECTS_KEY, JSON.stringify(projects.slice(0, 25)))
 }
 
 async function fetchJpegForPdf(url: string): Promise<PdfJpegImage | null> {
@@ -313,7 +315,7 @@ export const kdpGeneratePageHandler: PayloadHandler = async (req) => {
     depth: 0,
     overrideAccess: true,
   })
-  const imageUrl = String((mediaDoc as { url?: string })?.url || gen.imageUrl || '')
+  const imageUrl = String((mediaDoc as { url?: string })?.url || '')
 
   if (isCover) {
     project.coverMediaId = gen.mediaId

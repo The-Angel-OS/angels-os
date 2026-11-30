@@ -313,7 +313,7 @@ function buildPdfBinary(pages: PdfPageDef[]): Buffer {
   }
   pushStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
 
-  return Buffer.concat(chunks)
+  return Buffer.concat(chunks as unknown as Uint8Array[])
 }
 
 /**
