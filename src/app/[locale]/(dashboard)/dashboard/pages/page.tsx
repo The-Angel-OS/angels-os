@@ -7,9 +7,12 @@ import Link from 'next/link'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolvePageSize } from '@/utilities/pageSize'
 import { normalizeParentId, type PageTreeItem } from '@/utilities/pageTree'
+import { getNavOverrides, EMPTY_NAV_OVERRIDES } from '@/utilities/navOverrides'
+import { getBookableServices } from '@/config/bookableServices'
 import { ListControls } from '../_components/ListControls'
 import { Pager } from '../_components/Pager'
 import { PageTreeEditor } from './PageTreeEditor'
+import { DerivedSectionsPanel, type DerivedSectionMeta } from './DerivedSectionsPanel'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,23 +35,143 @@ export default async function DashboardPagesPage({
   await requirePortalManager()
 
   const payload = await getPayload({ config: configPromise })
-  const { tenantFilter } = await resolveTenantFromHeaders()
+  const { tenant, tenantId, tenantFilter } = await resolveTenantFromHeaders()
   const prefix = locale === 'en' ? '' : `/${locale}`
 
-  // Default to the Oqtane/DNN Visual Page-Tree & Menu Editor unless the user explicitly switches to flat list
-  // or uses list-specific pagination/search params without specifying view=tree.
+  // Default to the unified Site Menu Studio (DNN/Oqtane Page-Tree + Derived Sections)
+  // unless the user explicitly switches to flat list or uses pagination params.
   const activeView: 'tree' | 'list' =
     viewParam === 'list' ? 'list' : viewParam === 'tree' ? 'tree' : pageParam ? 'list' : 'tree'
 
   if (activeView === 'tree') {
-    const allPagesRes = await payload.find({
-      collection: 'pages',
-      where: tenantFilter as Where,
-      limit: 500,
-      depth: 0,
-      sort: 'navOrder',
-      overrideAccess: true,
-    })
+    const videoPostWhere: Where = {
+      or: [
+        { sourceType: { in: ['youtube', 'vimeo'] } },
+        { sourceUrl: { like: 'youtube.com' } },
+        { sourceUrl: { like: 'youtu.be' } },
+      ] as Where[],
+    }
+
+    const [
+      allPagesRes,
+      navOverrides,
+      postsCount,
+      episodesCount,
+      productsCount,
+      eventsCount,
+      servicesCount,
+    ] = await Promise.all([
+      payload.find({
+        collection: 'pages',
+        where: tenantFilter as Where,
+        limit: 500,
+        depth: 0,
+        sort: 'navOrder',
+        overrideAccess: true,
+      }),
+      tenantId ? getNavOverrides(payload, tenantId).catch(() => EMPTY_NAV_OVERRIDES) : Promise.resolve(EMPTY_NAV_OVERRIDES),
+      tenantId
+        ? payload.count({
+            collection: 'posts',
+            where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
+            overrideAccess: true,
+          }).catch(() => ({ totalDocs: 0 }))
+        : Promise.resolve({ totalDocs: 0 }),
+      tenantId
+        ? payload.count({
+            collection: 'posts',
+            where: {
+              and: [
+                { tenant: { equals: tenantId } },
+                { _status: { equals: 'published' } },
+                videoPostWhere,
+              ],
+            },
+            overrideAccess: true,
+          }).catch(() => ({ totalDocs: 0 }))
+        : Promise.resolve({ totalDocs: 0 }),
+      tenantId
+        ? payload.count({
+            collection: 'products',
+            where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
+            overrideAccess: true,
+          }).catch(() => ({ totalDocs: 0 }))
+        : Promise.resolve({ totalDocs: 0 }),
+      tenantId
+        ? payload.count({
+            collection: 'events',
+            where: { and: [{ tenant: { equals: tenantId } }, { status: { in: ['upcoming', 'live'] } }] },
+            overrideAccess: true,
+          }).catch(() => ({ totalDocs: 0 }))
+        : Promise.resolve({ totalDocs: 0 }),
+      tenantId
+        ? payload.count({
+            collection: 'services',
+            where: { and: [{ tenant: { equals: tenantId } }, { enabled: { equals: true } }] },
+            overrideAccess: true,
+          }).catch(() => ({ totalDocs: 0 }))
+        : Promise.resolve({ totalDocs: 0 }),
+    ])
+
+    const bookCount =
+      servicesCount.totalDocs + getBookableServices((tenant as { slug?: string } | null)?.slug).length
+
+    const derivedSections: DerivedSectionMeta[] = [
+      {
+        url: '/posts',
+        label: 'Posts',
+        icon: '📝',
+        count: postsCount.totalDocs,
+        countLabel: `${postsCount.totalDocs} post${postsCount.totalDocs === 1 ? '' : 's'}`,
+        hint: 'Auto-populates latest articles',
+      },
+      {
+        url: '/episodes',
+        label: 'Episodes',
+        icon: '🎬',
+        count: episodesCount.totalDocs,
+        countLabel: `${episodesCount.totalDocs} video${episodesCount.totalDocs === 1 ? '' : 's'}`,
+        hint: 'YouTube & Vimeo broadcasts',
+      },
+      {
+        url: '/shop',
+        label: 'Shop',
+        icon: '🛍️',
+        count: productsCount.totalDocs,
+        countLabel: `${productsCount.totalDocs} product${productsCount.totalDocs === 1 ? '' : 's'}`,
+        hint: 'Catalog & storefronts',
+      },
+      {
+        url: '/events',
+        label: 'Events',
+        icon: '📅',
+        count: eventsCount.totalDocs,
+        countLabel: `${eventsCount.totalDocs} upcoming`,
+        hint: 'Upcoming & live schedule',
+      },
+      {
+        url: '/book',
+        label: 'Book',
+        icon: '🗓️',
+        count: bookCount,
+        countLabel: `${bookCount} service${bookCount === 1 ? '' : 's'}`,
+        hint: 'Appointments & charters',
+      },
+      {
+        url: '/donate',
+        label: 'Donate',
+        icon: '💛',
+        alwaysAvailable: true,
+        hint: 'Giving & support link',
+      },
+      {
+        url: '/federation/discover',
+        label: 'Discover',
+        icon: '🌐',
+        alwaysAvailable: true,
+        hint: 'Network directory link',
+      },
+    ]
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const treeItems: PageTreeItem[] = (allPagesRes.docs || []).map((doc: any) => ({
@@ -68,9 +191,9 @@ export default async function DashboardPagesPage({
       <div>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold">Pages &amp; Menu Tree</h1>
+            <h1 className="text-2xl font-bold">Site Menu Studio</h1>
             <p className="text-sm text-muted-foreground">
-              {allPagesRes.totalDocs} page{allPagesRes.totalDocs !== 1 ? 's' : ''} total · Drag to nest or reorder site navigation
+              {allPagesRes.totalDocs} page{allPagesRes.totalDocs !== 1 ? 's' : ''} · Drag pages to nest on the left, pin/hide/order derived sections on the right
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -79,7 +202,7 @@ export default async function DashboardPagesPage({
                 href={`${prefix}/dashboard/pages?view=tree`}
                 className="rounded px-2.5 py-1 font-medium bg-background text-foreground shadow-sm"
               >
-                🌳 Tree &amp; Menu
+                🌳 Menu Studio
               </Link>
               <Link
                 href={`${prefix}/dashboard/pages?view=list`}
@@ -89,13 +212,6 @@ export default async function DashboardPagesPage({
               </Link>
             </div>
             <Link
-              href={`${prefix}/dashboard/admin/settings?tab=domain`}
-              className="rounded-md border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
-              title="Configure top-bar header sections (Posts, Shop, Events, Book, custom links)"
-            >
-              Header &amp; Sections ↗
-            </Link>
-            <Link
               href="/admin/collections/pages/create?returnTo=/dashboard/pages&returnLabel=Pages"
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >
@@ -104,11 +220,19 @@ export default async function DashboardPagesPage({
           </div>
         </div>
 
-        {treeItems.length === 0 ? (
-          <EmptyPagesState />
-        ) : (
-          <PageTreeEditor initialPages={treeItems} prefix={prefix} />
-        )}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_390px] items-start">
+          <div className="min-w-0">
+            {treeItems.length === 0 ? (
+              <EmptyPagesState />
+            ) : (
+              <PageTreeEditor initialPages={treeItems} prefix={prefix} />
+            )}
+          </div>
+          <DerivedSectionsPanel
+            initialOverrides={navOverrides}
+            sections={derivedSections}
+          />
+        </div>
       </div>
     )
   }

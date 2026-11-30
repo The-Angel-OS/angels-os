@@ -15,7 +15,7 @@ import { useAuth } from '@/providers/Auth'
 import { usePresence } from '@/hooks/usePresence'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/utilities/cn'
-import { partitionNavItems } from '@/utilities/navPartition'
+import { applyNavOrder, partitionNavItems } from '@/utilities/navPartition'
 import { isGivingOrg } from '@/utilities/tenantFeatures'
 import {
   NavigationMenu,
@@ -61,8 +61,14 @@ type Props = {
    * Clearwater, nested three deep under Home behind five product listings.
    */
   membership?: { url: string; label: string } | null
-  /** Owner overrides on the derived menu: hide, pin, inline cap. */
-  navOverrides?: { hidden: string[]; pinned: string[]; maxInline?: number; hideMore?: boolean }
+  /** Owner overrides on the derived menu: hide, pin, order, inline cap. */
+  navOverrides?: {
+    hidden: string[]
+    pinned: string[]
+    order?: string[]
+    maxInline?: number
+    hideMore?: boolean
+  }
 }
 
 const defaultLogoUrl = '/logo.svg'
@@ -392,9 +398,9 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
   // they pinned it earlier and forgot.
   const hiddenUrls = new Set(navOverrides?.hidden ?? [])
   const visibleMenu = useMemo(
-    () => menu.filter((i) => !hiddenUrls.has(i?.link?.url ?? '')),
+    () => applyNavOrder(menu.filter((i) => !hiddenUrls.has(i?.link?.url ?? '')), navOverrides?.order),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [menu, navOverrides?.hidden],
+    [menu, navOverrides?.hidden, navOverrides?.order],
   )
   for (const u of navOverrides?.pinned ?? []) {
     if (!hiddenUrls.has(u) && !forcePrimaryUrls.includes(u)) forcePrimaryUrls.push(u)

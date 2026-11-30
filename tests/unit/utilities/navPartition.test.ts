@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { partitionNavItems } from '@/utilities/navPartition'
+import { applyNavOrder, partitionNavItems } from '@/utilities/navPartition'
 
 const item = (url: string) => ({ id: url, link: { type: 'custom', label: url, url } })
 const urls = (arr: { link: { url: string } }[]) => arr.map((i) => i.link.url)
@@ -51,5 +51,24 @@ describe('navPartition.partitionNavItems', () => {
 
   it('handles empty menu', () => {
     expect(partitionNavItems([], { maxInline: 3 })).toEqual({ primary: [], overflow: [] })
+  })
+})
+
+describe('navPartition.applyNavOrder', () => {
+  const menu = ['/', '/posts', '/shop', '/events', '/book', '/donate'].map(item)
+
+  it('returns original order when order is empty or omitted', () => {
+    expect(urls(applyNavOrder(menu))).toEqual(['/', '/posts', '/shop', '/events', '/book', '/donate'])
+    expect(urls(applyNavOrder(menu, []))).toEqual(['/', '/posts', '/shop', '/events', '/book', '/donate'])
+  })
+
+  it('reorders specified sections while keeping Home anchored first', () => {
+    const out = applyNavOrder(menu, ['/events', '/book', '/shop'])
+    expect(urls(out)).toEqual(['/', '/events', '/book', '/shop', '/posts', '/donate'])
+  })
+
+  it('allows explicit Home placement if / is in order', () => {
+    const out = applyNavOrder(menu, ['/shop', '/', '/posts'])
+    expect(urls(out)).toEqual(['/shop', '/', '/posts', '/events', '/book', '/donate'])
   })
 })

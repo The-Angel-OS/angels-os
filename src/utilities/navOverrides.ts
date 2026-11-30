@@ -25,6 +25,8 @@ export interface NavOverrides {
   hidden: string[]
   /** URLs kept in the primary bar regardless of the inline cap. */
   pinned: string[]
+  /** Explicit top-bar ordering by URL, e.g. ['/', '/posts', '/shop', '/events', '/book']. */
+  order?: string[]
   /** Items inline before the rest collapse into "More". 0 = pinned only. */
   maxInline?: number
   /** Drop the "More" overflow entirely — a single-product storefront has no
@@ -44,12 +46,16 @@ export const EMPTY_NAV_OVERRIDES: NavOverrides = { hidden: [], pinned: [] }
 export function normalizeNavOverrides(raw: unknown): NavOverrides {
   const o = (raw ?? {}) as Partial<NavOverrides>
   const list = (v: unknown): string[] =>
-    Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length > 0) : []
+    Array.isArray(v)
+      ? Array.from(new Set(v.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)))
+      : []
   const max = Number(o.maxInline)
   const pinned = list(o.pinned)
+  const order = list(o.order)
   return {
     hidden: list(o.hidden),
     pinned,
+    ...(order.length > 0 ? { order } : {}),
     // ZERO IS MEANINGFUL, BUT ONLY ALONGSIDE PINS. Pinned items bypass the cap,
     // so `maxInline: 0` is the only way to say "the bar holds exactly what I
     // pinned and nothing the platform derives" — without it, a positive cap is
@@ -62,6 +68,8 @@ export function normalizeNavOverrides(raw: unknown): NavOverrides {
     ...(o.hideMore ? { hideMore: true } : {}),
   }
 }
+
+export { applyNavOrder } from './navPartition'
 
 export async function getNavOverrides(
   payload: Payload,
@@ -79,8 +87,10 @@ export async function setNavOverrides(
   payload: Payload,
   tenantId: number | string,
   next: Partial<NavOverrides>,
+  opts?: { replace?: boolean },
 ): Promise<NavOverrides> {
-  const merged = normalizeNavOverrides({ ...(await getNavOverrides(payload, tenantId)), ...next })
+  const base = opts?.replace ? EMPTY_NAV_OVERRIDES : await getNavOverrides(payload, tenantId)
+  const merged = normalizeNavOverrides({ ...base, ...next })
   await setJsonSetting(payload, { entityName: ENTITY, entityId: ENTITY_ID, tenantId }, SETTING, merged)
   return merged
 }

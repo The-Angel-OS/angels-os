@@ -48,3 +48,38 @@ export function partitionNavItems(
   }
   return { primary, overflow }
 }
+
+/**
+ * Reorder a derived menu using the owner's explicit URL order.
+ * Items whose URL appears in `order` are sorted by their rank in `order`;
+ * Home (`/`) stays anchored at index 0 unless explicitly included in `order`,
+ * and any remaining items preserve their original relative order after ordered items.
+ * Pure + client-safe.
+ */
+export function applyNavOrder<T extends { link?: { url?: string | null } | null }>(
+  items: T[],
+  order?: string[],
+): T[] {
+  if (!Array.isArray(order) || order.length === 0) return items
+  const rank = new Map<string, number>()
+  order.forEach((url, idx) => {
+    if (!rank.has(url)) rank.set(url, idx)
+  })
+  const hasExplicitHome = rank.has('/')
+  return items
+    .map((item, origIdx) => {
+      const url = item?.link?.url ?? ''
+      const isAnchoredHome = !hasExplicitHome && url === '/'
+      const explicitRank = rank.get(url)
+      return { item, origIdx, isAnchoredHome, explicitRank }
+    })
+    .sort((a, b) => {
+      if (a.isAnchoredHome !== b.isAnchoredHome) return a.isAnchoredHome ? -1 : 1
+      const aHas = a.explicitRank !== undefined
+      const bHas = b.explicitRank !== undefined
+      if (aHas && bHas) return (a.explicitRank as number) - (b.explicitRank as number)
+      if (aHas !== bHas) return aHas ? -1 : 1
+      return a.origIdx - b.origIdx
+    })
+    .map((entry) => entry.item)
+}

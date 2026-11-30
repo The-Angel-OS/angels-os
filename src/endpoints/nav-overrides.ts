@@ -24,8 +24,9 @@ const MANAGER_ROLES = new Set(['tenant_admin', 'tenant_manager'])
 
 /** Routes the menu can derive but which have no Page row behind them. */
 const DERIVED_ROUTES = [
-  { url: '/shop', label: 'Shop' },
   { url: '/posts', label: 'Posts' },
+  { url: '/episodes', label: 'Episodes' },
+  { url: '/shop', label: 'Shop' },
   { url: '/events', label: 'Events' },
   { url: '/book', label: 'Book' },
   { url: '/donate', label: 'Donate' },
@@ -105,6 +106,6 @@ export const navOverridesPostHandler: PayloadHandler = async (req) => {
   // normalize before writing — a hand-rolled POST should not be able to put a
   // shape in the bag that the nav renderer then trips over.
   const next = normalizeNavOverrides(body)
-  const saved = await setNavOverrides(payload!, tenantId!, next)
+  const saved = await setNavOverrides(payload!, tenantId!, next, { replace: true })
   return Response.json({ ok: true, overrides: saved })
 }
