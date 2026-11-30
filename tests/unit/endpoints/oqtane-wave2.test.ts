@@ -12,6 +12,7 @@ vi.mock('@/utilities/resolveTenantFromHeaders', () => ({
 }))
 
 import {
+  computeDefaultAllows,
   permissionsMatrixGetHandler,
   permissionsMatrixSetHandler,
 } from '@/endpoints/permissions-ops'
@@ -61,6 +62,16 @@ describe('Oqtane #21.5 permissions-ops', () => {
     expect(res.status).toBe(200)
     expect(createMock).toHaveBeenCalledTimes(1)
     expect(createMock.mock.calls[0][0].data.isAuthorized).toBe(false)
+  })
+
+  it('computes accurate effective defaults for public/members pages, spaces, and applets', () => {
+    expect(computeDefaultAllows('page', { id: '1', access: 'public' }, 'All Users', 'View')).toBe(true)
+    expect(computeDefaultAllows('page', { id: '1', access: 'members' }, 'All Users', 'View')).toBe(false)
+    expect(computeDefaultAllows('page', { id: '1', access: 'members' }, 'tenant_member', 'View')).toBe(true)
+    expect(computeDefaultAllows('page', { id: '1', access: 'public' }, 'tenant_member', 'Edit')).toBe(false)
+    expect(computeDefaultAllows('page', { id: '1', access: 'public' }, 'tenant_manager', 'Edit')).toBe(true)
+    expect(computeDefaultAllows('applet', { id: 'kdp-studio' }, 'tenant_member', 'View')).toBe(false)
+    expect(computeDefaultAllows('applet', { id: 'kdp-studio' }, 'tenant_admin', 'View')).toBe(true)
   })
 })
 

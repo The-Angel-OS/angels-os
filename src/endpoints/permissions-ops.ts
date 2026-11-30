@@ -45,6 +45,48 @@ export const BUILTIN_APPLETS = [
 
 export type MatrixCellState = 'inherit' | 'allow' | 'deny'
 
+/**
+ * Pure effective-default matrix resolver — reflects Angel OS's real baseline
+ * access rules (page `access`, space `visibility`, applet standing) when no
+ * explicit `permissions` override row exists yet.
+ */
+export function computeDefaultAllows(
+  entityName: string,
+  entityMeta: { id: string; access?: string | null; visibility?: string | null },
+  roleKey: string,
+  permissionName: string,
+): boolean {
+  const isManager = roleKey === 'tenant_admin' || roleKey === 'tenant_manager'
+  const isMod = isManager || roleKey === 'space_moderator'
+  const isMember = isMod || roleKey === 'tenant_member'
+  const isSignedIn = isMember || roleKey === ROLE_REGISTERED
+
+  if (permissionName === 'Manage') return isManager
+  if (permissionName === 'Edit') {
+    if (entityName === 'page') return isManager
+    if (entityName === 'applet' && entityMeta.id === 'kdp-studio') return isManager
+    return isMod
+  }
+
+  // permissionName === 'View'
+  if (entityName === 'page') {
+    const acc = entityMeta.access || 'public'
+    if (acc === 'public') return true
+    if (acc === 'authenticated') return isSignedIn
+    return isMember // 'members' | 'good_standing'
+  }
+  if (entityName === 'space') {
+    const vis = entityMeta.visibility || 'invite_only'
+    if (vis === 'public') return true
+    return isMember
+  }
+  if (entityName === 'applet') {
+    if (entityMeta.id === 'kdp-studio') return isManager
+    return isMember
+  }
+  return false
+}
+
 async function requireManagerAndTenant(
   req: PayloadRequest,
 ): Promise<{ tenantId: number | string } | Response> {
@@ -70,7 +112,13 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
   const rawEntity = url.searchParams.get('entityName') || 'page'
   const entityName = VALID_ENTITY_NAMES.has(rawEntity) ? rawEntity : 'page'
 
-  let entities: Array<{ id: string; label: string; subtitle?: string }> = []
+  let entities: Array<{
+    id: string
+    label: string
+    subtitle?: string
+    access?: string | null
+    visibility?: string | null
+  }> = []
 
   if (entityName === 'page') {
     const pagesRes = await req.payload.find({
@@ -86,7 +134,8 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
     entities = (pagesRes.docs || []).map((p: any) => ({
       id: String(p.id),
       label: String(p.title || p.slug || `Page #${p.id}`),
-      subtitle: p.slug ? `/${p.slug}` : undefined,
+      subtitle: p.slug ? `/${p.slug} · ${p.access || 'public'}` : undefined,
+      access: p.access || 'public',
     }))
   } else if (entityName === 'space') {
     const spacesRes = await req.payload.find({
@@ -102,7 +151,8 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
     entities = (spacesRes.docs || []).map((s: any) => ({
       id: String(s.id),
       label: String(s.name || s.slug || `Space #${s.id}`),
-      subtitle: s.slug ? `#${s.slug}` : undefined,
+      subtitle: s.slug ? `#${s.slug} · ${s.visibility || 'invite_only'}` : undefined,
+      visibility: s.visibility || 'invite_only',
     }))
   } else {
     entities = BUILTIN_APPLETS.map((a) => ({
@@ -135,6 +185,17 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
     cells[key] = row.isAuthorized === false ? 'deny' : 'allow'
   }
 
+  // Compute effective defaults for every (entity, role, permission) cell
+  const defaults: Record<string, boolean> = {}
+  for (const ent of entities) {
+    for (const role of MATRIX_ROLES) {
+      for (const perm of MATRIX_PERMISSIONS) {
+        const key = `${ent.id}::${role.key}::${perm}`
+        defaults[key] = computeDefaultAllows(entityName, ent, role.key, perm)
+      }
+    }
+  }
+
   return Response.json({
     ok: true,
     entityName,
@@ -142,6 +203,7 @@ export const permissionsMatrixGetHandler: PayloadHandler = async (req: PayloadRe
     permissions: MATRIX_PERMISSIONS,
     entities,
     cells,
+    defaults,
   })
 }
 

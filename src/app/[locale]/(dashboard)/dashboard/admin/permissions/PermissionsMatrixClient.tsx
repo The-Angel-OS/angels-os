@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 type EntityTab = 'page' | 'space' | 'applet'
 type CellState = 'inherit' | 'allow' | 'deny'
@@ -22,22 +22,33 @@ const NEXT_STATE: Record<CellState, CellState> = {
   deny: 'inherit',
 }
 
-const CELL_STYLE: Record<CellState, { symbol: string; title: string; cls: string }> = {
-  inherit: {
-    symbol: '·',
-    title: 'Inherit default role policy (click to Allow)',
-    cls: 'border-border bg-background text-muted-foreground hover:border-primary/50',
-  },
-  allow: {
-    symbol: '✓',
-    title: 'Explicit Allow (click to Deny)',
-    cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold',
-  },
-  deny: {
-    symbol: '✕',
-    title: 'Explicit Deny — overrides all grants (click to Inherit)',
-    cls: 'border-destructive/40 bg-destructive/15 text-destructive font-bold',
-  },
+function getCellDisplay(state: CellState, defaultAllowed: boolean) {
+  if (state === 'allow') {
+    return {
+      label: '✓ Allow',
+      title: 'Explicit Allow override (click to Deny)',
+      cls: 'border-emerald-500/50 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 font-semibold',
+    }
+  }
+  if (state === 'deny') {
+    return {
+      label: '✕ Deny',
+      title: 'Explicit Deny — overrides all grants (click to Inherit default)',
+      cls: 'border-destructive/50 bg-destructive/20 text-destructive font-semibold',
+    }
+  }
+  if (defaultAllowed) {
+    return {
+      label: '✓ auto',
+      title: 'Allowed by current portal/role defaults (click to pin explicit Allow)',
+      cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-600/80 dark:text-emerald-400/80 hover:border-emerald-500/50',
+    }
+  }
+  return {
+    label: '— auto',
+    title: 'Not granted by current defaults (click to grant explicit Allow)',
+    cls: 'border-border bg-muted/20 text-muted-foreground/70 hover:border-primary/50',
+  }
 }
 
 export function PermissionsMatrixClient() {
@@ -46,15 +57,20 @@ export function PermissionsMatrixClient() {
   const [permissions, setPermissions] = useState<string[]>(['View', 'Edit', 'Manage'])
   const [entities, setEntities] = useState<MatrixEntity[]>([])
   const [cells, setCells] = useState<Record<string, CellState>>({})
+  const [defaults, setDefaults] = useState<Record<string, boolean>>({})
   const [selectedEntityId, setSelectedEntityId] = useState<string>('')
+  const [entitySearch, setEntitySearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [backfilling, setBackfilling] = useState(false)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   const loadMatrix = useCallback(async (tab: EntityTab) => {
     setLoading(true)
     try {
-      const res = await fetch(`/api/permissions-ops/matrix?entityName=${tab}`)
+      const res = await fetch(`/api/permissions-ops/matrix?entityName=${tab}`, {
+        credentials: 'include',
+      })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         setToast({ kind: 'err', text: json?.message || `Failed to load matrix (HTTP ${res.status})` })
@@ -65,6 +81,7 @@ export function PermissionsMatrixClient() {
       const list: MatrixEntity[] = json.entities || []
       setEntities(list)
       setCells(json.cells || {})
+      setDefaults(json.defaults || {})
       setSelectedEntityId(list[0]?.id || '')
     } catch (err) {
       setToast({ kind: 'err', text: err instanceof Error ? err.message : 'Network error' })
@@ -87,6 +104,7 @@ export function PermissionsMatrixClient() {
     try {
       const res = await fetch('/api/permissions-ops/set', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           entityName: entityTab,
@@ -111,7 +129,63 @@ export function PermissionsMatrixClient() {
     }
   }
 
-  const activeEntity = entities.find((e) => e.id === selectedEntityId) || entities[0] || null
+  const handlePinDefaults = async (entityId: string) => {
+    setBackfilling(true)
+    setToast(null)
+    let savedCount = 0
+    try {
+      for (const role of roles) {
+        for (const perm of permissions) {
+          const key = `${entityId}::${role.key}::${perm}`
+          if (cells[key] && cells[key] !== 'inherit') continue
+          const desired: CellState = defaults[key] ? 'allow' : 'deny'
+          const res = await fetch('/api/permissions-ops/set', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              entityName: entityTab,
+              entityId,
+              roleName: role.key,
+              permissionName: perm,
+              state: desired,
+            }),
+          })
+          if (res.ok) {
+            savedCount++
+            setCells((prev) => ({ ...prev, [key]: desired }))
+          }
+        }
+      }
+      setToast({
+        kind: 'ok',
+        text: `Materialized ${savedCount} explicit permission rule${savedCount !== 1 ? 's' : ''} from current defaults.`,
+      })
+    } catch (err) {
+      setToast({ kind: 'err', text: err instanceof Error ? err.message : 'Backfill failed' })
+    } finally {
+      setBackfilling(false)
+    }
+  }
+
+  const filteredEntities = useMemo(() => {
+    const q = entitySearch.trim().toLowerCase()
+    if (!q) return entities
+    return entities.filter(
+      (e) =>
+        e.label.toLowerCase().includes(q) ||
+        (e.subtitle || '').toLowerCase().includes(q),
+    )
+  }, [entities, entitySearch])
+
+  const activeEntity =
+    filteredEntities.find((e) => e.id === selectedEntityId) || filteredEntities[0] || null
+
+  const overrideCountForActive = useMemo(() => {
+    if (!activeEntity) return 0
+    const prefix = `${activeEntity.id}::`
+    return Object.entries(cells).filter(([k, v]) => k.startsWith(prefix) && v !== 'inherit').length
+  }, [activeEntity, cells])
 
   return (
     <div className="space-y-6">
@@ -119,9 +193,11 @@ export function PermissionsMatrixClient() {
         <div>
           <h1 className="text-2xl font-bold">Role × Permission Matrix</h1>
           <p className="text-sm text-muted-foreground">
-            Oqtane-style access control over <code>PermissionService</code> — click any cell to cycle{' '}
-            <strong>Inherit (·)</strong> → <strong className="text-emerald-600 dark:text-emerald-400">Allow (✓)</strong> →{' '}
-            <strong className="text-destructive">Deny (✕)</strong>. Explicit Deny always wins.
+            Live effective permissions over <code>PermissionService</code> — cells show current defaults (
+            <strong className="text-emerald-600 dark:text-emerald-400">✓ auto</strong> /{' '}
+            <strong>— auto</strong>). Click any cell to override:{' '}
+            <strong className="text-emerald-600 dark:text-emerald-400">✓ Allow</strong> →{' '}
+            <strong className="text-destructive">✕ Deny</strong> → <strong>auto</strong>.
           </p>
         </div>
         {toast && (
@@ -138,45 +214,55 @@ export function PermissionsMatrixClient() {
       </div>
 
       {/* Entity Type Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { key: 'page', label: '📄 Pages' },
-            { key: 'space', label: '💬 Spaces' },
-            { key: 'applet', label: '🧩 Applets' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setEntityTab(t.key)}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              entityTab === t.key
-                ? 'bg-primary text-primary-foreground'
-                : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: 'page', label: '📄 Pages' },
+              { key: 'space', label: '💬 Spaces' },
+              { key: 'applet', label: '🧩 Applets' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setEntityTab(t.key)}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                entityTab === t.key
+                  ? 'bg-primary text-primary-foreground'
+                  : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <input
+          type="search"
+          value={entitySearch}
+          onChange={(e) => setEntitySearch(e.target.value)}
+          placeholder={`Filter ${entityTab}s…`}
+          className="h-8 w-52 rounded-md border border-border bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+        />
       </div>
 
       {loading ? (
         <div className="rounded-lg border border-border bg-card p-10 text-center text-sm text-muted-foreground">
           Loading permission matrix…
         </div>
-      ) : entities.length === 0 ? (
+      ) : filteredEntities.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-muted/10 p-10 text-center text-sm text-muted-foreground">
-          No {entityTab}s found in this portal yet.
+          No {entityTab}s match this filter.
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
           {/* Entity Picker Rail */}
-          <div className="rounded-lg border border-border bg-card p-2 space-y-1 max-h-[520px] overflow-y-auto">
+          <div className="rounded-lg border border-border bg-card p-2 space-y-1 max-h-[540px] overflow-y-auto">
             <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Select {entityTab}
+              Select {entityTab} ({filteredEntities.length})
             </div>
-            {entities.map((ent) => {
+            {filteredEntities.map((ent) => {
               const isSelected = activeEntity?.id === ent.id
               return (
                 <button
@@ -207,16 +293,27 @@ export function PermissionsMatrixClient() {
           {/* Role × Permission Grid */}
           {activeEntity && (
             <div className="rounded-lg border border-border bg-card overflow-x-auto">
-              <div className="border-b border-border px-4 py-3 flex items-center justify-between">
+              <div className="border-b border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold">{activeEntity.label}</h2>
                   {activeEntity.subtitle && (
                     <p className="font-mono text-[11px] text-muted-foreground">{activeEntity.subtitle}</p>
                   )}
                 </div>
-                <span className="rounded bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  {entityTab}:{activeEntity.id}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="rounded bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {overrideCountForActive} explicit override{overrideCountForActive !== 1 ? 's' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={backfilling}
+                    onClick={() => void handlePinDefaults(activeEntity.id)}
+                    className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    title="Persist current effective defaults as explicit rows in the Permissions collection"
+                  >
+                    {backfilling ? 'Saving…' : 'Pin Defaults'}
+                  </button>
+                </div>
               </div>
               <table className="w-full text-left text-xs">
                 <thead>
@@ -239,7 +336,8 @@ export function PermissionsMatrixClient() {
                       {permissions.map((perm) => {
                         const key = `${activeEntity.id}::${role.key}::${perm}`
                         const state: CellState = cells[key] || 'inherit'
-                        const meta = CELL_STYLE[state]
+                        const defaultAllowed = Boolean(defaults[key])
+                        const meta = getCellDisplay(state, defaultAllowed)
                         const isBusy = savingKey === key
                         return (
                           <td key={perm} className="px-4 py-3 text-center">
@@ -248,9 +346,9 @@ export function PermissionsMatrixClient() {
                               disabled={isBusy}
                               onClick={() => handleCycleCell(activeEntity.id, role.key, perm)}
                               title={meta.title}
-                              className={`inline-flex h-8 w-16 items-center justify-center rounded-md border text-xs transition-all disabled:opacity-50 ${meta.cls}`}
+                              className={`inline-flex h-8 w-20 items-center justify-center rounded-md border text-[11px] transition-all disabled:opacity-50 ${meta.cls}`}
                             >
-                              {isBusy ? '…' : meta.symbol}
+                              {isBusy ? '…' : meta.label}
                             </button>
                           </td>
                         )
