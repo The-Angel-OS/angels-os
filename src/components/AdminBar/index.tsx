@@ -5,8 +5,14 @@ import type { PayloadAdminBarProps } from '@payloadcms/admin-bar'
 import { cn } from '@/utilities/cn'
 import { useSelectedLayoutSegments, useParams, usePathname } from 'next/navigation'
 import { PayloadAdminBar } from '@payloadcms/admin-bar'
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import Link from 'next/link'
+import {
+  buildEditModeLinks,
+  EDIT_MODE_EVENT,
+  readEditMode,
+  writeEditMode,
+} from '@/utilities/editMode'
 
 const collectionLabels: Record<string, { plural: string; singular: string }> = {
   pages: { plural: 'Pages', singular: 'Page' },
@@ -89,6 +95,84 @@ export const AdminBar: React.FC<{
   const pathname = usePathname()
   const locale = (params?.locale as string) || 'en'
   const [show, setShow] = useState(false)
+  const [editMode, setEditMode] = useState(false)
+  const [resolvedTarget, setResolvedTarget] = useState<{
+    collection: string
+    id: string | number
+    adminUrl: string
+    label: string
+  } | null>(null)
+
+  // Detect if we're on the brochure vs dashboard
+  const isDashboard = pathname?.includes('/dashboard')
+
+  // Sync Edit Mode state (strictly gated on `canManage` so non-managers never see edit chrome)
+  useEffect(() => {
+    if (!canManage || isDashboard) {
+      setEditMode(false)
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.aosEditMode = 'off'
+      }
+      return
+    }
+    const initial = readEditMode()
+    setEditMode(initial)
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.aosEditMode = initial ? 'on' : 'off'
+    }
+
+    const onToggle = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail
+      if (typeof detail?.enabled === 'boolean') setEditMode(detail.enabled)
+    }
+    window.addEventListener(EDIT_MODE_EVENT, onToggle)
+    return () => window.removeEventListener(EDIT_MODE_EVENT, onToggle)
+  }, [canManage, isDashboard])
+
+  // Lazily resolve current public page to its Payload document when Edit Mode is turned ON
+  useEffect(() => {
+    if (!show || !canManage || !editMode || isDashboard) return
+    let cancelled = false
+    const path = pathname || '/'
+    fetch(`/api/edit-ops/resolve?path=${encodeURIComponent(path)}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled) return
+        if (d?.editable && d.adminUrl) {
+          setResolvedTarget({
+            collection: d.collection || 'pages',
+            id: d.id,
+            adminUrl: d.adminUrl,
+            label: d.label || 'Open in Admin',
+          })
+        } else {
+          setResolvedTarget(null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedTarget(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [show, canManage, editMode, isDashboard, pathname])
+
+  const handleToggleEditMode = () => {
+    const next = !editMode
+    setEditMode(next)
+    writeEditMode(next)
+  }
+
+  const editLinks = useMemo(
+    () =>
+      buildEditModeLinks({
+        pathname: pathname || '/',
+        collection: resolvedTarget?.collection ?? null,
+        docId: resolvedTarget?.id ?? null,
+        adminUrl: resolvedTarget?.adminUrl ?? null,
+      }),
+    [pathname, resolvedTarget],
+  )
 
   // Detect current collection from route segments.
   //
@@ -101,9 +185,6 @@ export const AdminBar: React.FC<{
   const collection = segmentKey || 'pages'
 
   const newDocHref = newDocHrefFor(segments || [], pathname || '')
-
-  // Detect if we're on the brochure vs dashboard
-  const isDashboard = pathname?.includes('/dashboard')
 
   // The server already worked out whether this viewer manages THIS portal —
   // an answer the platform roles array cannot give, since a portal's own
@@ -158,7 +239,24 @@ export const AdminBar: React.FC<{
         />
 
         {/* Page type badge + navigation buttons */}
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* Oqtane #21.2 — Live In-Context Edit Mode Toggle */}
+          {!isDashboard && (
+            <button
+              type="button"
+              onClick={handleToggleEditMode}
+              className={cn(
+                'inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold transition-colors',
+                editMode
+                  ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                  : 'border border-amber-400/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+              )}
+              title={editMode ? 'Exit in-context Edit Mode' : 'Turn on in-context Edit Mode overlays'}
+            >
+              <span>{editMode ? '✏️ Edit Mode: ON' : '✏️ Edit Mode'}</span>
+            </button>
+          )}
+
           {/* Current page type indicator */}
           {pageTypeLabel && (
             <span className="rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider"
@@ -205,6 +303,59 @@ export const AdminBar: React.FC<{
           </Link>
         </div>
       </div>
+
+      {/* Expanded Oqtane In-Context Edit Mode Action Strip */}
+      {show && !isDashboard && editMode && (
+        <div className="mt-2 border-t border-white/10 bg-zinc-950/60 py-1.5">
+          <div className="container flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-amber-200/90">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-amber-400">
+                In-Context Editor
+              </span>
+              <span className="text-white/50">·</span>
+              <span className="text-[11px] text-white/80">
+                Hover any block below for quick actions
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href={editLinks.askLeoHref}
+                className="rounded border border-indigo-400/40 bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/35"
+              >
+                ✨ Ask LEO to Edit
+              </Link>
+              {editLinks.openInAdminHref && (
+                <Link
+                  href={editLinks.openInAdminHref}
+                  className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20"
+                >
+                  Open in Admin
+                </Link>
+              )}
+              {editLinks.addBlockHref && (
+                <Link
+                  href={editLinks.addBlockHref}
+                  className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/30"
+                >
+                  + Add Block
+                </Link>
+              )}
+              <Link
+                href={editLinks.newChildPageHref || '/admin/collections/pages/create'}
+                className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30"
+              >
+                + New Child Page
+              </Link>
+              <Link
+                href={`/${locale}/dashboard/pages?view=tree`}
+                className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/90 hover:bg-white/20"
+              >
+                🌳 Page Tree
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

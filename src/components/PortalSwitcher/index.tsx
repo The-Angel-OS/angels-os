@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useRef, useState } from 'react'
+import { EDIT_MODE_EVENT, readEditMode, writeEditMode } from '@/utilities/editMode'
 
 export interface PortalInfo {
   id: number | string
@@ -21,6 +22,8 @@ export interface PortalInfo {
 interface EditTarget {
   adminUrl: string
   label: string
+  collection?: string
+  id?: string | number
 }
 
 export function PortalSwitcher({
@@ -72,6 +75,18 @@ export function PortalSwitcher({
   // the account menu, which is the one control Ken called critical.
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
   const [editResolved, setEditResolved] = useState(false)
+  const [editModeOn, setEditModeOn] = useState(false)
+
+  React.useEffect(() => {
+    setEditModeOn(readEditMode())
+    const onToggle = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail
+      if (typeof detail?.enabled === 'boolean') setEditModeOn(detail.enabled)
+    }
+    window.addEventListener(EDIT_MODE_EVENT, onToggle)
+    return () => window.removeEventListener(EDIT_MODE_EVENT, onToggle)
+  }, [])
+
   React.useEffect(() => {
     if ((!open && !inline) || !showEditLink || editResolved) return
     setEditResolved(true)
@@ -80,7 +95,14 @@ export function PortalSwitcher({
     fetch(`/api/edit-ops/resolve?path=${encodeURIComponent(path)}${tid}`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.editable && d.adminUrl) setEditTarget({ adminUrl: d.adminUrl, label: d.label || 'Edit this page' })
+        if (d?.editable && d.adminUrl) {
+          setEditTarget({
+            adminUrl: d.adminUrl,
+            label: d.label || 'Edit this page',
+            collection: d.collection,
+            id: d.id,
+          })
+        }
       })
       .catch(() => {})
   }, [open, inline, showEditLink, editResolved, currentTenantId])
@@ -249,6 +271,30 @@ export function PortalSwitcher({
           {/* Editor shortcut: jump straight to this page's Payload editor. */}
           {editTarget && (
             <>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !editModeOn
+                  setEditModeOn(next)
+                  writeEditMode(next)
+                  setOpen(false)
+                }}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <span aria-hidden="true">✏️</span>
+                  <span>In-Context Edit Mode</span>
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    editModeOn
+                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                      : 'bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {editModeOn ? 'ON' : 'OFF'}
+                </span>
+              </button>
               <a
                 href={editTarget.adminUrl}
                 onClick={() => setOpen(false)}
@@ -259,6 +305,16 @@ export function PortalSwitcher({
                 </svg>
                 <span className="truncate">{editTarget.label}</span>
               </a>
+              {editTarget.collection === 'pages' && editTarget.id != null && (
+                <a
+                  href={`/admin/collections/pages/create?parent=${encodeURIComponent(String(editTarget.id))}&returnTo=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}&returnLabel=Site`}
+                  onClick={() => setOpen(false)}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-xs font-bold">+</span>
+                  <span className="truncate">New child page</span>
+                </a>
+              )}
               {hasPortalList && <div className="my-1 border-t border-border" />}
             </>
           )}
