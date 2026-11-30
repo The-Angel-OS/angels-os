@@ -44,6 +44,7 @@ interface PollResult {
   skipped: number
   failed: number
   error?: string
+  errors?: string[]
 }
 
 // ─── Handler ──────────────────────────────────────────────────────────────
@@ -259,6 +260,9 @@ async function pollSingleChannel(
   let created = 0
   let skipped = 0
   let failed = 0
+  const errors: string[] = []
+  const numericTenantId =
+    typeof tenantId === 'string' && /^\d+$/.test(tenantId) ? Number(tenantId) : tenantId
 
   for (const video of feed) {
     // Deduplication: tenant-scoped check on sourceUrl OR videoId substring
@@ -267,7 +271,7 @@ async function pollSingleChannel(
         collection: 'posts',
         where: {
           and: [
-            { tenant: { equals: tenantId } },
+            { tenant: { equals: numericTenantId } },
             {
               or: [
                 { sourceUrl: { equals: video.sourceUrl } },
@@ -292,26 +296,36 @@ async function pollSingleChannel(
 
     // Create the post
     try {
-      const contentParts = [
-        `From **${video.channelName || 'YouTube'}**`,
-        `[Watch on YouTube](${video.sourceUrl})`,
-      ]
-      if (video.description) contentParts.push('', video.description)
+      const cleanTitle = (video.title || `Video: ${video.videoId}`).trim().slice(0, 140)
+      const baseSlug = cleanTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64)
+      const vidSuffix = (video.videoId || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 11)
+      const slug = [baseSlug || 'video', vidSuffix].filter(Boolean).join('-')
 
       const postData: Record<string, any> = {
-        title: video.title || `Video: ${video.videoId}`,
+        title: cleanTitle,
+        slug,
         _status: status,
+        access: 'public',
         sourceUrl: video.sourceUrl,
         sourceType: 'youtube',
-        publishedOn: video.publishedAt || undefined,
+        publishedOn: video.publishedAt || new Date().toISOString(),
         layout: [
+          {
+            blockType: 'video',
+            videoUrl: video.sourceUrl,
+            caption: cleanTitle,
+          },
           {
             blockType: 'content',
             columns: [
               {
                 size: 'full',
                 richText: createLexicalContent([
-                  createHeadingNode(video.title || `Video: ${video.videoId}`, 'h2'),
+                  createHeadingNode(cleanTitle, 'h2'),
                   createParagraphNode(
                     `From ${video.channelName || 'YouTube'} · Watch on YouTube: ${video.sourceUrl}`,
                   ),
@@ -323,7 +337,7 @@ async function pollSingleChannel(
             ],
           },
         ],
-        tenant: tenantId,
+        tenant: numericTenantId,
       }
 
       if (categoryIds.length) postData.categories = categoryIds
@@ -336,9 +350,10 @@ async function pollSingleChannel(
       created++
     } catch (err) {
       logCaughtError('youtube-poll/create-post', err)
+      errors.push(`${video.videoId}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 180))
       failed++
     }
   }
 
-  return { connectorId, channelId, created, skipped, failed }
+  return { connectorId, channelId, created, skipped, failed, ...(errors.length ? { errors } : {}) }
 }
