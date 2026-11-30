@@ -191,7 +191,7 @@ export function LiveKitButton({ spaceId, channelSlug, embedded = false }: LiveKi
     <>
       {/* Join/Leave button */}
       <button
-        onClick={isJoined ? handleLeave : () => handleJoin(false)}
+        onClick={isJoined ? () => handleLeave() : () => handleJoin(false)}
         disabled={isConnecting}
         className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors ${
           isJoined
