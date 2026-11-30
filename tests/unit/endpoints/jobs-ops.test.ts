@@ -32,6 +32,10 @@ vi.mock('@/endpoints/connector-health-cron', () => ({ connectorHealthCronHandler
 vi.mock('@/endpoints/events-complete-cron', () => ({ eventsCompleteCronHandler: vi.fn() }))
 vi.mock('@/endpoints/heal-stalled-messages', () => ({ healStalledMessagesHandler: vi.fn() }))
 vi.mock('@/endpoints/log-consolidate', () => ({ logConsolidateHandler: vi.fn() }))
+vi.mock('@/endpoints/federation-heartbeat-cron', () => ({ federationHeartbeatCronHandler: vi.fn() }))
+vi.mock('@/endpoints/notifications-poll', () => ({ notificationsPollHandler: vi.fn() }))
+vi.mock('@/endpoints/verify-onboarding', () => ({ verifyOnboardingHandler: vi.fn() }))
+vi.mock('@/endpoints/solvency-briefing', () => ({ solvencyBriefingHandler: vi.fn() }))
 
 import { jobsStatusHandler, jobsToggleHandler, jobsRunHandler } from '@/endpoints/jobs-ops'
 

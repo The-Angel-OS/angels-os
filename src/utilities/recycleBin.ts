@@ -239,7 +239,7 @@ export function createRecycleBinBeforeDeleteHook(
         depth: 0,
         overrideAccess: true,
         req,
-      })) as Record<string, unknown> | null
+      })) as unknown as Record<string, unknown> | null
 
       if (!existing) return
       const tenantId = extractTenantId(existing.tenant)

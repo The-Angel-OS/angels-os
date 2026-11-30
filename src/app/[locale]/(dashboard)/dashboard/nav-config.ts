@@ -290,6 +290,22 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/admin/settings'),
         visible: always,
       },
+      {
+        key: 'permissions-matrix',
+        label: 'Permissions',
+        icon: 'shield',
+        href: (p) => `${p}/dashboard/admin/permissions`,
+        isActive: active('/dashboard/admin/permissions'),
+        visible: always,
+      },
+      {
+        key: 'site-templates',
+        label: 'Site Blueprints',
+        icon: 'file',
+        href: (p) => `${p}/dashboard/admin/templates`,
+        isActive: active('/dashboard/admin/templates'),
+        visible: always,
+      },
     ],
   },
 

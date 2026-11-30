@@ -18,6 +18,10 @@ import { connectorHealthCronHandler } from '@/endpoints/connector-health-cron'
 import { eventsCompleteCronHandler } from '@/endpoints/events-complete-cron'
 import { healStalledMessagesHandler } from '@/endpoints/heal-stalled-messages'
 import { logConsolidateHandler } from '@/endpoints/log-consolidate'
+import { federationHeartbeatCronHandler } from '@/endpoints/federation-heartbeat-cron'
+import { notificationsPollHandler } from '@/endpoints/notifications-poll'
+import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
+import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
 
 /**
  * Oqtane Management Suite #21.3 — Scheduled Jobs Console API
@@ -39,6 +43,10 @@ const JOB_HANDLERS: Record<string, PayloadHandler> = {
   'connector-health-cron': connectorHealthCronHandler,
   'events-complete-cron': eventsCompleteCronHandler,
   'heal-stalled-messages': healStalledMessagesHandler,
+  'federation-heartbeat': federationHeartbeatCronHandler,
+  'notifications-poll': notificationsPollHandler,
+  'verify-onboarding': verifyOnboardingHandler,
+  'solvency-briefing': solvencyBriefingHandler,
   'log-consolidate': logConsolidateHandler,
 }
 

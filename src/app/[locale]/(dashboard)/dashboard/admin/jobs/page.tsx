@@ -33,5 +33,24 @@ export default async function ScheduledJobsPage({
   )
   const initialJobs = mergeJobStates(saved)
 
-  return <JobsConsoleClient initialJobs={initialJobs} />
+  // Surface live native Payload Jobs Queue telemetry (failed/queued rows in `payload-jobs`)
+  let failedQueueCount = 0
+  try {
+    const failedRes = await payload.count({
+      collection: 'payload-jobs',
+      where: { hasError: { equals: true } },
+      overrideAccess: true,
+    })
+    failedQueueCount = failedRes.totalDocs
+  } catch {
+    /* non-fatal if payload-jobs table is unavailable */
+  }
+
+  return (
+    <JobsConsoleClient
+      initialJobs={initialJobs}
+      failedQueueCount={failedQueueCount}
+      autoRunEnabled={process.env.JOBS_AUTORUN === 'true'}
+    />
+  )
 }

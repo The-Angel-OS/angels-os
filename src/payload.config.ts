@@ -231,6 +231,15 @@ import {
   recycleBinPurgeHandler,
 } from '@/endpoints/recycle-bin-ops'
 import {
+  permissionsMatrixGetHandler,
+  permissionsMatrixSetHandler,
+} from '@/endpoints/permissions-ops'
+import {
+  templateExportHandler,
+  templateApplyHandler,
+} from '@/endpoints/template-ops'
+import { ensureRedirectsTablesHandler } from '@/endpoints/ensure-redirects-tables'
+import {
   kdpProjectsHandler,
   kdpPlanHandler,
   kdpGeneratePageHandler,
@@ -1346,6 +1355,39 @@ export default buildConfig({
       path: '/recycle-bin-ops/purge',
       method: 'post',
       handler: recycleBinPurgeHandler,
+    },
+    // Oqtane Management Suite #21.5 — Visual Role x Permission Matrix
+    {
+      path: '/permissions-ops/matrix',
+      method: 'get',
+      handler: permissionsMatrixGetHandler,
+    },
+    {
+      path: '/permissions-ops/set',
+      method: 'post',
+      handler: permissionsMatrixSetHandler,
+    },
+    // Oqtane Management Suite #21.7 — Site Templates / Clone Portal Blueprint
+    {
+      path: '/template-ops/export',
+      method: 'post',
+      handler: templateExportHandler,
+    },
+    {
+      path: '/template-ops/apply',
+      method: 'post',
+      handler: templateApplyHandler,
+    },
+    // Oqtane #21.6 Deploy #1 — Provision official @payloadcms/plugin-redirects tables
+    {
+      path: '/provision-ops/ensure-redirects-tables',
+      method: 'get',
+      handler: ensureRedirectsTablesHandler,
+    },
+    {
+      path: '/provision-ops/ensure-redirects-tables',
+      method: 'post',
+      handler: ensureRedirectsTablesHandler,
     },
     // Personal planner: the caller's merged bookings+events+quests timeline.
     {

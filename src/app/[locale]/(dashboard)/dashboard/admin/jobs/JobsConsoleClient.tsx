@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
+import Link from 'next/link'
 import {
   formatDurationMs,
   type JobCategory,
@@ -9,6 +10,8 @@ import {
 
 interface JobsConsoleClientProps {
   initialJobs: ScheduledJobView[]
+  failedQueueCount?: number
+  autoRunEnabled?: boolean
 }
 
 const CATEGORY_META: Record<JobCategory, { label: string; pill: string }> = {
@@ -18,7 +21,11 @@ const CATEGORY_META: Record<JobCategory, { label: string; pill: string }> = {
   commerce: { label: 'Commerce & Events', pill: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400' },
 }
 
-export function JobsConsoleClient({ initialJobs }: JobsConsoleClientProps) {
+export function JobsConsoleClient({
+  initialJobs,
+  failedQueueCount = 0,
+  autoRunEnabled = false,
+}: JobsConsoleClientProps) {
   const [jobs, setJobs] = useState<ScheduledJobView[]>(initialJobs)
   const [categoryFilter, setCategoryFilter] = useState<'all' | JobCategory>('all')
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set())
@@ -108,10 +115,29 @@ export function JobsConsoleClient({ initialJobs }: JobsConsoleClientProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Scheduled Jobs Console</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold">Scheduled Jobs Console</h1>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                autoRunEnabled
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'border-border bg-muted text-muted-foreground'
+              }`}
+            >
+              Payload Queue: {autoRunEnabled ? 'AutoRun Active' : 'Manual / Dev'}
+            </span>
+          </div>
           <p className="text-sm text-muted-foreground">
-            Operational control deck for recurring Angel OS workers — inspect status, pause schedules, or trigger runs on demand.
+            Operational control deck over Payload&apos;s native Jobs Queue (<code>src/jobs/cronTasks.ts</code>) — inspect status, pause schedules, or trigger runs on demand.
           </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/collections/payload-jobs"
+            className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+          >
+            Payload Jobs Queue {failedQueueCount > 0 ? `(${failedQueueCount} failed)` : '↗'}
+          </Link>
         </div>
         {toast && (
           <div
