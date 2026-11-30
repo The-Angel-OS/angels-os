@@ -223,6 +223,7 @@ import {
   mcpOAuthTokenHandler,
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
+import { pageTreeUpdateHandler } from '@/endpoints/page-tree-ops'
 import {
   kdpProjectsHandler,
   kdpPlanHandler,
@@ -1301,6 +1302,12 @@ export default buildConfig({
       path: '/mcp-ops/keys',
       method: 'post',
       handler: mcpKeysPostHandler,
+    },
+    // Oqtane Management Suite #21.1 — DNN / Oqtane Visual Page-Tree & Menu Editor
+    {
+      path: '/page-tree-ops/update',
+      method: 'post',
+      handler: pageTreeUpdateHandler,
     },
     // Personal planner: the caller's merged bookings+events+quests timeline.
     {
