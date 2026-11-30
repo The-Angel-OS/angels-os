@@ -32,6 +32,7 @@ import {
   handleMyThreads,
   handleAskTheRoom,
 } from '@/utilities/leoMemberTools'
+import { OQTANE_TOOLS, executeOqtaneTool } from '@/utilities/leoOqtaneTools'
 import {
   standingFor,
   standingMeets,
@@ -4277,6 +4278,8 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   // The member-facing four — what a PERSON asks, rather than what the business
   // needs doing. Kept in their own module; see leoMemberTools.ts.
   ...MEMBER_TOOLS,
+  // Oqtane Management Suite & Site Maintenance tools — see leoOqtaneTools.ts.
+  ...OQTANE_TOOLS,
 ]
 
 // ---------------------------------------------------------------------------
@@ -4909,6 +4912,10 @@ async function executeToolSwitch(
         return await handleLookupScripture(toolInput)
       case 'open_passage':
         return await handleOpenPassage(toolInput)
+      case 'manage_scheduled_jobs':
+      case 'manage_recycle_bin':
+      case 'manage_portal_ops':
+        return (await executeOqtaneTool(toolName, payload, toolInput, ctx)) || `Unknown tool: ${toolName}`
       default:
         return `Unknown tool: ${toolName}`
     }

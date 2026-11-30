@@ -76,7 +76,7 @@ const PLATFORM: string[] = [
   'federation_pulse', 'ping_federation', 'broadcast_federation_message',
   'send_federation_message', 'route_federated_request', 'broadcast_capability',
   'set_holon_profile', 'run_subsafe_check', 'set_work_attribution',
-  'send_emergency_alert',
+  'send_emergency_alert', 'manage_scheduled_jobs',
 ]
 
 /**
@@ -110,6 +110,7 @@ const MANAGER: string[] = [
   'set_page_hero', 'set_portal_branding', 'track_inventory_movement', 'track_soul',
   'update_booking_status', 'update_fulfillment', 'update_inventory', 'update_navigation',
   'update_page', 'update_post', 'update_product', 'update_theme_settings',
+  'manage_recycle_bin', 'manage_portal_ops',
 ]
 
 const EXPLICIT: Record<string, Standing> = {}

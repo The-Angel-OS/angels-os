@@ -89,6 +89,13 @@ export default async function DashboardPagesPage({
               </Link>
             </div>
             <Link
+              href={`${prefix}/dashboard/admin/settings?tab=domain`}
+              className="rounded-md border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
+              title="Configure top-bar header sections (Posts, Shop, Events, Book, custom links)"
+            >
+              Header &amp; Sections ↗
+            </Link>
+            <Link
               href="/admin/collections/pages/create?returnTo=/dashboard/pages&returnLabel=Pages"
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >

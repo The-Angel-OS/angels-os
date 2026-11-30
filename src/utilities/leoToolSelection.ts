@@ -33,8 +33,9 @@ export const ADMIN_ONLY_TOOLS = new Set<string>([
   'sign_constitution', 'request_endeavor_migration',
   // federation operator actions
   'broadcast_capability', 'broadcast_federation_message', 'route_federated_request',
-  // observability
+  // observability & Oqtane ops
   'query_application_logs', 'connector_health_summary',
+  'manage_scheduled_jobs', 'manage_recycle_bin', 'manage_portal_ops',
 ])
 
 function isPrivileged(roles?: string[]): boolean {
