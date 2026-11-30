@@ -40,7 +40,13 @@ export const ADMIN_ONLY_TOOLS = new Set<string>([
 function isPrivileged(roles?: string[]): boolean {
   // Unknown roles → assume privileged so we never strip a tool someone might need.
   if (!roles || roles.length === 0) return true
-  return roles.includes('admin') || roles.includes('super_admin') || roles.includes('platform_admin')
+  return (
+    roles.includes('admin') ||
+    roles.includes('super_admin') ||
+    roles.includes('platform_admin') ||
+    roles.includes('tenant_admin') ||
+    roles.includes('tenant_manager')
+  )
 }
 
 /** Filter the tool list for a user's roles. Privileged users get the full set. */
@@ -81,8 +87,9 @@ export function allReadOnly(names: string[]): boolean {
  * gateway (full tools) on the deep-think rounds anyway.
  */
 export const CORE_TOOL_NAMES = new Set<string>([
-  // Content & Pages (6)
+  // Content & Pages (8)
   'query_posts', 'create_post', 'update_post', 'query_site_content', 'create_page', 'update_page',
+  'get_page_hero', 'set_page_hero',
   // Media & Visuals (5)
   'query_media', 'generate_image', 'improve_image', 'replace_image', 'analyze_image',
   // Monetize & Commerce (6)

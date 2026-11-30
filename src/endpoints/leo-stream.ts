@@ -2161,6 +2161,7 @@ async function streamViaGateway(opts: {
   let fullText = ''
   let streamHadError = false
   let streamErrorDetail: string | undefined
+  const streamedImageUrls = new Set<string>()
   try {
     for await (const part of result.fullStream) {
       if (part.type === 'text-delta') {
@@ -2175,6 +2176,18 @@ async function streamViaGateway(opts: {
         safeEnqueue(
           encoder.encode(sseEvent('tool_call', { name: part.toolName, status: 'executed' })),
         )
+        // Stream newly generated/returned images into chat immediately when tool completes
+        const rawOut =
+          (part as { output?: unknown; result?: unknown }).output ??
+          (part as { result?: unknown }).result
+        const outText = typeof rawOut === 'string' ? rawOut : JSON.stringify(rawOut ?? '')
+        const freshImages = extractImageUrlsFromText([outText]).filter(
+          (img) => !streamedImageUrls.has(img.url),
+        )
+        if (freshImages.length > 0) {
+          for (const img of freshImages) streamedImageUrls.add(img.url)
+          safeEnqueue(encoder.encode(sseEvent('images', { images: freshImages })))
+        }
       } else if (part.type === 'error') {
         const errDetail = (part as any).error
         console.error('[LEO Stream] AI SDK stream error part:', errDetail)
@@ -2282,14 +2295,27 @@ async function streamViaGateway(opts: {
     await advanceWizardStep(payload, tenantId, wizardStep, allToolNames)
   }
 
-  // Extract and append image URLs from tool results
+  // Extract any remaining image URLs from tool results that weren't streamed mid-turn
   const validImageUrls = extractImageUrlsFromText(allToolResults)
-  if (validImageUrls.length > 0) {
-    // Re-emit done with images — the main handler will send its own done event too,
-    // but we include images here for the client to pick up
+  const unemittedImages = validImageUrls.filter((img) => !streamedImageUrls.has(img.url))
+  if (unemittedImages.length > 0) {
     safeEnqueue(
-      encoder.encode(sseEvent('images', { images: validImageUrls })),
+      encoder.encode(sseEvent('images', { images: unemittedImages })),
     )
+  }
+
+  // Completion guard: if LEO executed tools (e.g. generate_image / update_page) and hit
+  // MAX_TOOL_ROUNDS or terminated without writing a closing summary, stream a concise
+  // completion note so the chat bubble never stalls or ends blank.
+  if (!fullText.trim() && allToolNames.length > 0) {
+    const uniqueTools = [...new Set(allToolNames)].join(', ')
+    const imgNote =
+      validImageUrls.length > 0
+        ? ` Generated ${validImageUrls.length} image${validImageUrls.length === 1 ? '' : 's'} — preview shown above.`
+        : ''
+    const completionFallback = `Done — completed action (${uniqueTools}).${imgNote}`
+    fullText = completionFallback
+    safeEnqueue(encoder.encode(sseEvent('delta', { text: completionFallback })))
   }
 
   // Visual echo — surfaces a content mutation changed, for the client to snapshot.

@@ -22,8 +22,40 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
   const { status } = useAuth()
   const chatCtx = useChatContext()
   const [resolvedSpaceId, setResolvedSpaceId] = useState(spaceId || '')
+  const [resolvedLeoDM, setResolvedLeoDM] = useState<{ spaceId: string; slug: string } | null>(null)
 
   const [retryCount, setRetryCount] = useState(0)
+
+  // Outside /dashboard (on brochure pages), ChatProvider isn't mounted — resolve the
+  // user's canonical global LEO DM channel via /api/dm/find-or-create so brochure-site
+  // chats land in the EXACT SAME LEO channel as /dashboard/spaces!
+  useEffect(() => {
+    if (status !== 'loggedIn' || chatCtx?.leoDMChannel || resolvedLeoDM) return
+    let cancelled = false
+    fetch('/api/dm/find-or-create', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetUserId: 'leo' }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        const ch = data?.channel
+        if (ch?.slug && (ch?.spaceId || data?.spaceId)) {
+          setResolvedLeoDM({
+            spaceId: String(ch.spaceId || data.spaceId),
+            slug: String(ch.slug),
+          })
+        }
+      })
+      .catch(() => {
+        /* fallback to resolvedSpaceId below */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [status, chatCtx?.leoDMChannel, resolvedLeoDM])
 
   // If no spaceId prop and user is logged in, resolve from API (with retry)
   useEffect(() => {
@@ -52,10 +84,13 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
 
   // Full chat for authenticated users
   if (status === 'loggedIn') {
-    // If we have ChatProvider context, use LEO DM space
-    const effectiveSpaceId = chatCtx?.leoDMChannel
-      ? chatCtx.leoDMChannel.spaceId
-      : resolvedSpaceId
+    // Prefer canonical LEO DM channel (from ChatProvider inside dashboard, or
+    // resolved via /api/dm/find-or-create on the brochure site) so every surface
+    // shares one continuous LEO conversation.
+    const effectiveSpaceId =
+      chatCtx?.leoDMChannel?.spaceId || resolvedLeoDM?.spaceId || resolvedSpaceId
+    const effectiveChannelSlug =
+      chatCtx?.leoDMChannel?.slug || resolvedLeoDM?.slug || 'general'
 
     // If no space resolved yet, show a placeholder bubble that links to dashboard
     // instead of returning null (which leaves user with no chat access)
@@ -78,7 +113,7 @@ export function FloatingBubble({ spaceId }: { spaceId?: string }) {
       <ChatControl
         mode="minimalist"
         spaceId={effectiveSpaceId}
-        channelSlug={chatCtx?.leoDMChannel?.slug || 'general'}
+        channelSlug={effectiveChannelSlug}
         position="bottom-right"
       />
     )
