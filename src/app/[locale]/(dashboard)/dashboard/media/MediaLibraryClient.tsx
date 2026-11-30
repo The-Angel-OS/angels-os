@@ -1,0 +1,215 @@
+'use client'
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
+import { MediaFilterBar, type MediaTypeFilter } from '@/components/MediaBrowser/MediaFilterBar'
+import { MediaGridViewer, type MediaBrowserItem } from '@/components/MediaBrowser/MediaGridViewer'
+
+export interface SerializedMediaDoc {
+  id: number | string
+  url: string
+  thumbnailURL?: string | null
+  filename: string
+  alt?: string | null
+  mimeType: string
+  filesize?: number
+  width?: number | null
+  height?: number | null
+}
+
+interface MediaLibraryClientProps {
+  initialDocs: SerializedMediaDoc[]
+  initialTotalDocs: number
+  initialTotalPages: number
+  initialQuery: string
+  initialType: MediaTypeFilter
+  pageSize: number
+}
+
+function toBrowserItem(doc: SerializedMediaDoc): MediaBrowserItem {
+  const mime = doc.mimeType || ''
+  const isImage = mime.startsWith('image/')
+  const isVideo = mime.startsWith('video/')
+  return {
+    key: String(doc.id),
+    url: doc.url,
+    thumbnailUrl: doc.thumbnailURL || doc.url,
+    filename: doc.filename || 'Untitled',
+    caption: doc.alt || undefined,
+    mimeType: mime,
+    filesize: doc.filesize,
+    dimensions: isImage && doc.width && doc.height ? `${doc.width}×${doc.height}` : undefined,
+    isImage,
+    isVideo,
+    editHref: `/admin/collections/media/${doc.id}?returnTo=/dashboard/media&returnLabel=Media`,
+  }
+}
+
+export function MediaLibraryClient({
+  initialDocs,
+  initialTotalDocs,
+  initialTotalPages,
+  initialQuery,
+  initialType,
+  pageSize,
+}: MediaLibraryClientProps) {
+  const [docs, setDocs] = useState<SerializedMediaDoc[]>(initialDocs)
+  const [totalDocs, setTotalDocs] = useState(initialTotalDocs)
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(initialTotalPages)
+  const [query, setQuery] = useState(initialQuery)
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery)
+  const [typeFilter, setTypeFilter] = useState<MediaTypeFilter>(initialType)
+  const [loadingInitial, setLoadingInitial] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const isFirstMount = useRef(true)
+  const abortRef = useRef<AbortController | null>(null)
+
+  // Debounce search input so server queries stay snappy
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    return () => clearTimeout(t)
+  }, [query])
+
+  const fetchPage = useCallback(
+    async (targetPage: number, q: string, type: MediaTypeFilter, append: boolean) => {
+      abortRef.current?.abort()
+      const ctrl = new AbortController()
+      abortRef.current = ctrl
+      if (append) setLoadingMore(true)
+      else setLoadingInitial(true)
+
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: String(pageSize),
+          type,
+        })
+        if (q) params.set('q', q)
+
+        const res = await fetch(`/api/media-library?${params.toString()}`, {
+          signal: ctrl.signal,
+          credentials: 'include',
+        })
+        if (!res.ok) return
+        const data = await res.json()
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const incoming: SerializedMediaDoc[] = (data.docs || []).map((d: any) => ({
+          id: d.id,
+          url: String(d.url || ''),
+          thumbnailURL: d.thumbnailURL ?? null,
+          filename: String(d.filename || 'Untitled'),
+          alt: d.alt ?? null,
+          mimeType: String(d.mimeType || ''),
+          filesize: typeof d.filesize === 'number' ? d.filesize : undefined,
+          width: typeof d.width === 'number' ? d.width : null,
+          height: typeof d.height === 'number' ? d.height : null,
+        }))
+
+        setTotalDocs(typeof data.totalDocs === 'number' ? data.totalDocs : incoming.length)
+        setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 1)
+        setPage(targetPage)
+
+        if (append) {
+          setDocs((prev) => {
+            const seen = new Set(prev.map((x) => String(x.id)))
+            return [...prev, ...incoming.filter((x) => !seen.has(String(x.id)))]
+          })
+        } else {
+          setDocs(incoming)
+        }
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') {
+          /* non-fatal */
+        }
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setLoadingInitial(false)
+          setLoadingMore(false)
+        }
+      }
+    },
+    [pageSize],
+  )
+
+  // Re-query server whenever filter or debounced search changes
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false
+      return
+    }
+    void fetchPage(1, debouncedQuery, typeFilter, false)
+  }, [debouncedQuery, typeFilter, fetchPage])
+
+  const handleLoadMore = useCallback(() => {
+    if (loadingMore || loadingInitial || page >= totalPages) return
+    void fetchPage(page + 1, debouncedQuery, typeFilter, true)
+  }, [fetchPage, page, totalPages, debouncedQuery, typeFilter, loadingMore, loadingInitial])
+
+  const items = useMemo(() => docs.map(toBrowserItem), [docs])
+  const hasFilter = Boolean(debouncedQuery || typeFilter !== 'all')
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Media Library</h1>
+          <p className="text-sm text-muted-foreground">
+            {totalDocs} file{totalDocs !== 1 ? 's' : ''}
+            {docs.length > 0 && ` · loaded ${docs.length} of ${totalDocs}`}
+          </p>
+        </div>
+        <Link
+          href="/admin/collections/media/create?returnTo=/dashboard/media&returnLabel=Media"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          Upload
+        </Link>
+      </div>
+
+      <MediaFilterBar
+        query={query}
+        onQueryChange={setQuery}
+        typeFilter={typeFilter}
+        onTypeFilterChange={setTypeFilter}
+        searchPlaceholder="Search by filename…"
+      />
+
+      {loadingInitial ? (
+        <div className="flex items-center justify-center py-16 text-muted-foreground">
+          <Loader2 className="size-5 animate-spin mr-2" />
+          <span className="text-xs">Filtering media…</span>
+        </div>
+      ) : (
+        <MediaGridViewer
+          items={items}
+          hasMore={page < totalPages}
+          loadingMore={loadingMore}
+          onLoadMore={handleLoadMore}
+          density="library"
+          emptyState={
+            <div className="rounded-lg border border-dashed border-border bg-muted/10 p-12 text-center">
+              <h3 className="mb-2 text-lg font-semibold">
+                {hasFilter ? 'No files match your filters' : 'Your media library is empty'}
+              </h3>
+              <p className="mb-6 text-sm text-muted-foreground max-w-md mx-auto">
+                {hasFilter
+                  ? 'Try a different search term or file type.'
+                  : 'Upload images, videos, and documents to use across your site.'}
+              </p>
+              {!hasFilter && (
+                <Link
+                  href="/admin/collections/media/create?returnTo=/dashboard/media&returnLabel=Media"
+                  className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  Upload Your First File
+                </Link>
+              )}
+            </div>
+          }
+        />
+      )}
+    </div>
+  )
+}
