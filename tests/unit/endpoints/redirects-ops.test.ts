@@ -28,7 +28,7 @@ describe('Oqtane #21.6 redirects-ops & resolveRedirect', () => {
   })
 
   it('normalizes incoming paths and blocks unsafe schemes', () => {
-    expect(normalizeRedirectFrom('old-page/')).toBe('/old-page')
+    expect(normalizeRedirectFrom('Old-Page/')).toBe('/old-page')
     expect(normalizeRedirectFrom('//evil.com')).toBeNull()
     expect(isValidRedirectTarget('/about')).toBe(true)
     expect(isValidRedirectTarget('https://spacesangels.com/about')).toBe(true)
@@ -36,16 +36,21 @@ describe('Oqtane #21.6 redirects-ops & resolveRedirect', () => {
     expect(isValidRedirectTarget('//evil.com')).toBe(false)
   })
 
-  it('enforces 401/403 and creates tenant-scoped 301 redirect via official plugin shape', async () => {
+  it('enforces 401/403 and creates tenant-scoped redirect on the Redirects collection', async () => {
     expect((await redirectsListHandler({ user: null, payload: {} } as never)).status).toBe(401)
     mockCanManagePortal.mockResolvedValue(false)
     expect((await redirectsListHandler({ user: { id: 3 }, payload: {} } as never)).status).toBe(403)
 
     mockCanManagePortal.mockResolvedValue(true)
-    const createMock = vi.fn().mockResolvedValue({ id: 77, from: '/legacy', type: '301', to: { type: 'custom', url: '/new-home' } })
+    const createMock = vi.fn().mockResolvedValue({
+      id: 77,
+      from: '/legacy',
+      to: '/new-home',
+      enabled: true,
+    })
     const req = {
       user: { id: 7 },
-      json: async () => ({ from: 'legacy/', toUrl: '/new-home', type: '301' }),
+      json: async () => ({ from: 'Legacy/', toUrl: '/new-home' }),
       payload: {
         find: vi.fn().mockResolvedValue({ docs: [] }),
         create: createMock,
@@ -59,8 +64,8 @@ describe('Oqtane #21.6 redirects-ops & resolveRedirect', () => {
         data: {
           tenant: 5,
           from: '/legacy',
-          type: '301',
-          to: { type: 'custom', url: '/new-home' },
+          to: '/new-home',
+          enabled: true,
         },
       }),
     )
@@ -75,19 +80,12 @@ describe('Oqtane #21.6 redirects-ops & resolveRedirect', () => {
     expect((await redirectsDeleteHandler(req as never)).status).toBe(404)
   })
 
-  it('resolves both custom URL and reference redirects in resolveRedirect', async () => {
-    const customPayload = {
+  it('resolves enabled tenant redirects in resolveRedirect', async () => {
+    const payload = {
       find: vi.fn().mockResolvedValue({
-        docs: [{ from: '/old', to: { type: 'custom', url: '/new' } }],
+        docs: [{ from: '/old', to: '/new', enabled: true }],
       }),
     }
-    expect(await resolveRedirect(customPayload as never, 5, '/old/')).toBe('/new')
-
-    const refPayload = {
-      find: vi.fn().mockResolvedValue({
-        docs: [{ from: '/blog-old', to: { type: 'reference', reference: { relationTo: 'posts', value: { slug: 'launch' } } } }],
-      }),
-    }
-    expect(await resolveRedirect(refPayload as never, 5, '/blog-old')).toBe('/posts/launch')
+    expect(await resolveRedirect(payload as never, 5, '/Old/')).toBe('/new')
   })
 })

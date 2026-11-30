@@ -4,17 +4,19 @@ import { canManagePortal } from '@/utilities/canManagePortal'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 
 /**
- * Oqtane Management Suite #21.6 — Official @payloadcms/plugin-redirects Manager API
+ * Oqtane Management Suite #21.6 — URL Mappings & 301 Redirects Manager API
  *
- *   GET  /api/redirects-ops/list   — list tenant-scoped 301/302 redirect rules
- *   POST /api/redirects-ops/create — create a validated 301/302 redirect rule
+ * Drives Angel OS's native multi-tenant `Redirects` collection (`from`, `to`,
+ * `enabled`, `note`, `tenant`):
+ *   GET  /api/redirects-ops/list   — list tenant-scoped redirect rules
+ *   POST /api/redirects-ops/create — create a validated redirect rule
  *   POST /api/redirects-ops/delete — delete a tenant-owned redirect rule
  *
  * Security invariants:
  *   1. Authenticated portal manager (`canManagePortal`) required.
  *   2. Tenant is resolved server-side from host headers.
- *   3. `from` must be a safe leading-slash path (no protocol/scheme).
- *   4. `toUrl` must be either a relative `/path` or `http(s)://` URL (no `javascript:`/`data:`).
+ *   3. `from` must be a safe leading-slash path (lowercased, no trailing slash).
+ *   4. `toUrl` must be either a relative `/path` or `http(s)://` URL.
  */
 
 export function normalizeRedirectFrom(raw: string): string | null {
@@ -22,7 +24,8 @@ export function normalizeRedirectFrom(raw: string): string | null {
   if (!trimmed) return null
   const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
   if (withSlash.startsWith('//') || /\s/.test(withSlash)) return null
-  return withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash
+  const noTrail = withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash
+  return noTrail.toLowerCase()
 }
 
 export function isValidRedirectTarget(raw: string): boolean {
@@ -62,32 +65,22 @@ export const redirectsListHandler: PayloadHandler = async (req: PayloadRequest) 
     collection: 'redirects' as never,
     where: { tenant: { equals: ctx.tenantId } } as never,
     limit: 500,
-    depth: 1,
+    depth: 0,
     sort: '-updatedAt',
     overrideAccess: true,
     req,
   })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const items = ((res.docs || []) as any[]).map((doc) => {
-    let targetUrl = doc.to?.url || ''
-    if (doc.to?.type === 'reference' && doc.to?.reference?.value) {
-      const refDoc = doc.to.reference.value
-      const refSlug = typeof refDoc === 'object' ? refDoc.slug : null
-      const rel = doc.to.reference.relationTo
-      if (refSlug) {
-        targetUrl = rel === 'posts' ? `/posts/${refSlug}` : `/${refSlug}`
-      }
-    }
-    return {
-      id: doc.id,
-      from: String(doc.from || ''),
-      toUrl: String(targetUrl),
-      toType: String(doc.to?.type || 'custom'),
-      type: String(doc.type || '301'),
-      updatedAt: String(doc.updatedAt || ''),
-    }
-  })
+  const items = ((res.docs || []) as any[]).map((doc) => ({
+    id: doc.id,
+    from: String(doc.from || ''),
+    toUrl: String(doc.to || ''),
+    enabled: doc.enabled !== false,
+    note: doc.note ? String(doc.note) : '',
+    type: '301',
+    updatedAt: String(doc.updatedAt || ''),
+  }))
 
   return Response.json({ ok: true, items })
 }
@@ -116,15 +109,14 @@ export const redirectsCreateHandler: PayloadHandler = async (req: PayloadRequest
     )
   }
 
-  if (from === toUrl) {
+  if (from === toUrl.toLowerCase()) {
     return Response.json({ message: 'Source and destination cannot be identical.' }, { status: 400 })
   }
 
-  const type = body.type === '302' ? '302' : '301'
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : ''
   const tenantVal =
     typeof ctx.tenantId === 'string' && /^\d+$/.test(ctx.tenantId) ? Number(ctx.tenantId) : ctx.tenantId
 
-  // Prevent duplicate `from` within the same tenant
   const dup = await req.payload.find({
     collection: 'redirects' as never,
     where: {
@@ -148,11 +140,9 @@ export const redirectsCreateHandler: PayloadHandler = async (req: PayloadRequest
     data: {
       tenant: tenantVal,
       from,
-      type,
-      to: {
-        type: 'custom',
-        url: toUrl,
-      },
+      to: toUrl,
+      enabled: true,
+      ...(note ? { note } : {}),
     } as never,
     overrideAccess: true,
     req,
@@ -163,9 +153,10 @@ export const redirectsCreateHandler: PayloadHandler = async (req: PayloadRequest
     item: {
       id: created.id,
       from: String(created.from || from),
-      toUrl,
-      toType: 'custom',
-      type,
+      toUrl: String(created.to || toUrl),
+      enabled: created.enabled !== false,
+      note: created.note ? String(created.note) : note,
+      type: '301',
       updatedAt: String(created.updatedAt || new Date().toISOString()),
     },
   })

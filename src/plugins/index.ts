@@ -1,5 +1,4 @@
 import { formBuilderPlugin } from '@payloadcms/plugin-form-builder'
-import { redirectsPlugin } from '@payloadcms/plugin-redirects'
 import { seoPlugin } from '@payloadcms/plugin-seo'
 import { Plugin } from 'payload'
 import { GenerateTitle, GenerateURL } from '@payloadcms/plugin-seo/types'
@@ -36,35 +35,6 @@ export const plugins: Plugin[] = [
   seoPlugin({
     generateTitle,
     generateURL,
-  }),
-  // Oqtane Management Suite #21.6 Option A — Official Payload CMS Redirects Plugin (multi-tenant)
-  // Tables provisioned on prod Postgres via /api/provision-ops/ensure-redirects-tables (2-Deploy Rule).
-  redirectsPlugin({
-    collections: ['pages', 'posts'],
-    redirectTypes: ['301', '302'],
-    overrides: {
-      admin: {
-        group: 'Content',
-        description: '301/302 URL mappings for SEO-safe migrations and slug renames.',
-      },
-      fields: ({ defaultFields }) => [
-        {
-          name: 'tenant',
-          type: 'relationship',
-          relationTo: 'tenants',
-          index: true,
-          admin: {
-            description: 'Portal owning this redirect rule.',
-          },
-        },
-        ...defaultFields.map((field) => {
-          if ('name' in field && field.name === 'from') {
-            return { ...field, unique: false }
-          }
-          return field
-        }),
-      ],
-    },
   }),
   formBuilderPlugin({
     fields: {
