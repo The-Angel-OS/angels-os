@@ -11,6 +11,8 @@ export interface PostLite {
   title?: string | null
   /** Resolved thumbnail URL (meta.image → media sizes.thumbnail/url). */
   image?: string | null
+  /** Optional access level ('public' | 'members' | 'good_standing' | etc.). */
+  access?: string | null
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,6 +62,7 @@ export const isPostsItem = (item: NavItem): boolean => {
 const postToChild = (p: PostLite, basePath: string = '/posts'): NavItem => ({
   link: { type: 'custom', label: (p.title || p.slug) as string, url: `${basePath}/${p.slug}` },
   ...(p.image ? { image: p.image } : {}),
+  ...(p.access && p.access !== 'public' ? { membersOnly: true } : {}),
 })
 
 /**

@@ -20,6 +20,7 @@ import type { Payload, PayloadHandler } from 'payload'
 import { revalidatePath } from 'next/cache'
 import { generateImage } from '@/utilities/imageGeneration'
 import { setNavOverrides } from '@/utilities/navOverrides'
+import { syncPlatformFlagshipPosts } from '@/utilities/platformFlagshipPosts'
 import {
   createHeadingNode,
   createLexicalContent,
@@ -669,6 +670,8 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
   const shouldSyncPrivacy = onlyPrivacy || url.searchParams.get('syncPrivacy') === '1'
   const onlyGetStarted = url.searchParams.get('onlyGetStarted') === '1'
   const shouldSyncGetStarted = onlyGetStarted || url.searchParams.get('syncGetStarted') === '1'
+  const onlyPosts = url.searchParams.get('onlyPosts') === '1'
+  const shouldSyncPosts = onlyPosts || url.searchParams.get('syncPosts') === '1'
 
   try {
     // 1. Resolve Platform Tenant (ID 1 or slug 'platform')
@@ -747,6 +750,25 @@ export const provisionPlatformHomeHandler: PayloadHandler = async (req) => {
       )
       mediaIds[spec.key] = res.mediaId
       mediaSources[spec.key] = res.source
+    }
+
+    if (shouldSyncPosts) {
+      const postsResult = await syncPlatformFlagshipPosts(payload, platformTenantId, {
+        showcaseVideo: mediaIds.showcaseVideo ?? null,
+        showcaseStore: mediaIds.showcaseStore ?? null,
+        showcaseCommunity: mediaIds.showcaseCommunity ?? null,
+        mediaMerch: mediaIds.mediaMerch ?? null,
+        mediaSpaces: mediaIds.mediaSpaces ?? null,
+      })
+      if (onlyPosts) {
+        return Response.json({
+          ok: true,
+          tenantId: platformTenantId,
+          posts: postsResult,
+          mediaIds,
+          timestamp: new Date().toISOString(),
+        })
+      }
     }
 
     // 3. Resolve existing Home Page for platform tenant (Page #7)

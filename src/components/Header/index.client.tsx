@@ -6,6 +6,7 @@ import Link from 'next/link'
 import React, { Suspense, useEffect, useMemo, useState } from 'react'
 
 import { MobileMenu } from './MobileMenu'
+import { NavDropdownPanel } from './NavDropdownPanel'
 import { AccountMenu } from './AccountMenu'
 import type { Header, Media, Tenant } from '@/payload-types'
 
@@ -471,52 +472,13 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
                           <NavigationMenuTrigger className={cn(navigationMenuTriggerStyle(), navItemClass)}>
                             {item.link.label}
                           </NavigationMenuTrigger>
-                          <NavigationMenuContent>
-                            <ul className={cn('grid gap-0.5 p-2 text-start max-h-[68vh] overflow-y-auto', children.some((c: { image?: string }) => c.image) ? 'w-80' : 'w-56')}>
-                              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                              {([item, ...children] as any[]).map((c: any, ci: number) => (
-                                <li key={c.id || `${item.id}-c${ci}`}>
-                                  <NavigationMenuLink
-                                    asChild
-                                    active={isActive(c.link?.url)}
-                                    // flex-row is required: the shadcn NavigationMenuLink base
-                                    // class sets flex-col, which (without an explicit row) stacks
-                                    // the thumbnail above a centered label. flex-row restores the
-                                    // left-aligned icon+label row that matches the More dropdown.
-                                    className="flex flex-row w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 text-start text-xs font-medium uppercase tracking-wider"
-                                  >
-                                    <Link
-                                      href={resolveHref(c.link)}
-                                      {...(c.link?.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                                    >
-                                      {c.image ? (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img
-                                          src={c.image}
-                                          alt=""
-                                          className="h-8 w-8 flex-shrink-0 rounded object-cover"
-                                          // A missing/dead thumbnail variant (older uploads whose
-                                          // sizes.thumbnail blob no longer exists) would show a torn-
-                                          // image icon. Hide it instead so the label stands alone.
-                                          onError={(e) => {
-                                            e.currentTarget.style.display = 'none'
-                                          }}
-                                        />
-                                      ) : null}
-                                      <span className={cn('min-w-0 truncate text-start', c.image && 'normal-case')}>{c.link?.label}</span>
-                                      {c.membersOnly && (
-                                        <span
-                                          className="ml-auto shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400"
-                                          title="Members-only page"
-                                        >
-                                          Members
-                                        </span>
-                                      )}
-                                    </Link>
-                                  </NavigationMenuLink>
-                                </li>
-                              ))}
-                            </ul>
+                          <NavigationMenuContent className="p-0 overflow-hidden">
+                            <NavDropdownPanel
+                              parentItem={item}
+                              childrenItems={children}
+                              resolveHref={resolveHref}
+                              isActive={isActive}
+                            />
                           </NavigationMenuContent>
                         </NavigationMenuItem>
                       )

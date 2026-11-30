@@ -220,10 +220,10 @@ export async function Header({ tenant }: Props) {
                   videoPostWhere,
                 ],
               },
-              limit: 8,
+              limit: 30,
               depth: 1,
               sort: '-publishedOn',
-              select: { slug: true, title: true, sourceUrl: true, sourceType: true, meta: { image: true } },
+              select: { slug: true, title: true, sourceUrl: true, sourceType: true, access: true, meta: { image: true } },
               overrideAccess: true,
             })
           : Promise.resolve({ docs: [] }),
@@ -242,10 +242,10 @@ export async function Header({ tenant }: Props) {
                   },
                 ],
               },
-              limit: 16,
+              limit: 30,
               depth: 1,
               sort: '-publishedOn',
-              select: { slug: true, title: true, sourceUrl: true, sourceType: true, meta: { image: true } },
+              select: { slug: true, title: true, sourceUrl: true, sourceType: true, access: true, meta: { image: true } },
               overrideAccess: true,
             })
           : Promise.resolve({ docs: [] }),
@@ -256,6 +256,7 @@ export async function Header({ tenant }: Props) {
         title?: string | null
         sourceUrl?: string | null
         sourceType?: string | null
+        access?: string | null
         meta?: { image?: unknown }
       }
 
@@ -263,15 +264,17 @@ export async function Header({ tenant }: Props) {
         slug: p.slug,
         title: p.title,
         image: thumb(p.meta?.image, p.sourceUrl),
+        access: p.access,
       }))
 
       const postList: PostLite[] = (postRes.docs as NavPostRow[])
         .filter((p) => !p.sourceUrl?.includes('youtube.com') && !p.sourceUrl?.includes('youtu.be'))
-        .slice(0, 8)
+        .slice(0, 30)
         .map((p) => ({
           slug: p.slug,
           title: p.title,
           image: thumb(p.meta?.image, p.sourceUrl),
+          access: p.access,
         }))
 
       // Top products → Shop dropdown, each with its first gallery image as a
@@ -281,7 +284,7 @@ export async function Header({ tenant }: Props) {
         collection: 'products',
         // Published only — draft products have no live /products/<slug> page (404).
         where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
-        limit: DEFAULT_SHOP_DROPDOWN_COUNT,
+        limit: Math.max(DEFAULT_SHOP_DROPDOWN_COUNT, 30),
         depth: 1, // resolve gallery[].image → media
         sort: '-createdAt',
         overrideAccess: true,
@@ -339,9 +342,9 @@ export async function Header({ tenant }: Props) {
         navItems.push({ id: 'shop', link: { type: 'custom', label: 'Shop', url: '/shop' } })
       }
 
-      navItems = injectEpisodesUnderNav(navItems, episodeList, { max: 8, skipIfHasChildren: true })
-      navItems = injectPostsUnderNav(navItems, postList, { max: 8, skipIfHasChildren: true })
-      navItems = injectProductsUnderNav(navItems, productList)
+      navItems = injectEpisodesUnderNav(navItems, episodeList, { max: 30, skipIfHasChildren: true })
+      navItems = injectPostsUnderNav(navItems, postList, { max: 30, skipIfHasChildren: true })
+      navItems = injectProductsUnderNav(navItems, productList, { max: 30 })
       navItems = injectEventsUnderNav(navItems, eventList)
       header = { ...header, navItems }
     } catch (err) {
