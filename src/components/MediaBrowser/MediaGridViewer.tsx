@@ -59,6 +59,7 @@ export function matchesMediaFilter(
 
 interface MediaGridViewerProps {
   items: MediaBrowserItem[]
+  totalCount?: number
   hasMore: boolean
   loadingMore: boolean
   onLoadMore: () => void
@@ -73,6 +74,7 @@ interface MediaGridViewerProps {
  */
 export function MediaGridViewer({
   items,
+  totalCount,
   hasMore,
   loadingMore,
   onLoadMore,
@@ -96,6 +98,12 @@ export function MediaGridViewer({
         filename: item.filename,
         mimeType: item.mimeType,
         isImage: item.isImage,
+        filesizeLabel: formatMediaBytes(item.filesize) || undefined,
+        dimensions: item.dimensions,
+        authorName: item.authorName,
+        channelLabel: item.channelLabel,
+        editHref: item.editHref,
+        onJumpToContext: item.onJumpToContext,
       })),
     [items],
   )
@@ -257,6 +265,10 @@ export function MediaGridViewer({
         initialIndex={viewerIndex}
         open={viewerOpen}
         onOpenChange={setViewerOpen}
+        totalCount={totalCount}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onLoadMore={onLoadMore}
       />
     </>
   )

@@ -184,6 +184,7 @@ export function MediaLibraryClient({
       ) : (
         <MediaGridViewer
           items={items}
+          totalCount={totalDocs}
           hasMore={page < totalPages}
           loadingMore={loadingMore}
           onLoadMore={handleLoadMore}
