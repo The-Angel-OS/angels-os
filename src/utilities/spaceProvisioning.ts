@@ -9,6 +9,7 @@
  * - custom: just general + announcements
  */
 import type { Payload, PayloadRequest } from 'payload'
+import { ensureWelcomeThread } from './spacesMoat'
 
 export interface ChannelTemplate {
   name: string
@@ -49,6 +50,7 @@ export interface SpaceTemplate {
 // ─── Channel sets by endeavor type ───────────────────────────────
 
 const COMMON_CHANNELS: ChannelTemplate[] = [
+  { name: 'welcome', type: 'announcements', description: 'Start here — pinned community guide & LEO greeter' },
   { name: 'general', type: 'general', description: 'General discussion', isDefault: true },
   { name: 'announcements', type: 'announcements', description: 'Important updates and news' },
 ]
@@ -181,6 +183,14 @@ export async function createSpaceFromTemplate(
     })
     channelIds.push(channel.id)
   }
+
+  // Seed auto-pinned #welcome thread from LEO Community Greeter (idempotent, non-fatal)
+  await ensureWelcomeThread(payload, {
+    spaceId: space.id,
+    tenantId,
+    channelNames: template.channels.map((c) => c.name),
+    req,
+  })
 
   return { spaceId: space.id, channelIds }
 }

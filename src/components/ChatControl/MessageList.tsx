@@ -8,6 +8,7 @@ import { TOOL_LABELS } from '@/constants/toolLabels'
 import { ImageLightbox } from './ImageLightbox'
 import { InlineChatForm } from './InlineChatForm'
 import { useChatContext } from './ChatProvider'
+import { extractYouTubeVideoIds } from '@/utilities/spacesMoat'
 
 // ---------------------------------------------------------------------------
 // Message action buttons (copy, speak, vote, share, dispute).
@@ -719,9 +720,29 @@ function TruncatedMessage({
     </div>
   )
 
+  const videoIds = !isStreaming ? extractYouTubeVideoIds(content, 2) : []
+
   return (
     <>
       {body}
+      {videoIds.length > 0 && (
+        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-xl">
+          {videoIds.map((vid) => (
+            <div
+              key={vid}
+              className="aspect-video w-full overflow-hidden rounded-lg border border-border/70 bg-black"
+            >
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${vid}`}
+                title="YouTube video preview"
+                className="w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          ))}
+        </div>
+      )}
       {isStreaming && !useMarkdown && <StreamingCursor />}
       {shouldTruncate && (
         <button

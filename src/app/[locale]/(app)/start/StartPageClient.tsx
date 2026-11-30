@@ -46,10 +46,48 @@ interface YouTubePreviewData {
   recentVideos: YouTubePreviewVideo[]
 }
 
+const ARCHETYPE_PRESETS: Record<
+  string,
+  { badge: string; heading: string; defaultTagline: string; suffix: string }
+> = {
+  creator: {
+    badge: '60-Second Creator Onboarding',
+    heading: 'What Is Your Creator Handle or Channel?',
+    defaultTagline: 'Official Storefront, Memberships & Community',
+    suffix: ' Universe',
+  },
+  coach: {
+    badge: '60-Second Coaching & LMS Setup',
+    heading: 'Claim Your Coaching or Academy Portal',
+    defaultTagline: 'Courses, Coaching Sessions & Member Community',
+    suffix: ' Academy',
+  },
+  business: {
+    badge: '60-Second Business Portal Setup',
+    heading: 'Claim Your Business Domain & Space',
+    defaultTagline: 'Bookings, Direct Checkout & Customer Community',
+    suffix: '',
+  },
+  ministry: {
+    badge: '60-Second Ministry Portal Setup',
+    heading: 'Claim Your Ministry or Community Hub',
+    defaultTagline: 'Messages, Giving & Small-Group Spaces',
+    suffix: ' Ministry',
+  },
+  agency: {
+    badge: '60-Second Studio & Agency Setup',
+    heading: 'Launch Your Studio or Client Portal',
+    defaultTagline: 'Multi-Tenant Portals, Commerce & Sovereign MCP',
+    suffix: ' Studio',
+  },
+}
+
 export const StartPageClient: React.FC = () => {
   const searchParams = useSearchParams()
   const { user } = useAuth()
 
+  const initialArchetype = (searchParams.get('archetype') || 'creator').toLowerCase()
+  const archetypePreset = ARCHETYPE_PRESETS[initialArchetype] || ARCHETYPE_PRESETS.creator
   const initialHandle = searchParams.get('handle') || ''
   const initialYoutube = searchParams.get('youtube') || ''
   const initialYoutubeId = searchParams.get('ytid') || ''
@@ -175,12 +213,12 @@ export const StartPageClient: React.FC = () => {
         .toLowerCase()
         .replace(/[^a-z0-9-]/g, '')
       setHandle(clean)
-      if (!portalTitle) setPortalTitle(clean.charAt(0).toUpperCase() + clean.slice(1) + ' Universe')
+      if (!portalTitle) setPortalTitle(clean.charAt(0).toUpperCase() + clean.slice(1) + archetypePreset.suffix)
     } else if (handle && !portalTitle) {
-      setPortalTitle(handle.charAt(0).toUpperCase() + handle.slice(1) + ' Universe')
+      setPortalTitle(handle.charAt(0).toUpperCase() + handle.slice(1) + archetypePreset.suffix)
     }
     if (!portalTagline) {
-      setPortalTagline('Official Storefront, Memberships & Community')
+      setPortalTagline(archetypePreset.defaultTagline)
     }
     setStep(2)
   }
@@ -290,11 +328,11 @@ export const StartPageClient: React.FC = () => {
           <div className="rounded-2xl border border-border bg-card/60 backdrop-blur-md p-8 shadow-xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider mb-4">
               <Globe className="w-3.5 h-3.5" />
-              60-Second Creator Onboarding
+              {archetypePreset.badge}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground">
-              What Is Your Creator Handle or Channel?
+              {archetypePreset.heading}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               Paste your YouTube <span className="font-mono text-primary">@handle</span> to auto-import your

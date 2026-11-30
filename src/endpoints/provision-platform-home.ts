@@ -184,11 +184,11 @@ function buildHomeLayout(mediaIds: Record<string, number | string | null>) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const layout: any[] = [
-    // 1. TrustRow — Kessela / Neuracare Pro credibility strip
+    // 1. TrustRow — Universal credibility strip (Sprint H)
     {
       blockType: 'trustRow',
       blockName: 'creator-trust-row',
-      heading: 'Built for Independent Creators & Archival Universes',
+      heading: 'Built for Creators, Coaches, Local Businesses & Communities',
       items: [
         {
           icon: 'shield',
@@ -209,6 +209,23 @@ function buildHomeLayout(mediaIds: Record<string, number | string | null>) {
           icon: 'star',
           label: '4% Flagship Platform Fee',
           detail: 'Half of Patreon — keep thousands more every year',
+        },
+      ],
+    },
+
+    // 1b. Sprint H — Built For Every Universe (5-Archetype Interactive Switcher)
+    {
+      blockType: 'content',
+      blockName: 'universal-archetypes',
+      columns: [
+        {
+          size: 'full',
+          richText: createLexicalContent([
+            createHeadingNode('One Sovereign Platform. Every Kind of Mission.', 'h2'),
+            createParagraphNode(
+              'Creators & YouTubers, Coaches & LMS Educators, Local & Service Businesses, Ministries & Nonprofits, and Agencies & Studios — all powered by Spaces, Dual-Rail Payments, and LEO AI.',
+            ),
+          ]),
         },
       ],
     },
@@ -297,6 +314,23 @@ function buildHomeLayout(mediaIds: Record<string, number | string | null>) {
           },
         ]
       : []),
+
+    // 6b. Sprint H — Angel OS vs. AI Site Builders Comparison Strip
+    {
+      blockType: 'content',
+      blockName: 'why-spaces-comparison',
+      columns: [
+        {
+          size: 'full',
+          richText: createLexicalContent([
+            createHeadingNode('AI Site Builders Stop at Static Pages. Angel OS Gives You a Living Universe.', 'h2'),
+            createParagraphNode(
+              'Compare Angel OS against static AI website generators and fragmented SaaS stacks: Live Community Spaces, RAG-trained LEO AI, Square + PayPal payments, POD merch, bookings, and OAuth 2.1 Remote MCP.',
+            ),
+          ]),
+        },
+      ],
+    },
 
     // 7. Interactive Earnings & Fee Comparison Calculator
     {

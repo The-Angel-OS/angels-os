@@ -37,6 +37,8 @@ import { FeeCalculator } from '@/components/home/FeeCalculator'
 import { LeoAiSection } from '@/components/home/LeoAiSection'
 import { PricingLadderSection } from '@/components/home/PricingLadderSection'
 import { CreatorCtaBanner } from '@/components/home/CreatorCtaBanner'
+import { UniversalArchetypesSection } from '@/components/home/UniversalArchetypesSection'
+import { WhySpacesComparison } from '@/components/home/WhySpacesComparison'
 import { toKebabCase } from '@/utilities/toKebabCase'
 import React, { Fragment } from 'react'
 
@@ -153,6 +155,20 @@ export const RenderBlocks: React.FC<{
                 <NDEGlobeAtlas />
               </div>
             )
+          }
+
+          // Sprint H Universal Positioning & Why Spaces Zero-Migration Directives:
+          if (
+            blockType === 'content' &&
+            (normalizedName === 'universal-archetypes' || normalizedName === 'built-for-every-universe')
+          ) {
+            return <UniversalArchetypesSection key={index} />
+          }
+          if (
+            blockType === 'content' &&
+            (normalizedName === 'why-spaces-comparison' || normalizedName === 'why-angel-os')
+          ) {
+            return <WhySpacesComparison key={index} />
           }
 
           // Sprint F Creator Platform Zero-Migration Directives:

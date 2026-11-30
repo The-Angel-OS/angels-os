@@ -13,6 +13,7 @@
  * path, which should resolve to the (now-guaranteed) default space instead.
  */
 import type { Payload, PayloadRequest } from 'payload'
+import { ensureWelcomeThread } from './spacesMoat'
 import {
   addChannelToSpace,
   createSpaceFromTemplate,
@@ -24,6 +25,7 @@ import {
 
 /** The baseline every BUSINESS space should carry, regardless of endeavor type. */
 const BASELINE_CHANNELS: ChannelTemplate[] = [
+  { name: 'welcome', type: 'announcements', description: 'Start here — pinned community guide & LEO greeter' },
   { name: 'general', type: 'general', description: 'General discussion', isDefault: true },
   { name: 'announcements', type: 'announcements', description: 'Important updates and news' },
 ]
@@ -114,6 +116,15 @@ export async function ensureTenantSpaces(
       await addChannelToSpace(payload, space.id, tenantId, ch, opts.req)
       addedChannels.push(ch.name)
     }
+  }
+  if (!opts.personal) {
+    const allChannelNames = [...existingNames, ...addedChannels].filter((n): n is string => Boolean(n))
+    await ensureWelcomeThread(payload, {
+      spaceId: space.id,
+      tenantId,
+      channelNames: allChannelNames,
+      req: opts.req,
+    })
   }
   return { spaceId: space.id, createdSpace: false, addedChannels }
 }
