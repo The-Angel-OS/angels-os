@@ -240,6 +240,11 @@ import {
 } from '@/endpoints/template-ops'
 import { ensureRedirectsTablesHandler } from '@/endpoints/ensure-redirects-tables'
 import {
+  redirectsListHandler,
+  redirectsCreateHandler,
+  redirectsDeleteHandler,
+} from '@/endpoints/redirects-ops'
+import {
   kdpProjectsHandler,
   kdpPlanHandler,
   kdpGeneratePageHandler,
@@ -1388,6 +1393,22 @@ export default buildConfig({
       path: '/provision-ops/ensure-redirects-tables',
       method: 'post',
       handler: ensureRedirectsTablesHandler,
+    },
+    // Oqtane #21.6 Deploy #2 — Official @payloadcms/plugin-redirects Manager API
+    {
+      path: '/redirects-ops/list',
+      method: 'get',
+      handler: redirectsListHandler,
+    },
+    {
+      path: '/redirects-ops/create',
+      method: 'post',
+      handler: redirectsCreateHandler,
+    },
+    {
+      path: '/redirects-ops/delete',
+      method: 'post',
+      handler: redirectsDeleteHandler,
     },
     // Personal planner: the caller's merged bookings+events+quests timeline.
     {

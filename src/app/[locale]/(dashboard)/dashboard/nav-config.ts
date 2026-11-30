@@ -306,6 +306,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/admin/templates'),
         visible: always,
       },
+      {
+        key: 'url-redirects',
+        label: 'URL Redirects',
+        icon: 'link-chain',
+        href: (p) => `${p}/dashboard/admin/redirects`,
+        isActive: active('/dashboard/admin/redirects'),
+        visible: always,
+      },
     ],
   },
 

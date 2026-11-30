@@ -1,10 +1,10 @@
 import type { Payload } from 'payload'
 
 /**
- * resolveRedirect — consult the tenant's redirect map for a path that didn't
- * match any real route. Called from the frontend 404 paths (single-segment
- * [slug] page and the multi-segment catch-all) just before notFound().
- * Normalization mirrors the collection's beforeValidate on `from`.
+ * resolveRedirect — consult the tenant's official `@payloadcms/plugin-redirects`
+ * collection for a path that didn't match any real route. Called from the
+ * frontend 404 paths (single-segment [slug] page and multi-segment catch-all)
+ * just before notFound().
  */
 export async function resolveRedirect(
   payload: Payload,
@@ -15,8 +15,8 @@ export async function resolveRedirect(
   let path = String(rawPath || '').split('?')[0].split('#')[0]
   if (!path.startsWith('/')) path = `/${path}`
   if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1)
-  path = path.toLowerCase()
-  if (path === '/') return null
+  const lower = path.toLowerCase()
+  if (lower === '/') return null
 
   try {
     const result = await payload.find({
@@ -24,17 +24,31 @@ export async function resolveRedirect(
       where: {
         and: [
           { tenant: { equals: tenantId } },
-          { from: { equals: path } },
-          { enabled: { equals: true } },
+          { from: { in: path === lower ? [path] : [path, lower] } },
         ],
-      },
+      } as never,
       limit: 1,
-      depth: 0,
+      depth: 1,
       overrideAccess: true,
     })
-    const doc = result.docs[0] as { to?: string } | undefined
-    const to = typeof doc?.to === 'string' ? doc.to.trim() : ''
-    return to || null
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const doc = result.docs[0] as any
+    if (!doc) return null
+
+    // Official @payloadcms/plugin-redirects shape: { to: { type: 'custom'|'reference', url?, reference? } }
+    if (typeof doc.to === 'string') {
+      return doc.to.trim() || null
+    }
+    if (doc.to?.type === 'reference' && doc.to?.reference?.value) {
+      const refVal = doc.to.reference.value
+      const slug = typeof refVal === 'object' && refVal ? refVal.slug : null
+      if (typeof slug === 'string' && slug.trim()) {
+        return doc.to.reference.relationTo === 'posts' ? `/posts/${slug}` : `/${slug}`
+      }
+    }
+    const url = typeof doc.to?.url === 'string' ? doc.to.url.trim() : ''
+    return url || null
   } catch {
     return null // a redirect-lookup failure must never break the 404 page
   }

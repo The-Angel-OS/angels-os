@@ -59,6 +59,9 @@ importers:
       '@payloadcms/plugin-multi-tenant':
         specifier: 3.93.0
         version: 3.93.0(@payloadcms/ui@3.93.0(@types/react@19.2.9)(next@16.4.6(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@playwright/test@1.56.1)(@types/node@22.5.4)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(sass@1.77.4))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(typescript@5.7.2))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))
+      '@payloadcms/plugin-redirects':
+        specifier: 3.93.0
+        version: 3.93.0(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))
       '@payloadcms/plugin-seo':
         specifier: 3.93.0
         version: 3.93.0(@types/react@19.2.9)(next@16.4.6(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@playwright/test@1.56.1)(@types/node@22.5.4)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(sass@1.77.4))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(typescript@5.7.2)
@@ -2960,6 +2963,11 @@ packages:
     resolution: {integrity: sha512-W5w8egTgnXZw/JqugdD3taUSaBkYvFaVTytyFON24D4nepTWIH/8mr3em2TT8ZwlC9kgXieKmJvy90AV453XpQ==}
     peerDependencies:
       '@payloadcms/ui': 3.93.0
+      payload: 3.93.0
+
+  '@payloadcms/plugin-redirects@3.93.0':
+    resolution: {integrity: sha512-PMoJOAv2+V6zgiReyaveJPA3KcfZkh9MBWd8UVO3CTt+13fYz98eJwsO8nYRBJpbWYccVcNVFiZfu22JYoYrog==}
+    peerDependencies:
       payload: 3.93.0
 
   '@payloadcms/plugin-seo@3.93.0':
@@ -12115,6 +12123,11 @@ snapshots:
   '@payloadcms/plugin-multi-tenant@3.93.0(@payloadcms/ui@3.93.0(@types/react@19.2.9)(next@16.4.6(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@playwright/test@1.56.1)(@types/node@22.5.4)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(sass@1.77.4))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(typescript@5.7.2))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))':
     dependencies:
       '@payloadcms/ui': 3.93.0(@types/react@19.2.9)(next@16.4.6(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@playwright/test@1.56.1)(@types/node@22.5.4)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(sass@1.77.4))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(typescript@5.7.2)
+      payload: 3.93.0(graphql@16.12.0)(typescript@5.7.2)
+
+  '@payloadcms/plugin-redirects@3.93.0(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))':
+    dependencies:
+      '@payloadcms/translations': 3.93.0
       payload: 3.93.0(graphql@16.12.0)(typescript@5.7.2)
 
   '@payloadcms/plugin-seo@3.93.0(@types/react@19.2.9)(next@16.4.6(@babel/core@7.29.0)(@opentelemetry/api@1.9.0)(@playwright/test@1.56.1)(@types/node@22.5.4)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(sass@1.77.4))(payload@3.93.0(graphql@16.12.0)(typescript@5.7.2))(react-dom@19.2.1(react@19.2.1))(react@19.2.1)(typescript@5.7.2)':
