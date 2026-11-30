@@ -22,6 +22,7 @@ import { applyRateLimit } from '@/utilities/apiRateLimiter'
 import { ensurePageChannel } from '@/utilities/ensurePageChannel'
 import { logError } from '@/utilities/logError'
 import { buildBusMessageData } from '@/lib/busEnvelope'
+import { dispatchSpaceMessageEmails } from '@/utilities/spacesNotifications'
 
 export const chatSendHandler: PayloadHandler = async (req) => {
   // Require authenticated user (session cookie)
@@ -91,9 +92,10 @@ export const chatSendHandler: PayloadHandler = async (req) => {
 
   const spaceId = typeof space === 'string' ? Number(space) || space : space
 
-  // Look up the space to resolve its tenant + visibility
+  // Look up the space to resolve its tenant + visibility + name
   let tenantId: number | string | undefined
   let spaceVisibility: string | undefined
+  let spaceName = `Space #${spaceId}`
   try {
     const spaceDoc = await req.payload.findByID({
       collection: 'spaces',
@@ -109,6 +111,9 @@ export const chatSendHandler: PayloadHandler = async (req) => {
         ? (spaceDoc.tenant as { id: number | string }).id
         : (spaceDoc.tenant as number | string)
     spaceVisibility = (spaceDoc as any).visibility
+    if (typeof (spaceDoc as { name?: string }).name === 'string' && (spaceDoc as { name: string }).name.trim()) {
+      spaceName = (spaceDoc as { name: string }).name.trim()
+    }
   } catch (err) {
     console.error('[chat-send] Failed to resolve space:', err)
     void logError({
@@ -368,6 +373,29 @@ export const chatSendHandler: PayloadHandler = async (req) => {
           details: e instanceof Error ? e.stack : String(e),
           tenantId,
         })
+      })
+    }
+
+    // Non-blocking email copies for @mentions and members opted into `All messages`
+    const plainTextForEmail =
+      typeof content === 'string'
+        ? content
+        : typeof (content as { text?: unknown })?.text === 'string'
+          ? ((content as { text: string }).text)
+          : ''
+    if (plainTextForEmail.trim() && tenantId != null && !isSystemAuthor) {
+      const senderUser = req.user as { id: number | string; name?: string; email?: string }
+      const senderName = senderUser.name || senderUser.email?.split('@')[0] || 'A member'
+      void dispatchSpaceMessageEmails(req.payload, {
+        spaceId,
+        spaceName,
+        channelSlug: channel,
+        tenantId,
+        senderId: senderUser.id,
+        senderName,
+        text: plainTextForEmail,
+      }).catch((e) => {
+        console.warn('[chat-send] dispatchSpaceMessageEmails failed:', e instanceof Error ? e.message : e)
       })
     }
 

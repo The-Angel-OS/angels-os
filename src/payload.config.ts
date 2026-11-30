@@ -224,7 +224,12 @@ import {
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
 import { pageTreeUpdateHandler } from '@/endpoints/page-tree-ops'
-import { jobsStatusHandler, jobsToggleHandler, jobsRunHandler } from '@/endpoints/jobs-ops'
+import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler } from '@/endpoints/jobs-ops'
+import {
+  spaceEmailPrefsGetHandler,
+  spaceEmailPrefsPostHandler,
+  spacesDigestCronHandler,
+} from '@/endpoints/spaces-notifications'
 import {
   recycleBinListHandler,
   recycleBinRestoreHandler,
@@ -1343,9 +1348,30 @@ export default buildConfig({
       handler: jobsToggleHandler,
     },
     {
+      path: '/jobs-ops/schedule',
+      method: 'post',
+      handler: jobsScheduleHandler,
+    },
+    {
       path: '/jobs-ops/run',
       method: 'post',
       handler: jobsRunHandler,
+    },
+    // Spaces Email Notifications & Guardian Digest
+    {
+      path: '/spaces-ops/email-prefs',
+      method: 'get',
+      handler: spaceEmailPrefsGetHandler,
+    },
+    {
+      path: '/spaces-ops/email-prefs',
+      method: 'post',
+      handler: spaceEmailPrefsPostHandler,
+    },
+    {
+      path: '/spaces-ops/digest-cron',
+      method: 'get',
+      handler: spacesDigestCronHandler,
     },
     // Oqtane Management Suite #21.4 — Recycle Bin (Dr. Crusher's Healing Wand)
     {

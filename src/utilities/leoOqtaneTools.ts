@@ -17,10 +17,13 @@ import type { Payload } from 'payload'
 
 import { getSetting, getSettings, setSetting } from '@/services/SettingService'
 import {
+  buildJobView,
   formatDurationMs,
+  formatIntervalLabel,
   getScheduledJobDef,
   mergeJobStates,
   parseJobState,
+  resolveIntervalMinutes,
   summarizeJobResponse,
 } from '@/utilities/scheduledJobs'
 import {
@@ -70,6 +73,8 @@ async function loadJobHandler(jobId: string): Promise<CronHandler | null> {
       return (await import('@/endpoints/sequence-tick')).sequenceTickHandler as CronHandler
     case 'youtube-poll':
       return (await import('@/endpoints/youtube-poll')).youtubePollHandler as CronHandler
+    case 'spaces-digest':
+      return (await import('@/endpoints/spaces-notifications')).spacesDigestCronHandler as CronHandler
     case 'email-poll':
       return (await import('@/endpoints/email-poll')).emailPollHandler as CronHandler
     case 'connector-health-cron':
@@ -97,22 +102,31 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'manage_scheduled_jobs',
     description:
-      'Inspect, enable/pause, or run Angel OS scheduled cron jobs (youtube-poll, sequence-tick, log-consolidate, connector-health-cron, events-complete-cron, heal-stalled-messages, etc.) and run site maintenance (prune bot site_visits, aged application logs, and aged payload_jobs). Platform admin only.',
+      'Inspect, enable/pause, change cadence/schedule (5m, 15m, 30m, hourly, 6h, 12h, daily, weekly, or custom intervalMinutes), or run Angel OS scheduled cron jobs (youtube-poll, spaces-digest, sequence-tick, log-consolidate, connector-health-cron, events-complete-cron, heal-stalled-messages, etc.) and run site maintenance (prune bot site_visits, aged application logs, and aged payload_jobs). Platform admin only.',
     input_schema: {
       type: 'object' as const,
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'toggle', 'run', 'prune_logs'],
+          enum: ['list', 'toggle', 'set_schedule', 'run', 'prune_logs'],
           description: 'Action to perform.',
         },
         jobId: {
           type: 'string',
-          description: 'Job slug (required for toggle/run), e.g. "youtube-poll", "sequence-tick", "log-consolidate".',
+          description: 'Job slug (required for toggle/set_schedule/run), e.g. "youtube-poll", "spaces-digest", "sequence-tick", "log-consolidate".',
         },
         enabled: {
           type: 'boolean',
           description: 'Desired enabled state (for action="toggle").',
+        },
+        preset: {
+          type: 'string',
+          enum: ['5m', '10m', '15m', '30m', 'hourly', '6h', '12h', 'daily', 'weekly', 'default'],
+          description: 'Schedule cadence preset (for action="set_schedule").',
+        },
+        intervalMinutes: {
+          type: 'number',
+          description: 'Optional custom cadence in minutes (5 to 43200) for action="set_schedule".',
         },
         pruneBotsNow: {
           type: 'boolean',
@@ -225,6 +239,32 @@ async function handleManageScheduledJobs(
       { isPrivate: true },
     )
     return `Scheduled job **${def.id}** (${def.name}) is now **${input.enabled ? 'Enabled' : 'Paused'}**.`
+  }
+
+  if (action === 'set_schedule') {
+    const jobId = String(input.jobId || '').trim()
+    const def = getScheduledJobDef(jobId)
+    if (!def) return `Unknown job "${jobId}". Run action="list" to see valid job IDs.`
+    const resolved = resolveIntervalMinutes({
+      preset: input.preset,
+      intervalMinutes: input.intervalMinutes,
+    })
+    if (resolved === null) {
+      return 'Provide a valid `preset` (5m, 10m, 15m, 30m, hourly, 6h, 12h, daily, weekly, default) or `intervalMinutes` (5..43200).'
+    }
+    const nextInterval = resolved === 0 ? null : resolved
+    const raw = await getSetting(payload, JOBS_SCOPE, `job:${def.id}`)
+    const current = parseJobState(raw, def)
+    const nextState = { ...current, intervalMinutes: nextInterval }
+    await setSetting(
+      payload,
+      { ...JOBS_SCOPE, tenantId },
+      `job:${def.id}`,
+      JSON.stringify(nextState),
+      { isPrivate: true },
+    )
+    const view = buildJobView(def, nextState)
+    return `Scheduled job **${def.id}** (${def.name}) cadence updated to **${view.scheduleLabel}** (${view.effectiveIntervalMinutes} min${nextInterval === null ? ', restored to default' : ''}). Changes take effect immediately on the next cron tick.`
   }
 
   const jobId = action === 'prune_logs' ? 'log-consolidate' : String(input.jobId || '').trim()

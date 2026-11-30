@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   formatDurationMs,
+  SCHEDULE_PRESETS,
   type JobCategory,
   type ScheduledJobView,
 } from '@/utilities/scheduledJobs'
@@ -30,6 +31,7 @@ export function JobsConsoleClient({
   const [categoryFilter, setCategoryFilter] = useState<'all' | JobCategory>('all')
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set())
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
+  const [schedulingIds, setSchedulingIds] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   const showToast = (kind: 'ok' | 'err', text: string) => {
@@ -76,6 +78,32 @@ export function JobsConsoleClient({
       showToast('err', err instanceof Error ? err.message : 'Network error')
     } finally {
       setTogglingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(job.id)
+        return next
+      })
+    }
+  }
+
+  const handleScheduleChange = async (job: ScheduledJobView, intervalMinutes: number) => {
+    setSchedulingIds((prev) => new Set(prev).add(job.id))
+    try {
+      const res = await fetch('/api/jobs-ops/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId: job.id, intervalMinutes }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        showToast('err', json?.message || `Schedule update failed (HTTP ${res.status})`)
+      } else if (json.job) {
+        setJobs((prev) => prev.map((j) => (j.id === job.id ? json.job : j)))
+        showToast('ok', `${job.name} schedule set to ${json.job.scheduleLabel}`)
+      }
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Network error updating schedule')
+    } finally {
+      setSchedulingIds((prev) => {
         const next = new Set(prev)
         next.delete(job.id)
         return next
@@ -209,6 +237,7 @@ export function JobsConsoleClient({
         {visibleJobs.map((job) => {
           const isRunning = runningIds.has(job.id)
           const isToggling = togglingIds.has(job.id)
+          const isScheduling = schedulingIds.has(job.id)
           const cat = CATEGORY_META[job.category]
           const statusBadge =
             job.lastStatus === 'ok'
@@ -258,7 +287,41 @@ export function JobsConsoleClient({
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <label className="sr-only" htmlFor={`schedule-${job.id}`}>
+                    Schedule cadence for {job.name}
+                  </label>
+                  <select
+                    id={`schedule-${job.id}`}
+                    disabled={isScheduling}
+                    value={String(job.effectiveIntervalMinutes)}
+                    onChange={(e) => {
+                      const mins = Number(e.target.value)
+                      if (Number.isFinite(mins) && mins > 0) {
+                        void handleScheduleChange(job, mins)
+                      }
+                    }}
+                    className={`rounded-md border px-2 py-1.5 text-xs font-medium bg-background text-foreground transition-colors focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 ${
+                      job.isCustomSchedule ? 'border-primary/50 text-primary' : 'border-border'
+                    }`}
+                    title={
+                      job.isCustomSchedule
+                        ? `Custom cadence (default: ${job.defaultIntervalMinutes} min)`
+                        : 'Change job cadence'
+                    }
+                  >
+                    {!SCHEDULE_PRESETS.some((p) => p.intervalMinutes === job.effectiveIntervalMinutes) && (
+                      <option value={String(job.effectiveIntervalMinutes)}>
+                        {job.scheduleLabel}
+                      </option>
+                    )}
+                    {SCHEDULE_PRESETS.map((preset) => (
+                      <option key={preset.id} value={String(preset.intervalMinutes)}>
+                        {preset.label}
+                        {preset.intervalMinutes === job.defaultIntervalMinutes ? ' (default)' : ''}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     disabled={isToggling}

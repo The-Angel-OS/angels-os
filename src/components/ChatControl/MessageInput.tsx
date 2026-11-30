@@ -1,8 +1,25 @@
 'use client'
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
-import { Send, Paperclip, X, FileText, FileArchive, FileSpreadsheet, Film, Image as ImageIcon, Images } from 'lucide-react'
+import { Send, Paperclip, X, FileText, FileArchive, FileSpreadsheet, Film, Image as ImageIcon, Images, AtSign, Bot } from 'lucide-react'
 import { MediaPicker } from '@/app/[locale]/(dashboard)/dashboard/endeavor/MediaPicker'
+
+interface MentionOption {
+  id: string
+  name: string
+  handle: string
+  subtitle?: string
+  isBot?: boolean
+}
+
+function buildHandle(name: string, email?: string): string {
+  const base = (name || email?.split('@')[0] || 'member')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return base || 'member'
+}
 
 /** A reused image already in cloud storage — attached by reference, not re-uploaded. */
 type ReusedMedia = { id: number | string; url: string }
@@ -150,6 +167,94 @@ export function MessageInput({
   const [reused, setReused] = useState<ReusedMedia[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
+  // @mention autocomplete state
+  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>([
+    { id: 'leo', name: 'LEO', handle: 'leo', subtitle: 'Guardian Angel AI', isBot: true },
+  ])
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionStart, setMentionStart] = useState<number>(-1)
+  const [mentionIndex, setMentionIndex] = useState<number>(0)
+  const loadedSpaceRef = useRef<string | number | null>(null)
+
+  useEffect(() => {
+    if (!spaceId || loadedSpaceRef.current === spaceId) return
+    loadedSpaceRef.current = spaceId
+    let cancelled = false
+    fetch(`/api/space-memberships?where[space][equals]=${encodeURIComponent(String(spaceId))}&where[status][equals]=active&depth=1&limit=100`, {
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.docs) return
+        const list: MentionOption[] = [
+          { id: 'leo', name: 'LEO', handle: 'leo', subtitle: 'Guardian Angel AI', isBot: true },
+        ]
+        const seen = new Set<string>(['leo'])
+        for (const doc of data.docs as Array<Record<string, unknown>>) {
+          const u = doc.user as { id?: number | string; name?: string; email?: string; isSystemUser?: boolean } | null
+          if (!u || typeof u !== 'object' || !u.id || u.isSystemUser) continue
+          const name = u.name || u.email?.split('@')[0] || `Member ${u.id}`
+          const handle = buildHandle(name, u.email)
+          if (seen.has(handle)) continue
+          seen.add(handle)
+          list.push({ id: String(u.id), name, handle, subtitle: u.email })
+        }
+        setMentionOptions(list)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [spaceId])
+
+  const filteredMentions = useMemo(() => {
+    if (mentionQuery === null) return []
+    const q = mentionQuery.toLowerCase()
+    return mentionOptions
+      .filter(
+        (m) =>
+          !q ||
+          m.handle.includes(q) ||
+          m.name.toLowerCase().includes(q) ||
+          (m.subtitle?.toLowerCase().includes(q) ?? false),
+      )
+      .slice(0, 8)
+  }, [mentionQuery, mentionOptions])
+
+  const updateMentionState = useCallback((nextVal: string, cursorPos: number | null) => {
+    const pos = cursorPos ?? nextVal.length
+    const before = nextVal.slice(0, pos)
+    const match = before.match(/(?:^|[\s([{"'])@([a-zA-Z0-9._-]{0,30})$/)
+    if (match) {
+      const token = match[1] ?? ''
+      setMentionQuery(token)
+      setMentionStart(pos - token.length - 1)
+      setMentionIndex(0)
+    } else {
+      setMentionQuery(null)
+      setMentionStart(-1)
+    }
+  }, [])
+
+  const applyMention = useCallback(
+    (option: MentionOption) => {
+      if (mentionStart < 0) return
+      const el = inputRef.current
+      const cursor = el?.selectionStart ?? value.length
+      const next = `${value.slice(0, mentionStart)}@${option.handle} ${value.slice(cursor)}`
+      setValue(next)
+      setMentionQuery(null)
+      setMentionStart(-1)
+      requestAnimationFrame(() => {
+        if (el) {
+          const nextCursor = mentionStart + option.handle.length + 2
+          el.focus()
+          el.setSelectionRange(nextCursor, nextCursor)
+        }
+      })
+    },
+    [mentionStart, value],
+  )
   // Library reuse works everywhere (server scopes it to the tenant); the
   // "This channel" tab inside the picker still needs channel context.
   const canReuse = true
@@ -178,6 +283,29 @@ export function MessageInput({
   }, [value, attachments, reused, disabled, isOverLimit, onSend])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (mentionQuery !== null && filteredMentions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setMentionIndex((i) => (i + 1) % filteredMentions.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setMentionIndex((i) => (i - 1 + filteredMentions.length) % filteredMentions.length)
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        const picked = filteredMentions[mentionIndex] || filteredMentions[0]
+        if (picked) applyMention(picked)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMentionQuery(null)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSubmit()
@@ -421,7 +549,7 @@ export function MessageInput({
         <div className="mx-auto max-w-3xl px-4 py-3">
           {/* Unified input container with attachments inside */}
           <div
-            className={`rounded-2xl border bg-muted/30 transition-all duration-200 ${
+            className={`relative rounded-2xl border bg-muted/30 transition-all duration-200 ${
               isDragOver
                 ? 'border-primary shadow-lg shadow-primary/10'
                 : hasAttachments
@@ -429,6 +557,45 @@ export function MessageInput({
                   : 'border-border'
             }`}
           >
+            {mentionQuery !== null && filteredMentions.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Mention member"
+                className="absolute bottom-full left-3 z-30 mb-1.5 w-64 overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+              >
+                <div className="flex items-center gap-1.5 border-b border-border bg-muted/40 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <AtSign size={11} />
+                  <span>Mention member</span>
+                </div>
+                <div className="max-h-48 overflow-y-auto py-1">
+                  {filteredMentions.map((opt, idx) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        applyMention(opt)
+                      }}
+                      className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        idx === mentionIndex
+                          ? 'bg-primary/10 text-foreground'
+                          : 'text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+                        {opt.isBot ? <Bot size={12} /> : opt.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-medium">{opt.name}</span>
+                        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                          @{opt.handle}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {attachmentBar}
             <div className="flex items-end gap-3 px-3 pb-3 pt-2">
               {attachButton}
@@ -436,7 +603,10 @@ export function MessageInput({
               <textarea
                 ref={inputRef}
                 value={value}
-                onChange={(e) => setValue(e.target.value)}
+                onChange={(e) => {
+                  setValue(e.target.value)
+                  updateMentionState(e.target.value, e.target.selectionStart)
+                }}
                 onKeyDown={handleKeyDown}
                 onInput={handleInput}
                 placeholder={placeholder}
@@ -488,7 +658,7 @@ export function MessageInput({
       <div className="p-2">
         {/* Unified input container */}
         <div
-          className={`rounded-xl border transition-all duration-200 ${
+          className={`relative rounded-xl border transition-all duration-200 ${
             isDragOver
               ? 'border-primary shadow-md shadow-primary/10'
               : hasAttachments
@@ -496,6 +666,45 @@ export function MessageInput({
                 : 'border-border bg-muted/50'
           }`}
         >
+          {mentionQuery !== null && filteredMentions.length > 0 && (
+            <div
+              role="listbox"
+              aria-label="Mention member"
+              className="absolute bottom-full left-2 z-30 mb-1.5 w-60 overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+            >
+              <div className="flex items-center gap-1.5 border-b border-border bg-muted/40 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <AtSign size={11} />
+                <span>Mention member</span>
+              </div>
+              <div className="max-h-44 overflow-y-auto py-1">
+                {filteredMentions.map((opt, idx) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      applyMention(opt)
+                    }}
+                    className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                      idx === mentionIndex
+                        ? 'bg-primary/10 text-foreground'
+                        : 'text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+                      {opt.isBot ? <Bot size={11} /> : opt.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="font-medium">{opt.name}</span>
+                      <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                        @{opt.handle}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {attachmentBar}
           <div className="flex items-end gap-2 px-2 pb-2 pt-1.5">
             {attachButton}
@@ -503,7 +712,10 @@ export function MessageInput({
             <textarea
               ref={inputRef}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => {
+                setValue(e.target.value)
+                updateMentionState(e.target.value, e.target.selectionStart)
+              }}
               onKeyDown={handleKeyDown}
               onInput={handleInput}
               placeholder={placeholder}

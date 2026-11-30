@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Hash, MessageSquare, Plus, X, PanelLeftClose, PanelLeftOpen, Settings, Bot, User, Search, Pin } from 'lucide-react'
+import { Hash, MessageSquare, Plus, X, PanelLeftClose, PanelLeftOpen, Settings, Bot, User, Search, Pin, Mail, Check } from 'lucide-react'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { useChat, CATCH_ALL_SLUG } from './useChat'
@@ -146,6 +146,52 @@ export function MultiChannelChat({
   const [memberPanelOpen, setMemberPanelOpen] = useState(false)
   const [channelSettingsOpen, setChannelSettingsOpen] = useState(false)
   const [activeApplet, setActiveApplet] = useState<string>('chat')
+  // Per-space email notification preference (`off` | `mentions` | `all` | `digest`)
+  const [emailPrefMenuOpen, setEmailPrefMenuOpen] = useState(false)
+  const [spaceEmailMode, setSpaceEmailMode] = useState<'off' | 'mentions' | 'all' | 'digest'>('mentions')
+  const [savingEmailMode, setSavingEmailMode] = useState(false)
+
+  useEffect(() => {
+    if (!activeSpaceId) return
+    let cancelled = false
+    fetch(`/api/spaces-ops/email-prefs?spaceId=${encodeURIComponent(String(activeSpaceId))}`, {
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.mode) {
+          setSpaceEmailMode(data.mode)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [activeSpaceId])
+
+  const handleSetSpaceEmailMode = useCallback(
+    async (mode: 'off' | 'mentions' | 'all' | 'digest') => {
+      if (!activeSpaceId) return
+      const prev = spaceEmailMode
+      setSpaceEmailMode(mode)
+      setSavingEmailMode(true)
+      try {
+        const res = await fetch('/api/spaces-ops/email-prefs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ spaceId: activeSpaceId, mode }),
+        })
+        if (!res.ok) setSpaceEmailMode(prev)
+      } catch {
+        setSpaceEmailMode(prev)
+      } finally {
+        setSavingEmailMode(false)
+        setEmailPrefMenuOpen(false)
+      }
+    },
+    [activeSpaceId, spaceEmailMode],
+  )
 
   // ── Deep-link channel entry ──────────────────────────────────────────────
   // The channel id from a /dashboard/spaces/{spaceId}/{channelId} URL, captured
@@ -819,8 +865,71 @@ export function MultiChannelChat({
               onAppletChange={setActiveApplet}
             />
 
-            {/* Right side: Settings + Members */}
-            <div className="flex items-center gap-1">
+            {/* Right side: Email Alerts + Settings + Members */}
+            <div className="relative flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setEmailPrefMenuOpen((v) => !v)}
+                className={`flex h-7 items-center gap-1 rounded-md px-1.5 text-xs transition-colors ${
+                  spaceEmailMode === 'off'
+                    ? 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    : 'text-primary hover:bg-primary/10'
+                }`}
+                title={`Space email copies: ${spaceEmailMode}`}
+              >
+                <Mail size={14} />
+              </button>
+              {emailPrefMenuOpen && (
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-lg">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Space Email Copies
+                  </div>
+                  {(
+                    [
+                      {
+                        id: 'mentions',
+                        label: '@mentions only',
+                        desc: 'Email when someone @mentions you',
+                      },
+                      {
+                        id: 'all',
+                        label: 'All messages',
+                        desc: 'Email copy of every new message',
+                      },
+                      {
+                        id: 'digest',
+                        label: 'Daily digest',
+                        desc: 'Guardian Angel daily/weekly rollup',
+                      },
+                      {
+                        id: 'off',
+                        label: 'Off',
+                        desc: 'No emails from this Space',
+                      },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={savingEmailMode}
+                      onClick={() => void handleSetSpaceEmailMode(opt.id)}
+                      className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                        spaceEmailMode === opt.id
+                          ? 'bg-primary/10 text-foreground'
+                          : 'text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center text-primary">
+                        {spaceEmailMode === opt.id ? <Check size={12} /> : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-medium">{opt.label}</span>
+                        <span className="block text-[10px] text-muted-foreground">{opt.desc}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 onClick={() => setChannelSettingsOpen(true)}
                 className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"

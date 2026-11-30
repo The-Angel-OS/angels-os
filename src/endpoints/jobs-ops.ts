@@ -4,15 +4,18 @@ import { checkRole, ADMIN_ROLES } from '@/access/utilities'
 import { getSetting, getSettings, setSetting } from '@/services/SettingService'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import {
+  buildJobView,
   getScheduledJobDef,
   mergeJobStates,
   parseJobState,
+  resolveIntervalMinutes,
   summarizeJobResponse,
   type ScheduledJobState,
 } from '@/utilities/scheduledJobs'
 
 import { sequenceTickHandler } from '@/endpoints/sequence-tick'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
+import { spacesDigestCronHandler } from '@/endpoints/spaces-notifications'
 import { emailPollHandler } from '@/endpoints/email-poll'
 import { connectorHealthCronHandler } from '@/endpoints/connector-health-cron'
 import { eventsCompleteCronHandler } from '@/endpoints/events-complete-cron'
@@ -39,6 +42,7 @@ import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
 const JOB_HANDLERS: Record<string, PayloadHandler> = {
   'sequence-tick': sequenceTickHandler,
   'youtube-poll': youtubePollHandler,
+  'spaces-digest': spacesDigestCronHandler,
   'email-poll': emailPollHandler,
   'connector-health-cron': connectorHealthCronHandler,
   'events-complete-cron': eventsCompleteCronHandler,
@@ -117,7 +121,54 @@ export const jobsToggleHandler: PayloadHandler = async (req: PayloadRequest) => 
     { isPrivate: true },
   )
 
-  return Response.json({ ok: true, job: { ...def, ...next } })
+  return Response.json({ ok: true, job: buildJobView(def, next) })
+}
+
+export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) => {
+  const denied = requirePlatformAdmin(req)
+  if (denied) return denied
+
+  let body: Record<string, unknown> = {}
+  try {
+    body = ((await req.json?.()) as Record<string, unknown>) || {}
+  } catch {
+    return Response.json({ message: 'Invalid JSON body.' }, { status: 400 })
+  }
+
+  const jobId = String(body.jobId || '').trim()
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+
+  const resolved = resolveIntervalMinutes({
+    preset: body.preset,
+    intervalMinutes: body.intervalMinutes,
+  })
+  if (resolved === null) {
+    return Response.json(
+      { message: 'Provide a valid preset (5m..weekly, default) or intervalMinutes (5..43200).' },
+      { status: 400 },
+    )
+  }
+
+  const tenantId = await resolveScopeTenantId(req)
+  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const current = parseJobState(raw, def)
+  const next: ScheduledJobState = {
+    ...current,
+    intervalMinutes: resolved === 0 ? null : resolved,
+  }
+
+  await setSetting(
+    req.payload,
+    { ...JOBS_SCOPE, tenantId },
+    `job:${def.id}`,
+    JSON.stringify(next),
+    { isPrivate: true },
+  )
+
+  return Response.json({ ok: true, job: buildJobView(def, next) })
 }
 
 export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
@@ -193,5 +244,5 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
     { isPrivate: true },
   )
 
-  return Response.json({ ok: status === 'ok', job: { ...def, ...next } }, { status: 200 })
+  return Response.json({ ok: status === 'ok', job: buildJobView(def, next) }, { status: 200 })
 }

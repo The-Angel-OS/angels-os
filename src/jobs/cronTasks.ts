@@ -29,14 +29,31 @@ import { logConsolidateHandler } from '@/endpoints/log-consolidate'
 import { notificationsPollHandler } from '@/endpoints/notifications-poll'
 import { sequenceTickHandler } from '@/endpoints/sequence-tick'
 import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
+import { spacesDigestCronHandler } from '@/endpoints/spaces-notifications'
 import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
+import { getSetting, setSetting } from '@/services/SettingService'
+import {
+  getScheduledJobDef,
+  parseJobState,
+  shouldRunJobNow,
+  summarizeJobResponse,
+} from '@/utilities/scheduledJobs'
 
 /** One queue. The per-task `schedule` below is what actually spaces them out. */
 export const CRON_QUEUE = 'cron'
 
+const JOBS_SCOPE = { entityName: 'ScheduledJobs', entityId: 'global' }
+
+/** Maps Payload cron task slugs onto canonical SCHEDULED_JOBS_REGISTRY IDs. */
+const CRON_SLUG_TO_JOB_ID: Record<string, string> = {
+  'connector-health': 'connector-health-cron',
+  'events-complete': 'events-complete-cron',
+}
+
 /**
- * Run a normal endpoint handler in-process.
+ * Run a normal endpoint handler in-process, gated by SettingService pause &
+ * editable cadence overrides (`ScheduledJobs / global`).
  *
  * `Object.create(req)` rather than a spread: the job's real req stays on the
  * prototype chain (payload, transactionID, locale, …) and we only shadow the two
@@ -46,7 +63,31 @@ export const callHandler = async (
   handler: PayloadHandler,
   req: PayloadRequest,
   path: string,
+  slug?: string,
 ): Promise<{ output: Record<string, unknown> }> => {
+  const jobId = slug ? CRON_SLUG_TO_JOB_ID[slug] || slug : undefined
+  const def = jobId ? getScheduledJobDef(jobId) : undefined
+
+  // Runtime pause & interval gate from SettingService (editable via UI or LEO)
+  if (def) {
+    try {
+      const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+      const state = parseJobState(raw, def)
+      const gate = shouldRunJobNow(state, def)
+      if (!gate.run) {
+        return {
+          output: {
+            skipped: true,
+            reason: gate.reason,
+            nextDueInMin: gate.nextDueInMin ?? null,
+          },
+        }
+      }
+    } catch {
+      // Never block cron execution if settings lookup transiently fails
+    }
+  }
+
   const secret = process.env.CRON_SECRET
   if (!secret) {
     // Loud, not silent: three of these handlers 403 without it, and a job row
@@ -60,8 +101,49 @@ export const callHandler = async (
     url: `http://localhost${path}`,
   })
 
+  const startedAt = Date.now()
   const res = await handler(cronReq)
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  const text = await res.text().catch(() => '')
+  let body: Record<string, unknown> = {}
+  try {
+    body = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+  } catch {
+    body = { raw: text.slice(0, 240) }
+  }
+
+  // Record live run telemetry into SettingService so UI & LEO stay in sync
+  if (def) {
+    try {
+      const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+      const current = parseJobState(raw, def)
+      const firstTenant = await req.payload.find({
+        collection: 'tenants',
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      const tenantId = (firstTenant.docs?.[0] as { id?: number | string } | undefined)?.id ?? 1
+      await setSetting(
+        req.payload,
+        { ...JOBS_SCOPE, tenantId },
+        `job:${def.id}`,
+        JSON.stringify({
+          ...current,
+          lastRunAt: new Date().toISOString(),
+          lastStatus: res.ok ? 'ok' : 'error',
+          lastDurationMs: Date.now() - startedAt,
+          lastSummary: summarizeJobResponse(res.status, text),
+          runCount: current.runCount + 1,
+          lastRunBy: 'cron',
+        }),
+        { isPrivate: true },
+      )
+    } catch {
+      // Telemetry write failure is non-fatal
+    }
+  }
+
   if (!res.ok) {
     // Throwing is what puts it in `payload-jobs` as a failure instead of a
     // completed job whose output nobody reads.
@@ -131,6 +213,14 @@ const SPECS: CronSpec[] = [
     retries: 2,
     slug: 'youtube-poll',
   },
+  {
+    // Ticks hourly; gated by SettingService `spaces-digest` cadence (default: Daily / 1440m)
+    cron: '0 15 * * * *',
+    handler: spacesDigestCronHandler,
+    path: '/api/spaces-ops/digest-cron',
+    retries: 2,
+    slug: 'spaces-digest',
+  },
 
   // — daily ———————————————————————————————————————————————————————————
   {
@@ -187,7 +277,7 @@ const visitorSweepTask: TaskConfig<any> = {
 
 export const cronTasks: TaskConfig<any>[] = (SPECS.map((spec) => ({
   slug: spec.slug,
-  handler: async ({ req }) => callHandler(spec.handler, req, spec.path),
+  handler: async ({ req }) => callHandler(spec.handler, req, spec.path, spec.slug),
   label: spec.slug,
   retries: spec.retries,
   schedule: [{ cron: spec.cron, queue: CRON_QUEUE }],

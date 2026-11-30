@@ -10,12 +10,34 @@
 export type JobCategory = 'content' | 'comms' | 'ops' | 'commerce'
 export type JobRunStatus = 'idle' | 'ok' | 'error'
 
+export interface SchedulePreset {
+  id: string
+  label: string
+  intervalMinutes: number
+}
+
+export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
+  { id: '5m', label: 'Every 5 min', intervalMinutes: 5 },
+  { id: '10m', label: 'Every 10 min', intervalMinutes: 10 },
+  { id: '15m', label: 'Every 15 min', intervalMinutes: 15 },
+  { id: '30m', label: 'Every 30 min', intervalMinutes: 30 },
+  { id: 'hourly', label: 'Hourly', intervalMinutes: 60 },
+  { id: '6h', label: 'Every 6 hours', intervalMinutes: 360 },
+  { id: '12h', label: 'Every 12 hours', intervalMinutes: 720 },
+  { id: 'daily', label: 'Daily', intervalMinutes: 1440 },
+  { id: 'weekly', label: 'Weekly', intervalMinutes: 10080 },
+] as const
+
+export const MIN_JOB_INTERVAL_MINUTES = 5
+export const MAX_JOB_INTERVAL_MINUTES = 43200 // 30 days
+
 export interface ScheduledJobDef {
   id: string
   name: string
   description: string
   category: JobCategory
   scheduleLabel: string
+  defaultIntervalMinutes: number
   endpointPath: string
   method: 'GET' | 'POST'
   defaultEnabled: boolean
@@ -23,6 +45,7 @@ export interface ScheduledJobDef {
 
 export interface ScheduledJobState {
   enabled: boolean
+  intervalMinutes: number | null
   lastRunAt: string | null
   lastStatus: JobRunStatus
   lastDurationMs: number | null
@@ -31,7 +54,80 @@ export interface ScheduledJobState {
   lastRunBy: string | null
 }
 
-export interface ScheduledJobView extends ScheduledJobDef, ScheduledJobState {}
+export interface ScheduledJobView extends ScheduledJobDef, ScheduledJobState {
+  effectiveIntervalMinutes: number
+  isCustomSchedule: boolean
+}
+
+export function formatIntervalLabel(minutes: number): string {
+  const preset = SCHEDULE_PRESETS.find((p) => p.intervalMinutes === minutes)
+  if (preset) return preset.label
+  if (minutes < 60) return `Every ${minutes} min`
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440
+    return days === 1 ? 'Daily' : `Every ${days} days`
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60
+    return hours === 1 ? 'Hourly' : `Every ${hours} hours`
+  }
+  return `Every ${minutes} min`
+}
+
+export function resolveIntervalMinutes(input: {
+  preset?: unknown
+  intervalMinutes?: unknown
+}): number | null {
+  if (typeof input.intervalMinutes === 'number' && Number.isFinite(input.intervalMinutes)) {
+    const rounded = Math.round(input.intervalMinutes)
+    if (rounded >= MIN_JOB_INTERVAL_MINUTES && rounded <= MAX_JOB_INTERVAL_MINUTES) {
+      return rounded
+    }
+    return null
+  }
+  if (typeof input.preset === 'string' && input.preset.trim()) {
+    const key = input.preset.trim().toLowerCase()
+    const direct = SCHEDULE_PRESETS.find(
+      (p) => p.id === key || p.label.toLowerCase() === key,
+    )
+    if (direct) return direct.intervalMinutes
+    if (key === '1h' || key === 'every hour' || key === 'hour') return 60
+    if (key === '24h' || key === '1d' || key === 'every day' || key === 'day') return 1440
+    if (key === '7d' || key === '1w' || key === 'every week' || key === 'week') return 10080
+    if (key === 'default' || key === 'reset') return 0
+  }
+  return null
+}
+
+/**
+ * Runtime gate evaluated by Payload's cronTasks before executing a handler.
+ * Uses a 30-second grace window so cron jitter does not cause accidental skips.
+ */
+export function shouldRunJobNow(
+  state: ScheduledJobState,
+  def: ScheduledJobDef,
+  nowMs: number = Date.now(),
+): { run: boolean; reason?: 'paused' | 'interval_not_elapsed'; nextDueInMin?: number } {
+  if (!state.enabled) {
+    return { run: false, reason: 'paused' }
+  }
+  const effectiveMin = state.intervalMinutes ?? def.defaultIntervalMinutes
+  if (!state.lastRunAt || effectiveMin <= 0) {
+    return { run: true }
+  }
+  const lastMs = Date.parse(state.lastRunAt)
+  if (!Number.isFinite(lastMs)) return { run: true }
+  const requiredMs = Math.max(0, effectiveMin * 60_000 - 30_000)
+  const elapsedMs = nowMs - lastMs
+  if (elapsedMs < requiredMs) {
+    return {
+      run: false,
+      reason: 'interval_not_elapsed',
+      nextDueInMin: Math.max(1, Math.ceil((effectiveMin * 60_000 - elapsedMs) / 60_000)),
+    }
+  }
+  return { run: true }
+}
 
 export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
   {
@@ -40,6 +136,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Dispatches due email drip steps for active contact enrollments.',
     category: 'comms',
     scheduleLabel: 'Every 15 min',
+    defaultIntervalMinutes: 15,
     endpointPath: '/api/sequence-ops/tick',
     method: 'POST',
     defaultEnabled: true,
@@ -49,8 +146,20 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'YouTube Channel Poller',
     description: 'Polls connected YouTube channels for new uploads and mirrors them into Posts.',
     category: 'content',
-    scheduleLabel: 'Every 30 min',
+    scheduleLabel: 'Hourly',
+    defaultIntervalMinutes: 60,
     endpointPath: '/api/youtube/poll',
+    method: 'GET',
+    defaultEnabled: true,
+  },
+  {
+    id: 'spaces-digest',
+    name: 'Spaces Guardian Digest',
+    description: 'Sends daily or weekly email rollups of Spaces activity and unread mentions to opted-in members.',
+    category: 'comms',
+    scheduleLabel: 'Daily',
+    defaultIntervalMinutes: 1440,
+    endpointPath: '/api/spaces-ops/digest-cron',
     method: 'GET',
     defaultEnabled: true,
   },
@@ -60,6 +169,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Ingests inbound replies from configured email connectors into Spaces & CRM.',
     category: 'comms',
     scheduleLabel: 'Every 10 min',
+    defaultIntervalMinutes: 10,
     endpointPath: '/api/email/poll',
     method: 'GET',
     defaultEnabled: true,
@@ -69,7 +179,8 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Connector Health Watchdog',
     description: 'Verifies OAuth tokens and webhook liveness across active portal connectors.',
     category: 'ops',
-    scheduleLabel: 'Hourly',
+    scheduleLabel: 'Every 30 min',
+    defaultIntervalMinutes: 30,
     endpointPath: '/api/connector-ops/health',
     method: 'GET',
     defaultEnabled: true,
@@ -80,6 +191,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Transitions ended upcoming/live events to completed status automatically.',
     category: 'commerce',
     scheduleLabel: 'Hourly',
+    defaultIntervalMinutes: 60,
     endpointPath: '/api/event-ops/complete',
     method: 'GET',
     defaultEnabled: true,
@@ -90,6 +202,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Detects and heals stalled LEO placeholder messages whose worker turn timed out.',
     category: 'ops',
     scheduleLabel: 'Every 5 min',
+    defaultIntervalMinutes: 5,
     endpointPath: '/api/message-ops/heal-stalled',
     method: 'GET',
     defaultEnabled: true,
@@ -100,6 +213,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Publishes mesh heartbeat and syncs active federation peer health.',
     category: 'ops',
     scheduleLabel: 'Every 5 min',
+    defaultIntervalMinutes: 5,
     endpointPath: '/api/federation/heartbeat-cron',
     method: 'GET',
     defaultEnabled: true,
@@ -110,6 +224,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     description: 'Processes pending notification digests and delivery queues.',
     category: 'comms',
     scheduleLabel: 'Every 5 min',
+    defaultIntervalMinutes: 5,
     endpointPath: '/api/notifications/poll',
     method: 'GET',
     defaultEnabled: true,
@@ -119,7 +234,8 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Onboarding Verifier',
     description: 'Daily verification sweep ensuring newly provisioned portals have intact spaces & nav.',
     category: 'ops',
-    scheduleLabel: 'Daily 03:00 UTC',
+    scheduleLabel: 'Daily',
+    defaultIntervalMinutes: 1440,
     endpointPath: '/api/provision-ops/verify-onboarding?all=1',
     method: 'GET',
     defaultEnabled: true,
@@ -129,7 +245,8 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Daily Solvency Briefing',
     description: 'Compiles daily platform revenue, fee, and cost solvency telemetry.',
     category: 'commerce',
-    scheduleLabel: 'Daily 13:00 UTC',
+    scheduleLabel: 'Daily',
+    defaultIntervalMinutes: 1440,
     endpointPath: '/api/solvency-ops/briefing',
     method: 'GET',
     defaultEnabled: true,
@@ -139,7 +256,8 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Hippocampus Log Consolidation',
     description: 'Nightly log triage keeping unresolved errors and compacting routine noise.',
     category: 'ops',
-    scheduleLabel: 'Daily 03:30 UTC',
+    scheduleLabel: 'Daily',
+    defaultIntervalMinutes: 1440,
     endpointPath: '/api/log-ops/consolidate',
     method: 'GET',
     defaultEnabled: true,
@@ -153,6 +271,7 @@ export function getScheduledJobDef(jobId: string): ScheduledJobDef | undefined {
 export function defaultJobState(def: ScheduledJobDef): ScheduledJobState {
   return {
     enabled: def.defaultEnabled,
+    intervalMinutes: null,
     lastRunAt: null,
     lastStatus: 'idle',
     lastDurationMs: null,
@@ -167,8 +286,16 @@ export function parseJobState(raw: string | undefined, def: ScheduledJobDef): Sc
   if (!raw) return base
   try {
     const parsed = JSON.parse(raw) as Partial<ScheduledJobState>
+    const parsedInterval =
+      typeof parsed.intervalMinutes === 'number' &&
+      Number.isFinite(parsed.intervalMinutes) &&
+      parsed.intervalMinutes >= MIN_JOB_INTERVAL_MINUTES &&
+      parsed.intervalMinutes <= MAX_JOB_INTERVAL_MINUTES
+        ? Math.round(parsed.intervalMinutes)
+        : null
     return {
       enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : base.enabled,
+      intervalMinutes: parsedInterval,
       lastRunAt: typeof parsed.lastRunAt === 'string' ? parsed.lastRunAt : null,
       lastStatus:
         parsed.lastStatus === 'ok' || parsed.lastStatus === 'error' || parsed.lastStatus === 'idle'
@@ -184,14 +311,26 @@ export function parseJobState(raw: string | undefined, def: ScheduledJobDef): Sc
   }
 }
 
+export function buildJobView(def: ScheduledJobDef, state: ScheduledJobState): ScheduledJobView {
+  const effectiveIntervalMinutes = state.intervalMinutes ?? def.defaultIntervalMinutes
+  const isCustomSchedule =
+    state.intervalMinutes !== null && state.intervalMinutes !== def.defaultIntervalMinutes
+  return {
+    ...def,
+    ...state,
+    scheduleLabel: isCustomSchedule
+      ? formatIntervalLabel(effectiveIntervalMinutes)
+      : def.scheduleLabel,
+    effectiveIntervalMinutes,
+    isCustomSchedule,
+  }
+}
+
 export function mergeJobStates(
   savedSettings: Record<string, string>,
   registry: readonly ScheduledJobDef[] = SCHEDULED_JOBS_REGISTRY,
 ): ScheduledJobView[] {
-  return registry.map((def) => ({
-    ...def,
-    ...parseJobState(savedSettings[`job:${def.id}`], def),
-  }))
+  return registry.map((def) => buildJobView(def, parseJobState(savedSettings[`job:${def.id}`], def)))
 }
 
 export function formatDurationMs(ms: number | null | undefined): string {

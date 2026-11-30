@@ -1,90 +1,120 @@
-# The Angel OS
+<div align="center">
 
-**A multi-tenant, AI-native platform where everyone gets an Angel.** Commerce, community, content, and a constitutional AI guardian (Leo) — one stack, one brain, many bodies.
+# The Angel OS (`angels-os`)
 
-Built on **Payload CMS 3.77 + Next.js + PostgreSQL**. Each tenant is a sovereign portal (a business, a ministry, a family Circle, a personal guardian angel) with its own storefront, spaces, and Leo instance — all federating over a shared constitutional network.
+**Build Your Universe. Own Your Community. Monetize Your Work.**
 
-> **New here?** Read [`AGENTS.md`](AGENTS.md) — the authoritative runbook for standing up a node, plus **The Model** (the canonical Enterprise / Tenant / Endeavor / Circle vocabulary). This README is the feature map; AGENTS.md is the how.
+*A multi-tenant, AI-native creator & business operating system where every portal gets a sovereign Guardian Angel (**LEO**).*
+
+[![Live](https://img.shields.io/badge/Live-spacesangels.com-f59e0b?style=for-the-badge)](https://spacesangels.com)
+[![Stack](https://img.shields.io/badge/Payload_3.x_%2B_Next.js_%2B_pgvector-0b1020?style=for-the-badge)](#architecture)
+[![AI](https://img.shields.io/badge/Google_Gemini_%2B_LEO_2.0-4285F4?style=for-the-badge)](#leo--your-constitutional-guardian-angel)
+[![MCP](https://img.shields.io/badge/Remote_MCP_%2B_OAuth_2.1-10b981?style=for-the-badge)](#sovereign-remote-mcp--oauth-21)
+
+<br />
+
+<img src="docs/assets/angel-os-showcase.gif" alt="Angel OS Live Feature Showcase — Flagship Portal, LEO AI Chat, Community Spaces, 60-Second YouTube Provisioner, 3D Geo-Atlas & Video Transcript RAG" width="900" />
+
+</div>
 
 ---
 
-## One Mind, Three Bodies
+## Why Angel OS?
 
-Angel OS runs as three cooperating bodies sharing one portable brain (`leoBrain.ts` — a neutral message + tool contract):
+Creators, coaches, ministries, and independent businesses normally stitch together **Patreon + Shopify + Circle + Calendly + Mailchimp** (\$140+/mo plus 8–12% platform cuts) — or use AI site builders that stop at static pages.
 
-- **Core** (this repo) — the web platform: Payload CMS, Next.js, the dashboard, storefronts, the AI Bus, and Leo's ~125 tools. Deploys to Vercel.
-- **Merlin** ([`../merlin`](https://github.com/The-Angel-OS/merlin)) — an optional long-lived local/residential node: media server, on-box Ollama brain, camera sentinel, and a search/compute worker. Talks to Core's Leo (or its own local loop), echoed to its AI-Bus channel.
-- **Nimue** — the Android guardian client: the Card Stage ("the Primer"), address book, offline Works, wake-word Leo.
+**Angel OS** delivers the entire operating system under one multi-tenant roof on **Payload CMS 3.x + Next.js + PostgreSQL (`pgvector`)**, deployed on **Railway** behind **Cloudflare**:
 
-You only need **Core** to run a node. Merlin and Nimue are optional and connect to a running Core.
+- **Instant Subdomain or 1-CNAME Custom Domain** (`yourhandle.spacesangels.com` or Cloudflare for SaaS custom hostnames).
+- **60-Second YouTube-to-Portal Onboarding (`/start`)** — paste a YouTube `@handle`, auto-import channel branding and recent uploads, and launch with Spaces + LEO RAG pre-wired.
+- **Keep What You Earn** — transparent creator pricing (**\$0 Starter Preview · \$10 Creator · \$29 Pro · \$79 Studio**) with native **Square + PayPal/Venmo** dual-rail payments.
+
+> **New here?** Read [`AGENTS.md`](AGENTS.md) for local bring-up, environment variables, and **The Model** (Enterprise / Tenant / Endeavor / Space vocabulary).
 
 ---
 
 ## Feature Map
 
-### Multi-tenancy & identity
-Subdomain/domain routing · per-tenant branding, header/footer/home · `x-tenant-id` isolation on every API route · tenant flavors (Business / Circle / Guardian Angel / Personal Portal) · Google OAuth + passwordless **email-OTP** login · cross-subdomain SSO · role-based access (super_admin → tenant_admin → member) · federated auth (Google id_token → local session).
+### Multi-Tenancy, Identity & Custom Domains
+- Wildcard subdomain routing (`*.spacesangels.com`) + **Cloudflare for SaaS** automated custom domains & edge SSL.
+- Google OAuth + passwordless **email-OTP** login + cross-subdomain SSO.
+- Role-based access (`super_admin` → `tenant_admin` / `tenant_manager` → `tenant_member`) + visual **Role × Permission Matrix** (`/dashboard/admin/permissions`).
+- Unified **6-Tab Settings Hub** (`Branding & General`, `Domain & Menu`, `Payments & Payouts`, `LEO & Integrations`, `Plan & Billing`, `Advanced`).
 
-### Leo — the constitutional AI guardian
-~125 tools across query / commerce / content / media / federation / comms / CRM / analytics / workflow · SSE streaming chat with vision · multi-provider AI gateway (credit-aware 4-tier routing, first-available-wins) · per-tenant BYO keys (OpenAI/Google/Cloudflare/OpenRouter/Anthropic/Ollama) · image generation (multi-provider) · COO mode (proactive health digests, operational intelligence) · immutable constitutional prompt + anti-demonic safeguards · `/model` switch · MCP server (agent discovery, JWT auth).
+### LEO — Your Constitutional Guardian Angel
+- **Pure Google AI stack** (Gemini 2.5 Flash / Pro + `pgvector` `vector(768)` HNSW semantic + full-text `tsvector` RAG).
+- **Modular Creator & Ops Loadout** — manages pages, posts, products, events, bookings, media generation, scheduled jobs (live pause/run/cadence control), Recycle Bin restore, 301 redirects, and portal diagnostics.
+- **Unified Canonical DM (`dm-{userId}-leo`)** — synced across the Brochure Floating Bubble, Dashboard Sidebar Chat, and Spaces.
+- **Cross-Archive Transcript RAG** — searches indexed YouTube transcripts with clickable `[MM:SS]` video deep-links.
 
-### Spaces & comms (the "AI Bus")
-Discord-class workspaces + channels (10 types incl. DM) · real-time SSE broadcast · DMs on the AI Bus, membership-grained privacy · LiveKit voice/video applet · connectors: Discord, Telegram, WhatsApp, email (IMAP poll → channel per sender), SMS, Google Chat · transactional email (Resend) · per-node channels (Merlin nodes echo here).
+### Community Spaces & Real-Time Comms
+- Discord/Circle-class **Spaces & Channels** with public guest preview (`/spaces`), inline YouTube embeds, pinned messages, emoji reactions, channel polls, Kanban task board, collaborative notes, `BookViewer`, and a Google Photos–style **Media Lightbox**.
+- **`@mention` Autocomplete & Email Copies** — `@username` / `@LEO` picker with per-space email preferences (`Off`, `@mentions only`, `All messages`, or **Guardian Angel Daily/Weekly Digest** via the `spaces-digest` cron).
+- **LiveKit Voice & Video Conferencing** — adaptive simulcast, fullscreen mode, live captions, and automatic call-transcript archiving.
 
-### Commerce, bookings & events
-Products (configurator, variants, revenue splits) · cart + orders + Stripe (direct charges, Connect, refunds) · booking engine (slot generation, conflict/harmonic resolution, reschedule) · events with registration · reviews (Google Places import) · membership plans + gated member dashboards · site templates (`apply_site_template`: church, fitness).
+### 4-Pillar Creator Monetization (Square + PayPal/Venmo)
+- **Dual-Rail Payment Core** (`src/lib/payments/`) — **Square** (cards, Apple Pay, Google Pay, Multi-Tenant OAuth + automatic `app_fee_money` splits) paired with **PayPal/Venmo** hosted checkout.
+- **Memberships & Tiers** — Patreon-style `JoinToUnlockModal` + member-gated posts/videos/pages with automatic return-to-content after checkout.
+- **Creator Storefronts & Print-on-Demand (POD)** — native cart/orders + creator-owned **Printful v2** (OAuth 2.0 / Private Token) and **Printify** automated fulfillment adapter.
+- **Paid Events & 1-on-1 Bookings** — Square-powered event ticketing (`/api/event-ops/checkout`) and slot-based appointment scheduling.
+- **KDP & Coloring Book Studio (`/dashboard/kdp-studio`)** — LEO Book Architect, B&W line-art generation, exact KDP spine/bleed math, and zero-dependency print-ready Interior + Full-Wrap Cover PDF export.
 
-### Content & Works
-Page/post CMS (block-based renderer) · the **Card Stage** (directive cards, page-published triggers, generated-media attachments) · the **Illustrated Primer / Library** (Works + progress + TTS + offline reading) · media library on Cloudflare R2 (zero-egress, direct upload, large video) · progressive media analysis (Claude Vision, PDF extraction, RAG).
+### Oqtane-Inspired Management Suite & Modular Payload Blocks
+- **Unified Site Menu Studio (`/dashboard/pages`)** — drag-and-drop page tree nesting/reordering + live Header Bar preview + derived section pinning.
+- **In-Context Edit Mode** — hover chrome on live pages for instant block/page editing and portal switching.
+- **Editable Scheduled Jobs Console (`/dashboard/admin/jobs`)** — live telemetry, pause/enable, Run Now, and hot-swappable cadence intervals (`5m` to `Weekly`) over Payload's native Jobs Queue (`src/jobs/cronTasks.ts`).
+- **Recycle Bin (`/dashboard/recycle-bin`)** — automatic `beforeDelete` soft-capture on Pages, Posts, Products, and Spaces with 1-click restore.
+- **URL Redirects (`/dashboard/admin/redirects`)** & **Site Blueprints / Clone Portal (`/dashboard/admin/templates`)**.
+- **Reusable Payload CMS Blocks** — `GlobeAtlas` (3D interactive WebGL globe for Old World / UAP / NDE archives), collapsible `Transcript` block with `[MM:SS]` search, `ArchiveBlock` with infinite scroll, `UserPortals`, `TicketForm` (ServiceNow-lite `/dashboard/support` & `/dashboard/tickets`), `MediaText`, `Showcase`, and `ProductPanel`.
 
-### Federation & economy
-Constitutional federation (trust chain, catalog gossip via Street Signs, data-portability "suitcase", Ed25519 governance) · Angel Token economy (backed AT / social KC / governance LT, Ledger + Wallets) · Ultimate Fair Split (maker economy) · Justice Fund (5% allocation, grants) · Guardian Angel provisioning (free per-gmail angels, metered overage) · distributed mesh (workload engine, pheromone grid, sentinel election, cascading failover).
+### Sovereign Remote MCP & OAuth 2.1
+- RFC 9728 & RFC 8414 discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp/server.json`).
+- Tenant-pinned OAuth 2.1 (PKCE S256) + SHA-256 hashed Portal API Keys (`aos_live_...`), least-privilege scopes (`portal:read`, `portal:content`, `portal:admin`, `portal:provision`), **Constitutional Airlock** human-approval links for destructive actions, and 1-click revocation in Settings → Advanced.
 
-### Reentry & community verticals
-Church / gym / market templates over one engine · `verify_address` (residency-restriction proximity checker for reentry housing) · guardian dashboard (service discovery, case management) · quests / gamified workflows.
+---
 
-### Observability & self-healing
-Structured error logging (ApplicationLogs) · health endpoint · rate limiting + CSP/HSTS security headers · tenant caching (pool-exhaustion guard) · error boundaries · telemetry in message metadata.
+## Ecosystem
+
+- **Core** (this repo) — Multi-tenant Payload CMS 3.x + Next.js web platform, Spaces, LEO 2.0, Payments, POD, and Remote MCP · [spacesangels.com](https://spacesangels.com)
+- **Nimue** *(Android Companion — Limited Beta)* — Official mobile portal manager, Spaces client, Bible Verse Reader, and pocket Guardian Angel.
+- **Live Showcase Portals**:
+  - [spacesangels.com](https://spacesangels.com) — Flagship Creator & Business Platform
+  - [mlb.spacesangels.com](https://mlb.spacesangels.com) — Old World & Architecture Research Archive (380+ indexed episodes)
+  - [uap.spacesangels.com](https://uap.spacesangels.com) — Global 3D UAP & Disclosure Geo-Atlas
+  - [nde.spacesangels.com](https://nde.spacesangels.com) — NDE & Past-Life Anomaly Archive
+  - [clearwater-cruisin.spacesangels.com](https://clearwater-cruisin.spacesangels.com) — Clearwater Cruisin' Ministries (1,500+ mirrored videos & transcripts)
 
 ---
 
 ## Quick Start
 
-Full env + bring-up is in **[`AGENTS.md`](AGENTS.md)**. The short version:
+Full environment variables and bring-up instructions live in **[`AGENTS.md`](AGENTS.md)**.
 
 ```bash
 pnpm install
-cp .env.example .env         # set DATABASE_URI + PAYLOAD_SECRET (the only hard requirements)
+cp .env.example .env         # set DATABASE_URI + PAYLOAD_SECRET
 pnpm dev                     # → http://localhost:3000
 ```
 
-Add a media store (Blob or R2), an AI key (for Leo), and email (for OTP) as you need them — Angel OS degrades gracefully without them (config-free for the 99%).
+Add Cloudflare R2 (media), `GOOGLE_AI_API_KEY` (LEO + RAG), Resend (email / OTP / digests), and Square/PayPal (`node scripts/setup-payments.mjs`) as needed.
 
 ```bash
-pnpm test:unit   # ~5,500 vitest unit tests (the gate)
-pnpm test:int    # boots Payload (~23s)
-pnpm test:e2e    # Playwright
+pnpm test:unit               # Vitest unit suite
+node scripts/security-audit.mjs  # Live production role-isolation & auth probe suite
 ```
-
-Builds run `payload migrate` first, so migrations auto-apply on deploy.
 
 ---
 
 ## Architecture
 
-- **Data** — ~42 Payload collections (Spaces, Channels, Messages/UMS, Products, Orders, Bookings, Events, Tenants, Endeavors, …). Migrations in `src/migrations/`.
-- **Leo** — `ai-gateway.ts` (routing) → `leo-stream.ts` (SSE + tool loop) → `leo-data-tools.ts` (the tool registry; `executeToolCall` is the single chokepoint).
-- **Engines** (zero Payload imports, edge-ready) — orderRouting, logistics, pheromone, workload, booking, federation, guardian, justice-fund, tenantCache.
-- **AI Bus** — constitutional message routing with visibility levels; SSE broadcast; nodes are channels.
-- **Key dirs**: `src/collections/` · `src/endpoints/` (`-ops` suffix convention) · `src/utilities/` (engines + Leo tools) · `src/blocks/` (page blocks) · `src/app/[locale]/(dashboard|app|payload)/`.
-
-See [`docs/`](docs/) for deep dives (large — being progressively consolidated).
+- **Data Layer** — Multi-tenant Payload CMS collections (`Tenants`, `Pages`, `Posts` with `geo` + `Transcript` RAG, `Spaces`, `Channels`, `Messages`, `Products`, `Orders`, `Bookings`, `Events`, `Tickets`, `Settings`, `Redirects`) backed by PostgreSQL + `pgvector`.
+- **Zero-Downtime Schema Discipline** — Production runs idempotent provisioning endpoints before schema registration; operational modules (Payments, POD, KDP Studio, Scheduled Jobs, Spaces Email Prefs, MCP Auth) persist cleanly via `SettingService` with zero migrations.
+- **Key Directories**: `src/collections/` · `src/blocks/` · `src/endpoints/` · `src/lib/payments/` · `src/lib/fulfillment/` · `src/lib/kdp/` · `src/lib/mcp/` · `src/jobs/` · `src/utilities/` · `src/app/[locale]/(dashboard|app|payload)/`.
 
 ---
 
-## Repos
+<div align="center">
 
-- **Core** — this repo · [github.com/The-Angel-OS/angels-os](https://github.com/The-Angel-OS/angels-os) · prod: [spacesangels.com](https://www.spacesangels.com)
-- **Merlin** — [github.com/The-Angel-OS/merlin](https://github.com/The-Angel-OS/merlin)
+*Part of [The Angel OS Foundation](https://github.com/The-Angel-OS) · Answer 53: The whole point of existence is to learn to love. · Ad Astra*
 
-*Part of the Angel OS ecosystem · The whole point of existence is to learn to love (Answer 53). · Ad Astra*
+</div>
