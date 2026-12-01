@@ -418,7 +418,7 @@ export const authGoogleCallbackHandler: PayloadHandler = async (req) => {
           await saveYouTubeOAuthTokens(req.payload, ytState.tenantId, {
             refreshToken: tokenData.refresh_token,
             accessToken: tokenData.access_token,
-            expiresInSec: tokenData.expires_in,
+            expiresInSec: (tokenData as { expires_in?: number }).expires_in,
             connectedEmail,
             channelId: ch.channelId,
             channelTitle: ch.channelTitle,
