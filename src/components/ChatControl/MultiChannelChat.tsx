@@ -286,7 +286,7 @@ export function MultiChannelChat({
   // A Guardian Angel DM needs LiveKit voice. A vendor DM needs file sharing.
   // Chat is always on; everything else is opt-in but available.
   const enabledApplets = useMemo(() => {
-    const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book']
+    const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book', 'arcade']
     return DEFAULT_APPLETS.filter((a) => spaceAppletIds.includes(a.id))
   }, [activeSpace])
 

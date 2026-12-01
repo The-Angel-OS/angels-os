@@ -548,8 +548,13 @@ export function SpaceSettingsDialog({
             </p>
             {[
               { id: 'chat', label: 'Chat', description: 'Messaging — always on', locked: true },
-              { id: 'files', label: 'Files', description: 'File browser and uploads' },
-              { id: 'tasks', label: 'Tasks', description: 'Task board (coming soon)' },
+              { id: 'voice', label: 'Voice & Video', description: 'LiveKit calls with live captions' },
+              { id: 'files', label: 'Files', description: 'Media lightbox browser and uploads' },
+              { id: 'tasks', label: 'Tasks', description: '3-column Kanban task board' },
+              { id: 'polls', label: 'Polls', description: 'In-channel community polls' },
+              { id: 'notes', label: 'Notes', description: 'Collaborative space notes' },
+              { id: 'book', label: 'Read', description: 'Book & long-form viewer' },
+              { id: 'arcade', label: 'Arcade', description: 'Sanctuary Match-3 fair game & leaderboard' },
             ].map(({ id, label, description: desc, locked }) => (
               <div
                 key={id}
