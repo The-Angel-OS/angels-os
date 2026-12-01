@@ -111,8 +111,102 @@ export function Match3Game({
 
   const audioCtxRef = useRef<AudioContext | null>(null)
   const submittedRunRef = useRef<string>('')
+  const hydratedRef = useRef<boolean>(false)
+  const restoredLocalRef = useRef<boolean>(false)
 
   const scope = spaceId ? `space:${spaceId}` : 'portal'
+  const storageKey = `angel-os:match3:save:v1:${scope}`
+
+  // Restore saved progress & exact mid-game board on mount (client-only to avoid SSR mismatch)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const raw = window.localStorage.getItem(storageKey)
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          mode?: GameMode
+          theme?: ThemeId
+          levelNumber?: number
+          highestLevel?: number
+          muted?: boolean
+          board?: BoardState
+        }
+        const validBoard =
+          saved.board &&
+          Array.isArray(saved.board.grid) &&
+          saved.board.grid.length === 9 &&
+          saved.board.config &&
+          typeof saved.board.movesLeft === 'number'
+
+        if (saved.theme && saved.theme in CANVAS_THEMES) setTheme(saved.theme)
+        if (typeof saved.muted === 'boolean') setMuted(saved.muted)
+        const savedHighest =
+          typeof saved.highestLevel === 'number' && saved.highestLevel >= 1
+            ? Math.floor(saved.highestLevel)
+            : 1
+        setHighestLevel(savedHighest)
+
+        const savedMode: GameMode =
+          saved.mode === 'daily' || saved.mode === 'endless' ? saved.mode : 'levels'
+        setMode(savedMode)
+
+        const savedLvl =
+          typeof saved.levelNumber === 'number' && saved.levelNumber >= 1
+            ? Math.floor(saved.levelNumber)
+            : savedHighest
+        setLevelNumber(savedLvl)
+
+        // If daily mode rolled over to a new calendar day, start today's fresh daily board
+        const todaySeed = generateLevelConfig(1, 'daily').seedLabel
+        const staleDaily = savedMode === 'daily' && validBoard && saved.board!.config.seedLabel !== todaySeed
+
+        if (validBoard && !staleDaily && saved.board!.status === 'playing') {
+          restoredLocalRef.current = true
+          setBoard(saved.board!)
+          setHudScore(saved.board!.score)
+          setHudMoves(saved.board!.movesLeft)
+          setHudCharge(saved.board!.rainbowCharge)
+          setHudObjectives(saved.board!.objectives)
+        } else {
+          // Resume at the saved level (or highest unlocked level if prior board finished)
+          const targetLvl = savedMode === 'levels' ? Math.max(savedLvl, savedHighest) : 1
+          const fresh = createInitialBoard(generateLevelConfig(targetLvl, savedMode))
+          restoredLocalRef.current = true
+          setLevelNumber(targetLvl)
+          setBoard(fresh)
+          setHudScore(0)
+          setHudMoves(fresh.movesLeft)
+          setHudCharge(0)
+          setHudObjectives(fresh.objectives)
+        }
+      }
+    } catch {
+      // Ignore corrupt localStorage
+    } finally {
+      hydratedRef.current = true
+    }
+  }, [storageKey])
+
+  // Auto-save after every move, level change, mode switch, or theme change
+  useEffect(() => {
+    if (!hydratedRef.current || typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          mode,
+          theme,
+          levelNumber,
+          highestLevel,
+          muted,
+          board,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [storageKey, mode, theme, levelNumber, highestLevel, muted, board])
 
   const fetchLeaderboard = useCallback(
     async (targetMode: GameMode) => {
@@ -125,7 +219,19 @@ export function Match3Game({
         const data = await res.json()
         if (Array.isArray(data.entries)) setLeaderboard(data.entries)
         if (typeof data.highestLevel === 'number' && data.highestLevel > 1) {
-          setHighestLevel((prev) => Math.max(prev, data.highestLevel))
+          const serverHighest = Math.floor(data.highestLevel)
+          setHighestLevel((prev) => Math.max(prev, serverHighest))
+          // Cross-device resume: if no local mid-game save exists, jump straight to server's highestLevel!
+          if (!restoredLocalRef.current && targetMode === 'levels') {
+            restoredLocalRef.current = true
+            const fresh = createInitialBoard(generateLevelConfig(serverHighest, 'levels'))
+            setLevelNumber(serverHighest)
+            setBoard(fresh)
+            setHudScore(0)
+            setHudMoves(fresh.movesLeft)
+            setHudCharge(0)
+            setHudObjectives(fresh.objectives)
+          }
         }
       } catch {
         // Offline-friendly fallback
