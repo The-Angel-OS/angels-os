@@ -22,6 +22,13 @@ import { getServerSideURL } from '@/utilities/getURL'
 import { logError } from '@/utilities/logError'
 import { resolveUserFromGoogleClaims } from '@/endpoints/googleIdentity'
 import { GOOGLE_CALENDAR_SCOPES } from '@/utilities/googleCalendar'
+import { canManagePortal } from '@/utilities/canManagePortal'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import {
+  YOUTUBE_OAUTH_SCOPE,
+  fetchAuthenticatedYouTubeChannel,
+  saveYouTubeOAuthTokens,
+} from '@/lib/youtube/youtubeOAuth'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -68,6 +75,7 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
     origin?: string
     mode?: string
     userId?: string | number
+    tenantId?: string | number
     native?: boolean
   } = {}
 
@@ -148,6 +156,32 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
     if (!statePayload.redirect) statePayload.redirect = '/dashboard'
   }
 
+  // YouTube Studio / Data API v3 connect: `?youtube=1` requests standing
+  // `youtube.force-ssl` access so Angel OS can sync reciprocal timestamped
+  // descriptions & chapters back to YouTube (and import private uploads).
+  const wantYouTube = url.searchParams.get('youtube') === '1'
+  if (wantYouTube) {
+    if (!req.user) {
+      return Response.json(
+        { error: 'Sign in first to connect your YouTube channel.' },
+        { status: 401 },
+      )
+    }
+    const { tenantId: resolvedTenantId } = await resolveTenantFromHeaders()
+    const targetTenantId = url.searchParams.get('tenantId') || resolvedTenantId || 1
+    const allowed = await canManagePortal(req.payload, req.user, targetTenantId)
+    if (!allowed) {
+      return Response.json(
+        { error: 'Portal manager permission required to connect YouTube.' },
+        { status: 403 },
+      )
+    }
+    statePayload.mode = 'youtube'
+    statePayload.userId = req.user.id
+    statePayload.tenantId = targetTenantId
+    if (!statePayload.redirect) statePayload.redirect = '/dashboard/admin/jobs'
+  }
+
   // Account switching: `?switch=1` forces Google's account chooser so a signed-in
   // Google user can pick a DIFFERENT account (Nimue's "Switch account" flow — clearing
   // our Payload token alone doesn't clear Google's own browser session). Normal login
@@ -164,9 +198,11 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
       ? 'openid email https://www.googleapis.com/auth/contacts.readonly'
       : wantCalendar
         ? `openid email ${GOOGLE_CALENDAR_SCOPES}`
-        : 'openid email profile',
+        : wantYouTube
+          ? `openid email ${YOUTUBE_OAUTH_SCOPE}`
+          : 'openid email profile',
     access_type: 'offline',
-    prompt: forceChooser ? 'select_account consent' : 'consent',
+    prompt: forceChooser || wantYouTube ? 'select_account consent' : 'consent',
   })
 
   if (Object.keys(statePayload).length > 0) {
@@ -343,6 +379,61 @@ export const authGoogleCallbackHandler: PayloadHandler = async (req) => {
             message: `Google Calendar connect failed for user ${contactsState.userId}: ${e instanceof Error ? e.message : String(e)}`,
           })
           return back({ calendarConnect: 'error' })
+        }
+      }
+
+      // ----- YouTube-connect mode (NOT sign-in) -----
+      if (contactsState.mode === 'youtube') {
+        const ytState = contactsState as {
+          redirect?: string
+          origin?: string
+          userId?: string | number
+          tenantId?: string | number
+        }
+        const returnOrigin = ytState.origin || canonicalUrl
+        const returnPath =
+          ytState.redirect && ytState.redirect.startsWith('/')
+            ? ytState.redirect
+            : '/dashboard/admin/jobs'
+        const back = (q: Record<string, string>) => {
+          const u = new URL(returnPath, returnOrigin)
+          for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v)
+          return new Response(null, { status: 302, headers: { Location: u.toString() } })
+        }
+        if (!tokenData.refresh_token || !ytState.tenantId) {
+          return back({ youtubeConnect: 'missing_refresh_token' })
+        }
+        try {
+          let connectedEmail: string | undefined
+          if (tokenData.id_token) {
+            const seg = tokenData.id_token.split('.')[1]
+            if (seg) {
+              const claims = JSON.parse(Buffer.from(seg, 'base64').toString('utf-8')) as { email?: string }
+              connectedEmail = claims.email
+            }
+          }
+          const ch = tokenData.access_token
+            ? await fetchAuthenticatedYouTubeChannel(tokenData.access_token)
+            : {}
+          await saveYouTubeOAuthTokens(req.payload, ytState.tenantId, {
+            refreshToken: tokenData.refresh_token,
+            accessToken: tokenData.access_token,
+            expiresInSec: tokenData.expires_in,
+            connectedEmail,
+            channelId: ch.channelId,
+            channelTitle: ch.channelTitle,
+          })
+          return back({
+            youtubeConnect: 'ok',
+            ...(ch.channelTitle ? { channel: ch.channelTitle } : {}),
+          })
+        } catch (e) {
+          void logError({
+            level: 'warning',
+            source: 'oauth/google-youtube',
+            message: `YouTube OAuth connect failed for tenant ${ytState.tenantId}: ${e instanceof Error ? e.message : String(e)}`,
+          })
+          return back({ youtubeConnect: 'error' })
         }
       }
     }

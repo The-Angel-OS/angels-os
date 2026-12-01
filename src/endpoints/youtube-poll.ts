@@ -23,6 +23,7 @@ import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpe
 import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
+import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
 import { logCaughtError } from '@/utilities/logError'
 import {
   createLexicalContent,
@@ -37,6 +38,7 @@ interface ConnectorConfig {
   limit?: number
   status?: 'draft' | 'published'
   categories?: string[]
+  autoUpdateYouTubeDescription?: boolean
 }
 
 interface PollResult {
@@ -44,6 +46,7 @@ interface PollResult {
   channelId: string
   created: number
   enriched?: number
+  youtubeUpdated?: number
   skipped: number
   failed: number
   error?: string
@@ -174,6 +177,7 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
         limit: Math.min(Math.max(Number(cfg.limit) || 10, 1), 15),
         status: cfg.status === 'draft' ? 'draft' : 'published',
         categoryNames: cfg.categories,
+        autoUpdateYouTubeDescription: cfg.autoUpdateYouTubeDescription !== false,
       })
 
       results.push(result)
@@ -200,12 +204,14 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
 
   const totalCreated = results.reduce((sum, r) => sum + r.created, 0)
   const totalEnriched = results.reduce((sum, r) => sum + (r.enriched || 0), 0)
+  const totalYouTubeUpdated = results.reduce((sum, r) => sum + (r.youtubeUpdated || 0), 0)
   const totalSkipped = results.reduce((sum, r) => sum + r.skipped, 0)
 
   return Response.json({
     connectors: connectors.length,
     totalCreated,
     totalEnriched,
+    totalYouTubeUpdated,
     totalSkipped,
     results,
   })
@@ -222,9 +228,10 @@ async function pollSingleChannel(
     limit: number
     status: 'draft' | 'published'
     categoryNames?: string[]
+    autoUpdateYouTubeDescription?: boolean
   },
 ): Promise<PollResult> {
-  const { connectorId, tenantId, channelId, limit, status, categoryNames } = opts
+  const { connectorId, tenantId, channelId, limit, status, categoryNames, autoUpdateYouTubeDescription = true } = opts
 
   // Fetch the RSS feed (no API key required)
   const feed = await fetchYouTubeChannelFeed(channelId, limit)
@@ -264,6 +271,7 @@ async function pollSingleChannel(
 
   let created = 0
   let enriched = 0
+  let youtubeUpdated = 0
   let skipped = 0
   let failed = 0
   const errors: string[] = []
@@ -406,6 +414,16 @@ async function pollSingleChannel(
             overrideAccess: true,
           })
           enriched++
+
+          // Reciprocal writeback to YouTube video description if OAuth is connected
+          if (autoUpdateYouTubeDescription && video.videoId && reciprocal?.youtubeDescription) {
+            const ytRes = await pushYouTubeVideoDescription(payload, {
+              tenantId: numericTenantId,
+              videoId: video.videoId,
+              description: reciprocal.youtubeDescription,
+            }).catch(() => ({ ok: false, skipped: true }))
+            if (ytRes.ok && !ytRes.skipped) youtubeUpdated++
+          }
         } else {
           skipped++
         }
@@ -486,6 +504,16 @@ async function pollSingleChannel(
         overrideAccess: true,
       })
       created++
+
+      // Reciprocal writeback to YouTube video description if OAuth is connected
+      if (autoUpdateYouTubeDescription && video.videoId && reciprocal?.youtubeDescription) {
+        const ytRes = await pushYouTubeVideoDescription(payload, {
+          tenantId: numericTenantId,
+          videoId: video.videoId,
+          description: reciprocal.youtubeDescription,
+        }).catch(() => ({ ok: false, skipped: true }))
+        if (ytRes.ok && !ytRes.skipped) youtubeUpdated++
+      }
     } catch (err) {
       logCaughtError('youtube-poll/create-post', err)
       errors.push(`${video.videoId}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 180))
@@ -498,6 +526,7 @@ async function pollSingleChannel(
     channelId,
     created,
     enriched,
+    youtubeUpdated,
     skipped,
     failed,
     ...(errors.length ? { errors } : {}),

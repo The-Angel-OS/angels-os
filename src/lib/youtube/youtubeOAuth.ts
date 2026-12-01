@@ -1,0 +1,305 @@
+/**
+ * YouTube Data API v3 OAuth Token Store & Reciprocal Description Writeback
+ *
+ * Zero Postgres schema migrations: stores per-tenant YouTube OAuth refresh tokens
+ * encrypted with AES-256-GCM inside SettingService (`YouTubeOAuth / channel`).
+ *
+ * Powers:
+ *   1. Reciprocal Description & Chapter Sync (`PUT youtube/v3/videos?part=snippet`)
+ *      pushing Angel OS transcript-derived summaries & `00:00` chapters back to YouTube.
+ *   2. Clearwater Step 2 foundation (authenticated `youtube.force-ssl` access for
+ *      private uploads & captions).
+ */
+import type { Payload } from 'payload'
+
+import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
+import { encrypt, safeDecrypt } from '@/utilities/encryption'
+
+export const YOUTUBE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
+
+const ENTITY_YT = 'YouTubeOAuth'
+const ENTITY_YT_ID = 'channel'
+const SETTING_YT = 'tokens'
+
+export interface StoredYouTubeOAuth {
+  connected: boolean
+  refreshTokenEnc: string
+  accessTokenEnc?: string
+  expiresAt?: string
+  connectedEmail?: string
+  channelId?: string
+  channelTitle?: string
+  connectedAt: string
+  updatedAt: string
+}
+
+export interface YouTubeConnectionStatus {
+  connected: boolean
+  connectedEmail?: string
+  channelId?: string
+  channelTitle?: string
+  connectedAt?: string
+}
+
+/**
+ * Guard: returns true if a YouTube description already contains `00:00` chapter
+ * timestamps so automatic writeback never overwrites hand-crafted chapters.
+ */
+export function hasExistingYouTubeChapters(description: string | null | undefined): boolean {
+  if (!description) return false
+  return /(?:^|\n)\s*0?0:00\s+\S/.test(description)
+}
+
+export async function saveYouTubeOAuthTokens(
+  payload: Payload,
+  tenantId: number | string,
+  data: {
+    refreshToken: string
+    accessToken?: string
+    expiresInSec?: number
+    connectedEmail?: string
+    channelId?: string
+    channelTitle?: string
+  },
+): Promise<YouTubeConnectionStatus> {
+  const nowIso = new Date().toISOString()
+  const expiresAt = data.expiresInSec
+    ? new Date(Date.now() + Math.max(60, data.expiresInSec - 60) * 1000).toISOString()
+    : undefined
+
+  const record: StoredYouTubeOAuth = {
+    connected: true,
+    refreshTokenEnc: encrypt(data.refreshToken),
+    ...(data.accessToken ? { accessTokenEnc: encrypt(data.accessToken) } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(data.connectedEmail ? { connectedEmail: data.connectedEmail } : {}),
+    ...(data.channelId ? { channelId: data.channelId } : {}),
+    ...(data.channelTitle ? { channelTitle: data.channelTitle } : {}),
+    connectedAt: nowIso,
+    updatedAt: nowIso,
+  }
+
+  await setJsonSetting(
+    payload,
+    { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+    SETTING_YT,
+    record,
+    { isPrivate: true },
+  )
+
+  return {
+    connected: true,
+    connectedEmail: record.connectedEmail,
+    channelId: record.channelId,
+    channelTitle: record.channelTitle,
+    connectedAt: record.connectedAt,
+  }
+}
+
+export async function getYouTubeConnectionStatus(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<YouTubeConnectionStatus> {
+  try {
+    const raw = await getJsonSetting<StoredYouTubeOAuth>(
+      payload,
+      { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+      SETTING_YT,
+    )
+    if (!raw?.connected || !raw.refreshTokenEnc) return { connected: false }
+    return {
+      connected: true,
+      connectedEmail: raw.connectedEmail,
+      channelId: raw.channelId,
+      channelTitle: raw.channelTitle,
+      connectedAt: raw.connectedAt,
+    }
+  } catch {
+    return { connected: false }
+  }
+}
+
+/**
+ * Returns a fresh YouTube OAuth2 access token for `tenantId`, refreshing via
+ * `oauth2.googleapis.com/token` whenever expired. Returns `null` if not connected.
+ */
+export async function getValidYouTubeAccessToken(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<string | null> {
+  const clientId = process.env.GOOGLE_CLIENT_ID
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET
+  if (!clientId || !clientSecret) return null
+
+  const stored = await getJsonSetting<StoredYouTubeOAuth>(
+    payload,
+    { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+    SETTING_YT,
+  ).catch(() => null)
+
+  if (!stored?.connected || !stored.refreshTokenEnc) return null
+
+  // Reuse cached access token if still valid with >60s margin
+  if (stored.accessTokenEnc && stored.expiresAt) {
+    const expMs = Date.parse(stored.expiresAt)
+    if (Number.isFinite(expMs) && expMs - Date.now() > 60_000) {
+      const dec = safeDecrypt(stored.accessTokenEnc)
+      if (dec) return dec
+    }
+  }
+
+  const refreshToken = safeDecrypt(stored.refreshTokenEnc)
+  if (!refreshToken) return null
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }),
+    signal: AbortSignal.timeout(12_000),
+  })
+
+  if (!res.ok) return null
+  const json = (await res.json()) as { access_token?: string; expires_in?: number }
+  if (!json.access_token) return null
+
+  const updated: StoredYouTubeOAuth = {
+    ...stored,
+    accessTokenEnc: encrypt(json.access_token),
+    expiresAt: new Date(Date.now() + Math.max(60, (json.expires_in || 3600) - 60) * 1000).toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+  await setJsonSetting(
+    payload,
+    { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+    SETTING_YT,
+    updated,
+    { isPrivate: true },
+  ).catch(() => {})
+
+  return json.access_token
+}
+
+/**
+ * Fetches the authenticated user's own YouTube channel ID & title right after OAuth.
+ */
+export async function fetchAuthenticatedYouTubeChannel(
+  accessToken: string,
+): Promise<{ channelId?: string; channelTitle?: string }> {
+  try {
+    const res = await fetch(
+      'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    )
+    if (!res.ok) return {}
+    const json = (await res.json()) as {
+      items?: Array<{ id?: string; snippet?: { title?: string } }>
+    }
+    const first = json.items?.[0]
+    return {
+      channelId: first?.id,
+      channelTitle: first?.snippet?.title,
+    }
+  } catch {
+    return {}
+  }
+}
+
+export interface PushDescriptionResult {
+  ok: boolean
+  skipped?: boolean
+  reason?: string
+}
+
+/**
+ * Safely updates a YouTube video's `snippet.description` (preserving exact `title`,
+ * `categoryId`, `tags`, and `defaultLanguage`). Skips if the video already has
+ * `00:00` chapters unless `force: true`.
+ */
+export async function pushYouTubeVideoDescription(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    videoId: string
+    description: string
+    force?: boolean
+  },
+): Promise<PushDescriptionResult> {
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, skipped: true, reason: 'youtube_not_connected' }
+  }
+
+  // 1. Read current snippet so PUT preserves title, categoryId, tags, and language
+  const listRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(params.videoId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+  if (!listRes.ok) {
+    const txt = await listRes.text().catch(() => '')
+    return { ok: false, reason: `videos.list HTTP ${listRes.status}: ${txt.slice(0, 160)}` }
+  }
+
+  const listJson = (await listRes.json()) as {
+    items?: Array<{
+      id?: string
+      snippet?: {
+        title?: string
+        description?: string
+        categoryId?: string
+        tags?: string[]
+        defaultLanguage?: string
+      }
+    }>
+  }
+  const snippet = listJson.items?.[0]?.snippet
+  if (!snippet?.title || !snippet.categoryId) {
+    return { ok: false, reason: 'video_not_found_or_not_owned' }
+  }
+
+  if (!params.force && hasExistingYouTubeChapters(snippet.description)) {
+    return { ok: true, skipped: true, reason: 'already_has_chapters' }
+  }
+
+  // YouTube max description length is 5,000 chars
+  const cleanDescription = params.description.trim().slice(0, 4950)
+
+  const updateRes = await fetch(
+    'https://www.googleapis.com/youtube/v3/videos?part=snippet',
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: params.videoId,
+        snippet: {
+          title: snippet.title,
+          categoryId: snippet.categoryId,
+          description: cleanDescription,
+          ...(Array.isArray(snippet.tags) ? { tags: snippet.tags } : {}),
+          ...(snippet.defaultLanguage ? { defaultLanguage: snippet.defaultLanguage } : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    },
+  )
+
+  if (!updateRes.ok) {
+    const txt = await updateRes.text().catch(() => '')
+    return { ok: false, reason: `videos.update HTTP ${updateRes.status}: ${txt.slice(0, 180)}` }
+  }
+
+  return { ok: true }
+}

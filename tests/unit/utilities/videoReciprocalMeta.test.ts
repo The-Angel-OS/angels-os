@@ -3,6 +3,7 @@ import {
   buildDeterministicReciprocalMeta,
   formatYouTubeDescription,
 } from '@/utilities/videoReciprocalMeta'
+import { hasExistingYouTubeChapters } from '@/lib/youtube/youtubeOAuth'
 
 describe('Reciprocal YouTube Transcript -> Description & Chapters', () => {
   it('derives timestamped chapters, keywords, and YouTube-ready description deterministically', () => {
@@ -37,5 +38,12 @@ describe('Reciprocal YouTube Transcript -> Description & Chapters', () => {
     expect(desc).toContain('00:00 Intro')
     expect(desc).toContain('03:20 Bay Bridge')
     expect(desc).toContain('Topics: clearwater · drive')
+  })
+
+  it('detects existing YouTube 00:00 chapters so writeback never clobbers manual chapters', () => {
+    expect(hasExistingYouTubeChapters('Chapters:\n00:00 Intro\n02:15 Marina')).toBe(true)
+    expect(hasExistingYouTubeChapters('0:00 Start\n1:30 Bridge')).toBe(true)
+    expect(hasExistingYouTubeChapters('Just a plain description with no timestamps.')).toBe(false)
+    expect(hasExistingYouTubeChapters(null)).toBe(false)
   })
 })
