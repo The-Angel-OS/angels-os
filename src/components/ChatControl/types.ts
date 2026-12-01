@@ -116,6 +116,7 @@ export const DEFAULT_APPLETS: Applet[] = [
   { id: 'polls', label: 'Polls', icon: 'BarChart2' },
   { id: 'notes', label: 'Notes', icon: 'ListTree' },
   { id: 'book', label: 'Read', icon: 'BookOpen' },
+  { id: 'arcade', label: 'Arcade', icon: 'Gamepad2' },
 ]
 
 export type ChatMode = 'minimalist' | 'single-channel' | 'multi-channel' | 'sidebar'

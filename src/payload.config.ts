@@ -230,6 +230,7 @@ import {
   spaceEmailPrefsPostHandler,
   spacesDigestCronHandler,
 } from '@/endpoints/spaces-notifications'
+import { match3GetHandler, match3ScorePostHandler } from '@/endpoints/game-ops'
 import {
   recycleBinListHandler,
   recycleBinRestoreHandler,
@@ -1372,6 +1373,17 @@ export default buildConfig({
       path: '/spaces-ops/digest-cron',
       method: 'get',
       handler: spacesDigestCronHandler,
+    },
+    // Angel OS Arcade — Gardenscapes-Class Fair Match-3 Leaderboard & Progress
+    {
+      path: '/game-ops/match3',
+      method: 'get',
+      handler: match3GetHandler,
+    },
+    {
+      path: '/game-ops/match3/score',
+      method: 'post',
+      handler: match3ScorePostHandler,
     },
     // Oqtane Management Suite #21.4 — Recycle Bin (Dr. Crusher's Healing Wand)
     {

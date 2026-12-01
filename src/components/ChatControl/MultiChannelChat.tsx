@@ -23,6 +23,7 @@ import { TaskBoard } from './applets/TaskBoard'
 import { PollsBoard } from './applets/PollsBoard'
 import { NotesTree } from './applets/NotesTree'
 import { BookViewer } from './applets/BookViewer'
+import { Match3Game } from '@/components/games/Match3Game'
 import { useIsMobile } from '@/utilities/useMediaQuery'
 import type { ChatControlProps, ChatChannel, ChatMessage } from './types'
 import { DEFAULT_APPLETS } from './types'
@@ -1066,6 +1067,18 @@ export function MultiChannelChat({
             spaceId={activeSpaceId}
             title={activeChannelData?.name || activeChannel}
           />
+        ) : activeApplet === 'arcade' ? (
+          <div className="flex-1 overflow-y-auto bg-background/60 py-2">
+            <Match3Game
+              spaceId={activeSpaceId}
+              channelSlug={activeChannel}
+              compact
+              onShareScore={(msg) => {
+                sendMessage(msg)
+                setActiveApplet('chat')
+              }}
+            />
+          </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
             Applet &ldquo;{activeApplet}&rdquo; is not yet available.

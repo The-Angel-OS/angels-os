@@ -39,6 +39,7 @@ import { PricingLadderSection } from '@/components/home/PricingLadderSection'
 import { CreatorCtaBanner } from '@/components/home/CreatorCtaBanner'
 import { UniversalArchetypesSection } from '@/components/home/UniversalArchetypesSection'
 import { WhySpacesComparison } from '@/components/home/WhySpacesComparison'
+import { Match3Game } from '@/components/games/Match3Game'
 import { EditableBlockChrome } from '@/components/EditMode/EditableBlockChrome'
 import { toKebabCase } from '@/utilities/toKebabCase'
 import React, { Fragment } from 'react'
@@ -170,6 +171,18 @@ export const RenderBlocks: React.FC<{
             (normalizedName === 'why-spaces-comparison' || normalizedName === 'why-angel-os')
           ) {
             return <WhySpacesComparison key={index} />
+          }
+          if (
+            blockType === 'content' &&
+            (normalizedName === 'match3-arcade' || normalizedName === 'sanctuary-match3')
+          ) {
+            return (
+              <section key={index} className="py-10">
+                <div className="container mx-auto px-3">
+                  <Match3Game title="Sanctuary Match-3" />
+                </div>
+              </section>
+            )
           }
 
           // Sprint F Creator Platform Zero-Migration Directives:
