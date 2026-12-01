@@ -111,6 +111,14 @@ export interface ResolutionStep {
   scoreDelta: number
   combo: number
   rainbowSpawnedAt: Coord | null
+  /** Snapshot right before clearing/popping this wave (for Canvas pop/blast animation). */
+  gridBeforePop: Cell[][]
+  /** Snapshot right after gravity + refill for this wave (for Canvas bounce-drop tweening). */
+  gridAfterDrop: Cell[][]
+  /** Running totals after this wave so the HUD ticks up wave-by-wave! */
+  scoreAfter: number
+  rainbowChargeAfter: number
+  objectivesAfter: LevelObjective[]
 }
 
 // ---------------------------------------------------------------------------
@@ -875,6 +883,7 @@ export function executePlayerMove(
 
     if (groups.length === 0 && initialTriggerBoosters.length === 0) break
 
+    const gridBeforePop = cloneGrid(state.grid)
     const nextCombo = state.combo + 1
     const clearSet = new Map<string, Coord>()
     const damagedCrates: Coord[] = []
@@ -1025,6 +1034,14 @@ export function executePlayerMove(
       totalScore: nextScore,
     })
 
+    state = applyGravityAndRefill({
+      ...state,
+      score: nextScore,
+      combo: nextCombo,
+      rainbowCharge: nextCharge,
+      objectives: nextObjectives,
+    })
+
     steps.push({
       cleared: Array.from(clearSet.values()),
       blasts,
@@ -1034,14 +1051,11 @@ export function executePlayerMove(
       scoreDelta,
       combo: nextCombo,
       rainbowSpawnedAt,
-    })
-
-    state = applyGravityAndRefill({
-      ...state,
-      score: nextScore,
-      combo: nextCombo,
-      rainbowCharge: nextCharge,
-      objectives: nextObjectives,
+      gridBeforePop,
+      gridAfterDrop: cloneGrid(state.grid),
+      scoreAfter: nextScore,
+      rainbowChargeAfter: nextCharge,
+      objectivesAfter: nextObjectives.map((o) => ({ ...o })),
     })
   }
 
