@@ -16,11 +16,11 @@ import {
 } from '@/utilities/spacesNotifications'
 
 describe('Editable Scheduled Jobs Engine', () => {
-  it('registers spaces-digest and hourly youtube-poll in registry', () => {
+  it('registers spaces-digest and daily youtube-poll in registry', () => {
     const yt = getScheduledJobDef('youtube-poll')
     const digest = getScheduledJobDef('spaces-digest')
-    expect(yt?.defaultIntervalMinutes).toBe(60)
-    expect(yt?.scheduleLabel).toBe('Hourly')
+    expect(yt?.defaultIntervalMinutes).toBe(1440)
+    expect(yt?.scheduleLabel).toBe('Daily')
     expect(digest?.defaultIntervalMinutes).toBe(1440)
     expect(digest?.endpointPath).toBe('/api/spaces-ops/digest-cron')
   })
@@ -73,9 +73,9 @@ describe('Editable Scheduled Jobs Engine', () => {
 
   it('computes buildJobView with custom schedule flags', () => {
     const def = getScheduledJobDef('youtube-poll')!
-    const view = buildJobView(def, { ...defaultJobState(def), intervalMinutes: 1440 })
-    expect(view.effectiveIntervalMinutes).toBe(1440)
-    expect(view.scheduleLabel).toBe('Daily')
+    const view = buildJobView(def, { ...defaultJobState(def), intervalMinutes: 360 })
+    expect(view.effectiveIntervalMinutes).toBe(360)
+    expect(view.scheduleLabel).toBe('Every 6 hours')
     expect(view.isCustomSchedule).toBe(true)
   })
 })

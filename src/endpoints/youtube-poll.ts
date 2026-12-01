@@ -21,6 +21,8 @@ import type { Payload, PayloadHandler, Where } from 'payload'
 import { findAllConnectors } from '@/utilities/resolveConnector'
 import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpers'
 import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
+import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
+import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
 import { logCaughtError } from '@/utilities/logError'
 import {
   createLexicalContent,
@@ -41,6 +43,7 @@ interface PollResult {
   connectorId: string
   channelId: string
   created: number
+  enriched?: number
   skipped: number
   failed: number
   error?: string
@@ -196,11 +199,13 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
   }
 
   const totalCreated = results.reduce((sum, r) => sum + r.created, 0)
+  const totalEnriched = results.reduce((sum, r) => sum + (r.enriched || 0), 0)
   const totalSkipped = results.reduce((sum, r) => sum + r.skipped, 0)
 
   return Response.json({
     connectors: connectors.length,
     totalCreated,
+    totalEnriched,
     totalSkipped,
     results,
   })
@@ -258,14 +263,50 @@ async function pollSingleChannel(
   }
 
   let created = 0
+  let enriched = 0
   let skipped = 0
   let failed = 0
   const errors: string[] = []
   const numericTenantId =
     typeof tenantId === 'string' && /^\d+$/.test(tenantId) ? Number(tenantId) : tenantId
 
+  const buildVideoContentBlock = (
+    cleanTitle: string,
+    channelName: string | undefined,
+    sourceUrl: string,
+    rawDescription: string | undefined,
+    reciprocal: ReciprocalVideoMeta | null,
+  ) => {
+    const nodes = [
+      createHeadingNode(cleanTitle, 'h2'),
+      createParagraphNode(
+        reciprocal?.summary ||
+          `From ${channelName || 'YouTube'} · Watch on YouTube: ${sourceUrl}`,
+      ),
+    ]
+    if (reciprocal && reciprocal.chapters.length >= 2) {
+      nodes.push(createHeadingNode('Chapters & Timestamps', 'h3'))
+      nodes.push(
+        createParagraphNode(
+          reciprocal.chapters.map((c) => `${c.timestamp} — ${c.label}`).join('\n'),
+        ),
+      )
+    }
+    if (reciprocal && reciprocal.keywords.length > 0) {
+      nodes.push(createParagraphNode(`Topics: ${reciprocal.keywords.join(' · ')}`))
+    }
+    if (rawDescription && (!reciprocal || !reciprocal.summary.includes(rawDescription.slice(0, 30)))) {
+      nodes.push(createParagraphNode(rawDescription))
+    }
+    return {
+      blockType: 'content',
+      columns: [{ size: 'full', richText: createLexicalContent(nodes) }],
+    }
+  }
+
   for (const video of feed) {
     // Deduplication: tenant-scoped check on sourceUrl OR videoId substring
+    let existingDoc: any = null
     try {
       const existing = await (payload as any).find({
         collection: 'posts',
@@ -281,22 +322,101 @@ async function pollSingleChannel(
           ],
         } as Where,
         limit: 1,
+        depth: 0,
         overrideAccess: true,
       })
 
-      if (existing.docs[0]) {
-        skipped++
-        continue
-      }
+      existingDoc = existing.docs?.[0] || null
     } catch {
       // If dedup check fails, skip this video to avoid duplicates
       skipped++
       continue
     }
 
-    // Create the post
+    const cleanTitle = (video.title || `Video: ${video.videoId}`).trim().slice(0, 140)
+
+    // If the post already exists, check if it is missing a Transcript block (or still has
+    // a redundant legacy `video` block) and backfill transcript + reciprocal chapters!
+    if (existingDoc) {
+      const existingLayout: Array<Record<string, any>> = Array.isArray(existingDoc.layout)
+        ? existingDoc.layout
+        : []
+      const hasTranscript = existingLayout.some((b) => b?.blockType === 'transcript')
+      const hasRedundantVideo = existingLayout.some((b) => b?.blockType === 'video')
+
+      if (hasTranscript && !hasRedundantVideo) {
+        skipped++
+        continue
+      }
+
+      try {
+        let transcriptBlock: Record<string, any> | null = null
+        let reciprocal: ReciprocalVideoMeta | null = null
+        if (!hasTranscript && video.videoId) {
+          const fetched = await fetchYouTubeTranscript(video.videoId).catch(() => null)
+          if (fetched && fetched.status === 'ok' && fetched.segments.length > 0) {
+            reciprocal = await generateReciprocalVideoMeta({
+              title: cleanTitle,
+              channelName: video.channelName,
+              description: video.description || fetched.description,
+              segments: fetched.segments,
+              fullText: fetched.fullText,
+            }).catch(() => null)
+            transcriptBlock = {
+              blockType: 'transcript',
+              heading: 'Full Video Transcript',
+              videoUrl: video.sourceUrl,
+              sourceLabel: fetched.sourceLabel || 'YouTube Captions',
+              language: fetched.language || 'en',
+              defaultCollapsed: true,
+              enableSearch: true,
+              wordCount: fetched.wordCount,
+              durationLabel: fetched.durationLabel || undefined,
+              segments: fetched.segments,
+              fullText: fetched.fullText,
+            }
+          }
+        }
+
+        if (transcriptBlock || hasRedundantVideo) {
+          const cleanedLayout = existingLayout.filter((b) => b?.blockType !== 'video')
+          if (reciprocal && cleanedLayout.length > 0 && cleanedLayout[0]?.blockType === 'content') {
+            cleanedLayout[0] = buildVideoContentBlock(
+              cleanTitle,
+              video.channelName,
+              video.sourceUrl,
+              video.description,
+              reciprocal,
+            )
+          }
+          if (transcriptBlock) cleanedLayout.push(transcriptBlock)
+
+          const patch: Record<string, any> = { layout: cleanedLayout }
+          if (reciprocal?.summary) {
+            patch.meta = {
+              ...(existingDoc.meta || {}),
+              description: reciprocal.summary.slice(0, 160),
+            }
+          }
+
+          await (payload as any).update({
+            collection: 'posts',
+            id: existingDoc.id,
+            data: patch,
+            overrideAccess: true,
+          })
+          enriched++
+        } else {
+          skipped++
+        }
+      } catch {
+        skipped++
+      }
+      continue
+    }
+
+    // Create new post (NO redundant `video` block — PostHero frames `sourceType: 'youtube'` + `sourceUrl`)
     try {
-      const cleanTitle = (video.title || `Video: ${video.videoId}`).trim().slice(0, 140)
       const baseSlug = cleanTitle
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
@@ -304,6 +424,46 @@ async function pollSingleChannel(
         .slice(0, 64)
       const vidSuffix = (video.videoId || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 11)
       const slug = [baseSlug || 'video', vidSuffix].filter(Boolean).join('-')
+
+      // Best-effort transcript fetch + reciprocal timestamped chapters/navigational clues
+      let transcriptBlock: Record<string, any> | null = null
+      let reciprocal: ReciprocalVideoMeta | null = null
+      if (video.videoId) {
+        const fetched = await fetchYouTubeTranscript(video.videoId).catch(() => null)
+        if (fetched && fetched.status === 'ok' && fetched.segments.length > 0) {
+          reciprocal = await generateReciprocalVideoMeta({
+            title: cleanTitle,
+            channelName: video.channelName,
+            description: video.description || fetched.description,
+            segments: fetched.segments,
+            fullText: fetched.fullText,
+          }).catch(() => null)
+          transcriptBlock = {
+            blockType: 'transcript',
+            heading: 'Full Video Transcript',
+            videoUrl: video.sourceUrl,
+            sourceLabel: fetched.sourceLabel || 'YouTube Captions',
+            language: fetched.language || 'en',
+            defaultCollapsed: true,
+            enableSearch: true,
+            wordCount: fetched.wordCount,
+            durationLabel: fetched.durationLabel || undefined,
+            segments: fetched.segments,
+            fullText: fetched.fullText,
+          }
+        }
+      }
+
+      const layout: Array<Record<string, any>> = [
+        buildVideoContentBlock(
+          cleanTitle,
+          video.channelName,
+          video.sourceUrl,
+          video.description,
+          reciprocal,
+        ),
+      ]
+      if (transcriptBlock) layout.push(transcriptBlock)
 
       const postData: Record<string, any> = {
         title: cleanTitle,
@@ -313,30 +473,8 @@ async function pollSingleChannel(
         sourceUrl: video.sourceUrl,
         sourceType: 'youtube',
         publishedOn: video.publishedAt || new Date().toISOString(),
-        layout: [
-          {
-            blockType: 'video',
-            videoUrl: video.sourceUrl,
-            caption: cleanTitle,
-          },
-          {
-            blockType: 'content',
-            columns: [
-              {
-                size: 'full',
-                richText: createLexicalContent([
-                  createHeadingNode(cleanTitle, 'h2'),
-                  createParagraphNode(
-                    `From ${video.channelName || 'YouTube'} · Watch on YouTube: ${video.sourceUrl}`,
-                  ),
-                  ...(video.description
-                    ? [createParagraphNode(video.description)]
-                    : []),
-                ]),
-              },
-            ],
-          },
-        ],
+        layout,
+        ...(reciprocal?.summary ? { meta: { description: reciprocal.summary.slice(0, 160) } } : {}),
         tenant: numericTenantId,
       }
 
@@ -355,5 +493,13 @@ async function pollSingleChannel(
     }
   }
 
-  return { connectorId, channelId, created, skipped, failed, ...(errors.length ? { errors } : {}) }
+  return {
+    connectorId,
+    channelId,
+    created,
+    enriched,
+    skipped,
+    failed,
+    ...(errors.length ? { errors } : {}),
+  }
 }
