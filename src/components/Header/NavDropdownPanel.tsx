@@ -26,18 +26,20 @@ interface NavDropdownPanelProps {
   isActive: (url?: string | null) => boolean
   /** Max items rendered before user types a filter query (keeps tall menus clean). */
   defaultVisibleCount?: number
-  /** Minimum child count required to show the inline search bar. */
+  /** Optional override for minimum child count required to show the inline search bar. Defaults to overflow (`> defaultVisibleCount`). */
   searchThreshold?: number
+  /** Omit the top "All <Parent>" row (e.g. for the synthetic "More" overflow menu). */
+  hideParentHeader?: boolean
 }
 
 /**
- * Filterable single-scroll dropdown panel for Header menus (Posts, Episodes, Shop, Home).
+ * Filterable single-scroll dropdown panel for Header menus (Posts, Episodes, Shows, Shop, Home, More).
  *
  * - Eliminates nested double scrollbars (outer wrapper is overflow-hidden; single
  *   inner list scrolls smoothly at max-h-[340px]).
  * - Preserves 36x36 rounded thumbnails and Members-only pills.
- * - Shows an instant filter input when a menu has 6+ items, searching across all
- *   loaded items without a network round-trip.
+ * - Shows an instant filter input as overflow whenever a menu exceeds `defaultVisibleCount`,
+ *   searching across all loaded items without a network round-trip.
  */
 export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
   parentItem,
@@ -45,7 +47,8 @@ export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
   resolveHref,
   isActive,
   defaultVisibleCount = 8,
-  searchThreshold = 6,
+  searchThreshold,
+  hideParentHeader = false,
 }) => {
   const [query, setQuery] = useState('')
   const trimmed = query.trim().toLowerCase()
@@ -54,7 +57,11 @@ export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
     () => childrenItems.some((c) => Boolean(c.image)),
     [childrenItems],
   )
-  const showSearch = childrenItems.length >= searchThreshold
+  // Search appears automatically as overflow whenever a menu exceeds the visible item cap.
+  const showSearch =
+    typeof searchThreshold === 'number'
+      ? childrenItems.length >= searchThreshold
+      : childrenItems.length > defaultVisibleCount
 
   const filteredChildren = useMemo(() => {
     if (!trimmed) return childrenItems.slice(0, defaultVisibleCount)
@@ -68,7 +75,12 @@ export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
   const parentHref = resolveHref(parentItem.link)
   const parentLabel = parentItem.link?.label || 'All'
   const searchArchiveHref =
-    trimmed && (parentHref === '/posts' || parentHref === '/shows' || parentHref === '/videos' || parentHref === '/shop')
+    trimmed &&
+    (parentHref === '/posts' ||
+      parentHref === '/shows' ||
+      parentHref === '/videos' ||
+      parentHref === '/episodes' ||
+      parentHref === '/shop')
       ? `${parentHref}?q=${encodeURIComponent(query.trim())}`
       : parentHref
 
@@ -115,8 +127,8 @@ export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
 
       {/* Single clean scroll container — no nested double sliders */}
       <ul className="flex flex-col gap-0.5 p-1.5 max-h-[340px] overflow-y-auto overscroll-contain">
-        {/* Top parent link (only when not actively filtering) */}
-        {!trimmed && (
+        {/* Top parent link (only when not actively filtering and not hidden) */}
+        {!trimmed && !hideParentHeader && (
           <li className="border-b border-border/50 pb-1 mb-0.5">
             <NavigationMenuLink
               asChild
@@ -197,13 +209,15 @@ export const NavDropdownPanel: React.FC<NavDropdownPanelProps> = ({
           <span>
             Showing {defaultVisibleCount} of {childrenItems.length}
           </span>
-          <Link
-            href={parentHref}
-            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-          >
-            View all
-            <ArrowRight className="h-3 w-3" />
-          </Link>
+          {!hideParentHeader && (
+            <Link
+              href={parentHref}
+              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+            >
+              View all
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
         </div>
       )}
     </div>

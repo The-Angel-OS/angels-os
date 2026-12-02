@@ -7,7 +7,7 @@ import { headers } from 'next/headers'
 import { getTenantCachedDoc } from '@/utilities/getTenantCachedDoc'
 import { injectPagesUnderHome, ALWAYS_PROMOTED_PAGE_SLUGS, type PageLite } from '@/utilities/pagesNav'
 import { resolveViewerStanding, isPageViewable } from '@/utilities/pageAccess'
-import { injectPostsUnderNav, injectEpisodesUnderNav, isEpisodesItem, isPostsItem, type PostLite } from '@/utilities/postsNav'
+import { injectPostsUnderNav, injectEpisodesUnderNav, isEpisodesItem, isPostsItem, isVideoPostUrl, type PostLite } from '@/utilities/postsNav'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
 import { injectProductsUnderNav, isShopItem, type ProductLite, DEFAULT_SHOP_DROPDOWN_COUNT } from '@/utilities/productsNav'
 import { injectEventsUnderNav, type EventLite, DEFAULT_EVENTS_DROPDOWN_COUNT } from '@/utilities/eventsNav'
@@ -150,12 +150,16 @@ export async function Header({ tenant }: Props) {
           parent: p.parent as PageLite['parent'],
         }))
 
-      // Fast counts + capped preview queries (max 8) rather than fetching 1000 posts on every render.
+      // Fast counts + capped preview queries rather than fetching 1000 posts on every render.
+      // Match actual video URLs only — never treat YouTube Community text posts (`youtube.com/post/...`) as videos.
       const videoPostWhere: Where = {
         or: [
           { sourceType: { in: ['youtube', 'vimeo'] } },
-          { sourceUrl: { like: 'youtube.com' } },
-          { sourceUrl: { like: 'youtu.be' } },
+          { sourceUrl: { like: 'youtube.com/watch' } },
+          { sourceUrl: { like: 'youtube.com/shorts/' } },
+          { sourceUrl: { like: 'youtube.com/live/' } },
+          { sourceUrl: { like: 'youtu.be/' } },
+          { sourceUrl: { like: 'vimeo.com/' } },
         ] as Where[],
       }
       const [totalPostsRes, videoPostsCountRes] = await Promise.all([
@@ -184,12 +188,10 @@ export async function Header({ tenant }: Props) {
       // Platform portal uses clean Patreon-style top nav without auto-injecting Episodes
       // just because an announcement post embeds a YouTube video.
       hasEpisodes = isPlatformTenant ? false : videoPostsCountRes.totalDocs > 0
-      hasPosts = totalPostsRes.totalDocs > videoPostsCountRes.totalDocs
+      // Videos/Shows/Episodes are all Posts — if any published posts exist, Posts is active.
+      hasPosts = totalPostsRes.totalDocs > 0
 
       const storedNavItems = (header as { navItems?: Array<{ children?: unknown[] }> }).navItems || []
-      const episodesNavHasChildren = storedNavItems.some(
-        (item) => isEpisodesItem(item) && Array.isArray(item.children) && item.children.length > 0,
-      )
       const postsNavHasChildren = storedNavItems.some(
         (item) => isPostsItem(item) && Array.isArray(item.children) && item.children.length > 0,
       )
@@ -210,7 +212,7 @@ export async function Header({ tenant }: Props) {
       }
 
       const [episodeRes, postRes] = await Promise.all([
-        hasEpisodes && !episodesNavHasChildren
+        hasEpisodes
           ? payload.find({
               collection: 'posts',
               where: {
@@ -267,8 +269,8 @@ export async function Header({ tenant }: Props) {
         access: p.access,
       }))
 
-      const postList: PostLite[] = (postRes.docs as NavPostRow[])
-        .filter((p) => !p.sourceUrl?.includes('youtube.com') && !p.sourceUrl?.includes('youtu.be'))
+      const nonVideoPostList: PostLite[] = (postRes.docs as NavPostRow[])
+        .filter((p) => !isVideoPostUrl(p.sourceUrl))
         .slice(0, 30)
         .map((p) => ({
           slug: p.slug,
@@ -276,6 +278,10 @@ export async function Header({ tenant }: Props) {
           image: thumb(p.meta?.image, p.sourceUrl),
           access: p.access,
         }))
+
+      // Videos/Shows/Episodes ARE Posts: if a portal has no non-video posts yet,
+      // populate the Posts dropdown with its latest published episodes so Posts never becomes a dead link.
+      const postList: PostLite[] = nonVideoPostList.length > 0 ? nonVideoPostList : episodeList
 
       // Top products → Shop dropdown, each with its first gallery image as a
       // thumbnail. Defaults to the top N (configurable via DEFAULT_SHOP_DROPDOWN_COUNT);
@@ -338,11 +344,15 @@ export async function Header({ tenant }: Props) {
       if (hasEpisodes && !navItems.some(isEpisodesItem)) {
         navItems.push({ id: 'episodes', link: { type: 'custom', label: 'Episodes', url: '/episodes' } })
       }
+      if (hasPosts && !navItems.some(isPostsItem)) {
+        navItems.push({ id: 'posts', link: { type: 'custom', label: 'Posts', url: '/posts' } })
+      }
       if (hasProducts && !navItems.some(isShopItem)) {
         navItems.push({ id: 'shop', link: { type: 'custom', label: 'Shop', url: '/shop' } })
       }
 
-      navItems = injectEpisodesUnderNav(navItems, episodeList, { max: 30, skipIfHasChildren: true })
+      // Append latest episodes even when Shows/Videos has authored category links (merges below categories)
+      navItems = injectEpisodesUnderNav(navItems, episodeList, { max: 30, skipIfHasChildren: false })
       navItems = injectPostsUnderNav(navItems, postList, { max: 30, skipIfHasChildren: true })
       navItems = injectProductsUnderNav(navItems, productList, { max: 30 })
       navItems = injectEventsUnderNav(navItems, eventList)

@@ -516,25 +516,14 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
                       <NavigationMenuTrigger className={cn(navigationMenuTriggerStyle(), navItemClass)}>
                         More
                       </NavigationMenuTrigger>
-                      <NavigationMenuContent>
-                        <ul className="grid w-56 gap-0.5 p-2 text-start">
-                          {overflowItems.map((item) => (
-                            <li key={item.id}>
-                              <NavigationMenuLink
-                                asChild
-                                active={isActive(item.link.url)}
-                                className="block rounded-md px-3 py-2 text-xs font-medium uppercase tracking-wider text-start"
-                              >
-                                <Link
-                                  href={resolveHref(item.link)}
-                                  {...(item.link.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                                >
-                                  {item.link.label}
-                                </Link>
-                              </NavigationMenuLink>
-                            </li>
-                          ))}
-                        </ul>
+                      <NavigationMenuContent className="p-0 overflow-hidden">
+                        <NavDropdownPanel
+                          parentItem={{ id: 'more', link: { type: 'custom', label: 'More', url: '#' } }}
+                          childrenItems={overflowItems}
+                          resolveHref={resolveHref}
+                          isActive={isActive}
+                          hideParentHeader
+                        />
                       </NavigationMenuContent>
                     </NavigationMenuItem>
                   )}

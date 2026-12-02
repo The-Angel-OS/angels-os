@@ -23,6 +23,7 @@ import { createDefaultTenantPages } from '@/utilities/createDefaultTenantPages'
 import { createDefaultTenantNavigation } from '@/utilities/createDefaultTenantNavigation'
 import { ensureTenantSpaces } from '@/utilities/ensureTenantSpaces'
 import { ensureTenantDefaults } from '@/utilities/ensureTenantDefaults'
+import { setNavOverrides } from '@/utilities/navOverrides'
 import {
   createLexicalContent,
   createHeadingNode,
@@ -295,6 +296,18 @@ async function setupMlbPhase1Nav(payload: Payload, tenantId: number | string) {
     headerId = created.id
     headerAction = 'created'
   }
+
+  // Sync navOverrides so stale maxInline:0 overrides never bury Shows/Database/Shop in More
+  await setNavOverrides(
+    payload,
+    tenantId,
+    {
+      hidden: ['/works', '/federation/discover', '/book'],
+      pinned: ['/', '/shows', '/posts', '/database', '/shop', '/dashboard/spaces'],
+      maxInline: 6,
+    },
+    { replace: true },
+  )
 
   return {
     categories,

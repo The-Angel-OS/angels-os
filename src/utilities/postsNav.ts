@@ -18,6 +18,25 @@ export interface PostLite {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NavItem = any
 
+/**
+ * True when a URL points to an actual video (YouTube watch/shorts/live/embed, youtu.be, Vimeo).
+ * Crucially returns FALSE for YouTube Community text posts (`youtube.com/post/...`),
+ * which are written social posts rather than video episodes.
+ */
+export function isVideoPostUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false
+  const lower = url.toLowerCase()
+  if (lower.includes('youtube.com/post/')) return false
+  return (
+    lower.includes('youtube.com/watch') ||
+    lower.includes('youtube.com/shorts/') ||
+    lower.includes('youtube.com/live/') ||
+    lower.includes('youtube.com/embed/') ||
+    lower.includes('youtu.be/') ||
+    lower.includes('vimeo.com/')
+  )
+}
+
 export const isEpisodesItem = (item: NavItem): boolean => {
   const link = item?.link
   const url = link?.url?.toLowerCase()

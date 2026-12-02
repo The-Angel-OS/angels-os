@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { injectPostsUnderNav, injectEpisodesUnderNav } from '@/utilities/postsNav'
+import { injectPostsUnderNav, injectEpisodesUnderNav, isVideoPostUrl } from '@/utilities/postsNav'
 
 const item = (label: string, url: string, extra: Record<string, unknown> = {}) => ({
   id: url,
@@ -86,5 +86,19 @@ describe('postsNav.injectEpisodesUnderNav', () => {
     )
     expect(outShows[0].children).toEqual(authoredShows)
     expect(outVideos[0].children).toEqual(authoredVideos)
+  })
+})
+
+describe('postsNav.isVideoPostUrl', () => {
+  it('matches actual YouTube/Vimeo video URLs and NEVER treats YouTube Community /post/ URLs as videos', () => {
+    expect(isVideoPostUrl('https://www.youtube.com/watch?v=gyf7S27j2NQ')).toBe(true)
+    expect(isVideoPostUrl('https://www.youtube.com/shorts/abc123')).toBe(true)
+    expect(isVideoPostUrl('https://www.youtube.com/live/xyz789')).toBe(true)
+    expect(isVideoPostUrl('https://youtu.be/gyf7S27j2NQ')).toBe(true)
+    expect(isVideoPostUrl('https://vimeo.com/123456')).toBe(true)
+    // Crucial regression guard: YouTube Community text posts belong in Posts, not Videos
+    expect(isVideoPostUrl('https://www.youtube.com/post/Ugkxhu3Zr-j7HoUVYXD8gB5btsC3OYHK4xBz')).toBe(false)
+    expect(isVideoPostUrl('https://spacesangels.com/posts/hello')).toBe(false)
+    expect(isVideoPostUrl(null)).toBe(false)
   })
 })
