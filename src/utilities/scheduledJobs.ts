@@ -41,6 +41,8 @@ export interface ScheduledJobDef {
   endpointPath: string
   method: 'GET' | 'POST'
   defaultEnabled: boolean
+  /** When true, suppress AI Bus `scheduler` posts on zero-work ticks (errors always report). */
+  quietOnNoop?: boolean
 }
 
 export interface ScheduledJobState {
@@ -140,6 +142,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/sequence-ops/tick',
     method: 'POST',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'youtube-poll',
@@ -173,6 +176,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/email/poll',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'connector-health-cron',
@@ -184,6 +188,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/connector-ops/health',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'events-complete-cron',
@@ -195,6 +200,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/event-ops/complete',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'heal-stalled-messages',
@@ -206,6 +212,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/message-ops/heal-stalled',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'federation-heartbeat',
@@ -217,6 +224,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/federation/heartbeat-cron',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'notifications-poll',
@@ -228,6 +236,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/notifications/poll',
     method: 'GET',
     defaultEnabled: true,
+    quietOnNoop: true,
   },
   {
     id: 'verify-onboarding',
@@ -262,7 +271,55 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     method: 'GET',
     defaultEnabled: true,
   },
+  {
+    id: 'chronicler-batch',
+    name: 'Chronicler Transcript Batcher',
+    description: 'Processes pending YouTube transcripts into the Time+Geo Fact Ledger in safe batches (paused by default).',
+    category: 'content',
+    scheduleLabel: 'Every 30 min',
+    defaultIntervalMinutes: 30,
+    endpointPath: '/api/provision-ops/chronicle/cron-tick',
+    method: 'POST',
+    defaultEnabled: false,
+    quietOnNoop: true,
+  },
 ] as const
+
+const NOOP_COUNTER_KEYS = [
+  'processed',
+  'sent',
+  'healed',
+  'synced',
+  'created',
+  'updated',
+  'completed',
+  'imported',
+  'dispatched',
+  'facts',
+  'enrolled',
+  'expired',
+  'count',
+  'totalProcessed',
+] as const
+
+/**
+ * Detect whether a scheduled job JSON response indicates a zero-work tick.
+ * Used with `quietOnNoop` so high-frequency watchdogs don't flood AI Bus -> scheduler.
+ */
+export function isJobResponseNoop(body: Record<string, unknown> | null | undefined): boolean {
+  if (!body || typeof body !== 'object') return false
+  if (body.skipped === true || body.noop === true) return true
+  if (typeof body.errors === 'number' && body.errors > 0) return false
+  let foundCounter = false
+  for (const key of NOOP_COUNTER_KEYS) {
+    const val = body[key]
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      foundCounter = true
+      if (val > 0) return false
+    }
+  }
+  return foundCounter
+}
 
 export function getScheduledJobDef(jobId: string): ScheduledJobDef | undefined {
   return SCHEDULED_JOBS_REGISTRY.find((j) => j.id === jobId)

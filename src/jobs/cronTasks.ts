@@ -21,6 +21,7 @@
 import type { PayloadRequest, TaskConfig } from 'payload'
 import type { PayloadHandler } from 'payload'
 
+import { chronicleCronTickHandler } from '@/endpoints/chronicle-ops'
 import { connectorHealthCronHandler } from '@/endpoints/connector-health-cron'
 import { eventsCompleteCronHandler } from '@/endpoints/events-complete-cron'
 import { federationHeartbeatCronHandler } from '@/endpoints/federation-heartbeat-cron'
@@ -34,11 +35,16 @@ import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
 import { getSetting, setSetting } from '@/services/SettingService'
 import {
+  formatDurationMs,
   getScheduledJobDef,
+  isJobResponseNoop,
   parseJobState,
   shouldRunJobNow,
   summarizeJobResponse,
 } from '@/utilities/scheduledJobs'
+import { AI_BUS_SPACE_SLUG } from '@/utilities/ensureSystemSpace'
+import { createSystemActionContent } from '@/utilities/messageContent'
+import { logError } from '@/utilities/logError'
 
 /** One queue. The per-task `schedule` below is what actually spaces them out. */
 export const CRON_QUEUE = 'cron'
@@ -59,6 +65,103 @@ const CRON_SLUG_TO_JOB_ID: Record<string, string> = {
  * prototype chain (payload, transactionID, locale, …) and we only shadow the two
  * things the handlers read off the HTTP layer.
  */
+/**
+ * Post a concise completion summary to the AI Bus `scheduler` channel.
+ * Lazily ensures the `scheduler` channel row exists on the AI Bus space; strictly non-fatal.
+ */
+async function emitSchedulerReport(
+  req: PayloadRequest,
+  opts: {
+    tenantId: number | string
+    jobId: string
+    jobName: string
+    durationMs: number
+    summary: string
+    body: Record<string, unknown>
+  },
+): Promise<void> {
+  try {
+    const spaces = await req.payload.find({
+      collection: 'spaces',
+      where: {
+        and: [
+          { tenant: { equals: opts.tenantId } },
+          { slug: { equals: AI_BUS_SPACE_SLUG } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const aiBusSpace = spaces.docs?.[0]
+    if (!aiBusSpace) return
+
+    const existingCh = await req.payload.find({
+      collection: 'channels',
+      where: {
+        and: [
+          { space: { equals: aiBusSpace.id } },
+          { slug: { equals: 'scheduler' } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    let channelId: number | string | undefined = existingCh.docs?.[0]?.id
+    if (!channelId) {
+      const created = await req.payload.create({
+        collection: 'channels',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        data: {
+          name: 'Scheduler',
+          slug: 'scheduler',
+          description: 'Scheduled job run reports — cron completions and batch progress',
+          type: 'general',
+          isDefault: false,
+          space: aiBusSpace.id,
+          tenant: opts.tenantId as number,
+        } as any,
+        overrideAccess: true,
+      })
+      channelId = created.id
+    }
+
+    const line = `⏱️ **${opts.jobName}** (\`${opts.jobId}\`) completed in ${formatDurationMs(opts.durationMs)} — ${opts.summary}`
+    const content = createSystemActionContent(line, {
+      type: 'scheduler_report',
+      jobId: opts.jobId,
+      jobName: opts.jobName,
+      durationMs: opts.durationMs,
+      summary: opts.summary,
+      output: opts.body,
+    })
+
+    await req.payload.create({
+      collection: 'messages',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      data: {
+        content,
+        space: aiBusSpace.id,
+        channel: 'scheduler',
+        channelRef: channelId,
+        messageType: 'system',
+        visibility: 'tenant',
+        priority: 'normal',
+        metadata: {
+          source: `cron/${opts.jobId}`,
+          jobId: opts.jobId,
+          durationMs: opts.durationMs,
+        },
+        tenant: opts.tenantId as number,
+      } as any,
+      overrideAccess: true,
+    })
+  } catch {
+    // Non-fatal — never fail a completed cron job because AI Bus reporting errored
+  }
+}
+
 export const callHandler = async (
   handler: PayloadHandler,
   req: PayloadRequest,
@@ -92,6 +195,11 @@ export const callHandler = async (
   if (!secret) {
     // Loud, not silent: three of these handlers 403 without it, and a job row
     // that says why beats four that say "Forbidden".
+    await logError({
+      source: `cron/${jobId || slug || path}`,
+      message: 'CRON_SECRET is not set — scheduled tasks cannot authenticate',
+      tenantId: 1,
+    })
     throw new Error('CRON_SECRET is not set — scheduled tasks cannot authenticate')
   }
 
@@ -102,7 +210,22 @@ export const callHandler = async (
   })
 
   const startedAt = Date.now()
-  const res = await handler(cronReq)
+  let res: Response
+  try {
+    res = await handler(cronReq)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    await logError({
+      source: `cron/${jobId || slug || path}`,
+      message: `Unhandled error in ${path}: ${msg}`,
+      details: err instanceof Error ? err.stack : undefined,
+      url: path,
+      tenantId: 1,
+    })
+    throw err
+  }
+
+  const durationMs = Date.now() - startedAt
   const text = await res.text().catch(() => '')
   let body: Record<string, unknown> = {}
   try {
@@ -110,30 +233,37 @@ export const callHandler = async (
   } catch {
     body = { raw: text.slice(0, 240) }
   }
+  const summary = summarizeJobResponse(res.status, text)
+
+  let platformTenantId: number | string = 1
+  try {
+    const firstTenant = await req.payload.find({
+      collection: 'tenants',
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })
+    platformTenantId = (firstTenant.docs?.[0] as { id?: number | string } | undefined)?.id ?? 1
+  } catch {
+    platformTenantId = 1
+  }
 
   // Record live run telemetry into SettingService so UI & LEO stay in sync
   if (def) {
     try {
       const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
       const current = parseJobState(raw, def)
-      const firstTenant = await req.payload.find({
-        collection: 'tenants',
-        limit: 1,
-        depth: 0,
-        overrideAccess: true,
-        req,
-      })
-      const tenantId = (firstTenant.docs?.[0] as { id?: number | string } | undefined)?.id ?? 1
       await setSetting(
         req.payload,
-        { ...JOBS_SCOPE, tenantId },
+        { ...JOBS_SCOPE, tenantId: platformTenantId },
         `job:${def.id}`,
         JSON.stringify({
           ...current,
           lastRunAt: new Date().toISOString(),
           lastStatus: res.ok ? 'ok' : 'error',
-          lastDurationMs: Date.now() - startedAt,
-          lastSummary: summarizeJobResponse(res.status, text),
+          lastDurationMs: durationMs,
+          lastSummary: summary,
           runCount: current.runCount + 1,
           lastRunBy: 'cron',
         }),
@@ -145,10 +275,33 @@ export const callHandler = async (
   }
 
   if (!res.ok) {
+    const errMsg = `${path} → ${res.status}: ${JSON.stringify(body).slice(0, 500)}`
+    await logError({
+      source: `cron/${jobId || slug || path}`,
+      message: errMsg,
+      details: text.slice(0, 1500),
+      statusCode: res.status,
+      url: path,
+      tenantId: platformTenantId,
+    })
     // Throwing is what puts it in `payload-jobs` as a failure instead of a
     // completed job whose output nobody reads.
-    throw new Error(`${path} → ${res.status}: ${JSON.stringify(body).slice(0, 500)}`)
+    throw new Error(errMsg)
   }
+
+  // Post commensurate completion report to AI Bus -> scheduler (respecting quietOnNoop)
+  const shouldSilence = Boolean(def?.quietOnNoop && isJobResponseNoop(body))
+  if (!shouldSilence) {
+    await emitSchedulerReport(req, {
+      tenantId: platformTenantId,
+      jobId: jobId || slug || path,
+      jobName: def?.name || slug || path,
+      durationMs,
+      summary,
+      body,
+    })
+  }
+
   return { output: body }
 }
 
@@ -243,6 +396,14 @@ const SPECS: CronSpec[] = [
     path: '/api/solvency-ops/briefing',
     retries: 2,
     slug: 'solvency-briefing',
+  },
+  {
+    // Paused by default in SCHEDULED_JOBS_REGISTRY; enable in /dashboard/admin/jobs to run hands-free.
+    cron: '0 */15 * * * *',
+    handler: chronicleCronTickHandler,
+    path: '/api/provision-ops/chronicle/cron-tick',
+    retries: 1,
+    slug: 'chronicler-batch',
   },
 
   // NOT scheduled: `/api/email/poll` (every 2 min in the crontab).

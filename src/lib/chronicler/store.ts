@@ -6,8 +6,9 @@
  * idempotent and runs lazily before every operation.
  */
 import type { Payload } from 'payload'
-import type { ExtractedFact, LedgerFactRow } from './chronicler'
-import { factHash } from './chronicler'
+import { getSetting, setSetting } from '@/services/SettingService'
+import type { ChronicleTemplate, ExtractedFact, LedgerFactRow } from './chronicler'
+import { factHash, normalizeChronicleTemplate, normalizeTime, slugify } from './chronicler'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pool = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }> }
@@ -314,4 +315,107 @@ export async function chronicleStatus(pool: Pool, tenantId: number) {
     facts: facts.rows[0] || {},
     documents: docs.rows.map((r) => ({ style: r.style, count: r.n, inputTokens: Number(r.inp || 0), outputTokens: Number(r.outp || 0) })),
   }
+}
+
+// ─── Per-tenant Extraction & Report Template (SettingService, zero migrations) ───
+
+const TEMPLATE_SCOPE = (tenantId: number) => ({
+  entityName: 'Chronicle',
+  entityId: String(tenantId),
+  tenantId,
+})
+
+export async function loadTenantTemplate(payload: Payload, tenantId: number): Promise<ChronicleTemplate> {
+  try {
+    const raw = await getSetting(payload, TEMPLATE_SCOPE(tenantId), 'template')
+    if (!raw) return normalizeChronicleTemplate(null)
+    return normalizeChronicleTemplate(JSON.parse(raw))
+  } catch {
+    return normalizeChronicleTemplate(null)
+  }
+}
+
+export async function saveTenantTemplate(
+  payload: Payload,
+  tenantId: number,
+  input: unknown,
+): Promise<ChronicleTemplate> {
+  const normalized = normalizeChronicleTemplate(input)
+  await setSetting(payload, TEMPLATE_SCOPE(tenantId), 'template', JSON.stringify(normalized), {
+    isPrivate: false,
+  })
+  return normalized
+}
+
+// ─── Fact Curation (Edit / Delete) ──────────────────────────────────────────
+
+export async function updateFact(
+  pool: Pool,
+  tenantId: number,
+  factId: number,
+  patch: { fact?: string; date?: string | null; placeName?: string | null; quote?: string | null },
+): Promise<LedgerFactRow | null> {
+  const cur = await pool.query(
+    `SELECT * FROM "chronicle_facts" WHERE "id" = $1 AND "tenant_id" = $2 LIMIT 1`,
+    [factId, tenantId],
+  )
+  const existing = cur.rows[0]
+  if (!existing) return null
+
+  const nextFact =
+    typeof patch.fact === 'string' && patch.fact.trim().length >= 4
+      ? patch.fact.replace(/\s+/g, ' ').trim().slice(0, 500)
+      : String(existing.fact)
+  const nextTime =
+    patch.date !== undefined
+      ? normalizeTime(patch.date)
+      : {
+          timeKey: String(existing.time_key),
+          timeSort: String(existing.time_sort),
+          precision: String(existing.time_precision),
+        }
+  const nextPlaceName =
+    patch.placeName !== undefined
+      ? patch.placeName && patch.placeName.trim()
+        ? patch.placeName.trim().slice(0, 160)
+        : null
+      : existing.place_name
+  const nextPlaceSlug = nextPlaceName ? slugify(nextPlaceName) || null : null
+  const nextQuote =
+    patch.quote !== undefined
+      ? patch.quote && patch.quote.trim()
+        ? patch.quote.replace(/\s+/g, ' ').trim().slice(0, 300)
+        : null
+      : existing.quote
+
+  const res = await pool.query(
+    `UPDATE "chronicle_facts"
+        SET "fact" = $1, "time_key" = $2, "time_sort" = $3, "time_precision" = $4,
+            "place_name" = $5, "place_slug" = $6, "quote" = $7
+      WHERE "id" = $8 AND "tenant_id" = $9
+      RETURNING *`,
+    [nextFact, nextTime.timeKey, nextTime.timeSort, nextTime.precision, nextPlaceName, nextPlaceSlug, nextQuote, factId, tenantId],
+  )
+  return res.rows[0] ? rowToFact(res.rows[0]) : null
+}
+
+export async function deleteFact(pool: Pool, tenantId: number, factId: number): Promise<boolean> {
+  const res = await pool.query(
+    `DELETE FROM "chronicle_facts" WHERE "id" = $1 AND "tenant_id" = $2`,
+    [factId, tenantId],
+  )
+  return (res.rowCount || 0) > 0
+}
+
+export async function listTenantsWithPendingTranscripts(pool: Pool, granularity = 'medium'): Promise<number[]> {
+  const res = await pool.query(
+    `SELECT DISTINCT c."tenant_id"
+       FROM "post_transcript_chunks" c
+       LEFT JOIN "chronicle_runs" r ON r."post_id" = c."post_id" AND r."granularity" = $1
+      WHERE c."tenant_id" IS NOT NULL AND r."id" IS NULL
+      ORDER BY c."tenant_id" ASC
+      LIMIT 20`,
+    [granularity],
+  )
+  return res.rows.map((r) => Number(r.tenant_id)).filter((n) => Number.isInteger(n) && n > 0)
 }

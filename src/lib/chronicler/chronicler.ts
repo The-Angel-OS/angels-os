@@ -12,6 +12,13 @@
  * ./gemini.ts and ./store.ts.
  */
 import crypto from 'node:crypto'
+import {
+  createHeadingNode,
+  createLexicalContent,
+  createLinkNode,
+  createRichParagraphNode,
+  createTextNode,
+} from '@/utilities/lexicalHelpers'
 
 export type Granularity = 'coarse' | 'medium' | 'deep'
 export type Lens = 'memoir' | 'history'
@@ -150,14 +157,156 @@ export interface MapPromptInput {
   granularity: Granularity
   lens: Lens
   windowLabel?: string
+  template?: ChronicleTemplate | null
+}
+
+// ─── Configurable Extraction & Enhanced Report Templates ────────────────────
+
+export type ChroniclePresetId = 'trip_memoir' | 'history_dossier' | 'creator_doc' | 'custom'
+
+export interface ChronicleTemplate {
+  preset: ChroniclePresetId
+  lens: Lens
+  voice: string
+  lookFor: string[]
+  ignore: string[]
+  reportSections: string[]
+  maxFactsPerVideo: number
+  includeTimestampLinks: boolean
+}
+
+export const CHRONICLE_PRESETS: Record<Exclude<ChroniclePresetId, 'custom'>, ChronicleTemplate> = {
+  trip_memoir: {
+    preset: 'trip_memoir',
+    lens: 'memoir',
+    voice: 'Warm, grounded narrative — faithful to the speaker’s actual words, vivid on places and dialog, never cheesy.',
+    lookFor: [
+      'Dates, eras, and trip days (stated or anchored to publish date)',
+      'Named places, routes, roads, landmarks, and stops (with coordinates when clear)',
+      'People met, conversations, and key verbatim dialog moments with timestamps',
+      'Turning points, ministry or personal reflections, and memorable observations',
+    ],
+    ignore: [
+      'Like/subscribe/bell reminders and sponsor reads',
+      'Mic checks, camera adjustments, and repetitive intros/outros',
+    ],
+    reportSections: [
+      'Overview',
+      'Route & Stops',
+      'Key Dialog Moments',
+      'People & Places',
+      'Reflections & Takeaways',
+    ],
+    maxFactsPerVideo: 20,
+    includeTimestampLinks: true,
+  },
+  history_dossier: {
+    preset: 'history_dossier',
+    lens: 'history',
+    voice: 'Careful, analytical researcher — presents claims clearly as claims with dates, places, and citations.',
+    lookFor: [
+      'Specific years, decades, construction/fire dates, and census figures cited',
+      'Named buildings, world’s fairs, star forts, train stations, and geographic locations',
+      'Architects, builders, historical figures, and primary documents referenced',
+      'Core anomalies, contradictions, or open research questions raised by the speaker',
+    ],
+    ignore: [
+      'Channel housekeeping, merch plugs, and like/subscribe reminders',
+      'Off-topic banter unrelated to the historical subject',
+    ],
+    reportSections: [
+      'Core Thesis',
+      'Key Sites & Structures Cited',
+      'Timeline & Evidence',
+      'Key Quotes & Moments',
+      'Open Questions',
+    ],
+    maxFactsPerVideo: 24,
+    includeTimestampLinks: true,
+  },
+  creator_doc: {
+    preset: 'creator_doc',
+    lens: 'memoir',
+    voice: 'Clear, engaging editorial prose — crisp summaries with direct quotes and practical takeaways.',
+    lookFor: [
+      'Key announcements, milestones, launches, and creative decisions',
+      'Named collaborators, guests, tools, and locations',
+      'Standout verbatim quotes and story beats with timestamps',
+      'Lessons learned and actionable takeaways for the audience',
+    ],
+    ignore: [
+      'Sponsor reads, housekeeping, and repetitive calls to action',
+    ],
+    reportSections: [
+      'Summary',
+      'Key Moments & Dialog',
+      'Highlights & Details',
+      'Takeaways',
+    ],
+    maxFactsPerVideo: 16,
+    includeTimestampLinks: true,
+  },
+}
+
+export const DEFAULT_CHRONICLE_TEMPLATE: ChronicleTemplate = CHRONICLE_PRESETS.trip_memoir
+
+function cleanStringList(input: unknown, fallback: string[], maxItems = 12): string[] {
+  if (!Array.isArray(input)) return [...fallback]
+  const cleaned = input
+    .filter((v): v is string => typeof v === 'string')
+    .map((s) => s.replace(/\s+/g, ' ').trim().slice(0, 220))
+    .filter(Boolean)
+    .slice(0, maxItems)
+  return cleaned.length ? cleaned : [...fallback]
+}
+
+export function normalizeChronicleTemplate(raw: unknown): ChronicleTemplate {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_CHRONICLE_TEMPLATE }
+  const obj = raw as Record<string, unknown>
+  const presetRaw = String(obj.preset || '')
+  const preset: ChroniclePresetId =
+    presetRaw === 'trip_memoir' ||
+    presetRaw === 'history_dossier' ||
+    presetRaw === 'creator_doc' ||
+    presetRaw === 'custom'
+      ? presetRaw
+      : 'custom'
+  const base = preset !== 'custom' ? CHRONICLE_PRESETS[preset] : DEFAULT_CHRONICLE_TEMPLATE
+  const lens: Lens = isLens(obj.lens) ? obj.lens : base.lens
+  const voice =
+    typeof obj.voice === 'string' && obj.voice.trim()
+      ? obj.voice.replace(/\s+/g, ' ').trim().slice(0, 400)
+      : base.voice
+  const maxRaw = Number(obj.maxFactsPerVideo)
+  const maxFactsPerVideo = Number.isFinite(maxRaw)
+    ? Math.min(Math.max(Math.round(maxRaw), 4), 50)
+    : base.maxFactsPerVideo
+  return {
+    preset,
+    lens,
+    voice,
+    lookFor: cleanStringList(obj.lookFor, base.lookFor),
+    ignore: cleanStringList(obj.ignore, base.ignore),
+    reportSections: cleanStringList(obj.reportSections, base.reportSections, 8),
+    maxFactsPerVideo,
+    includeTimestampLinks:
+      typeof obj.includeTimestampLinks === 'boolean' ? obj.includeTimestampLinks : base.includeTimestampLinks,
+  }
 }
 
 export function buildMapPrompt(p: MapPromptInput): string {
-  const max = GRANULARITY_MAX_FACTS[p.granularity]
+  const tpl = p.template || null
+  const max = Math.min(GRANULARITY_MAX_FACTS[p.granularity], tpl?.maxFactsPerVideo || GRANULARITY_MAX_FACTS[p.granularity])
   const focus =
     p.lens === 'memoir'
       ? `FOCUS (memoir lens): the creator's lived story — trips, places visited, people met, ministry moments, milestones, decisions, recollections of their past ("back in 1998 I…"), and notable things they saw. Use basis "published" with the publish date for things happening in the video itself.`
       : `FOCUS (history lens): historical claims and evidence — dated events, structures, builders, fires, expositions, census figures, documents cited, and named places. Record what the speaker CLAIMS; do not judge truth. Use basis "stated" for dates the speaker gives; only use "published" for events about the recording itself.`
+  const lookForBlock = tpl?.lookFor?.length
+    ? ['PRIORITIZE CAPTURING:', ...tpl.lookFor.map((item) => `- ${item}`), '']
+    : []
+  const ignoreBlock = tpl?.ignore?.length
+    ? ['SKIP / IGNORE:', ...tpl.ignore.map((item) => `- ${item}`), '']
+    : []
   return [
     `You are The Chronicler, building an additive Time+Geo Fact Ledger from a YouTube transcript.`,
     `Channel: ${p.channelName}`,
@@ -168,6 +317,8 @@ export function buildMapPrompt(p: MapPromptInput): string {
     '',
     focus,
     '',
+    ...lookForBlock,
+    ...ignoreBlock,
     `Extract at most ${max} of the most significant, distinct facts. Rules:`,
     `- "fact": one self-contained sentence (third person, past tense), understandable without the video.`,
     `- "date": "YYYY-MM-DD", "YYYY-MM", "YYYY", or "YYY0s" (decade). null if genuinely timeless/unknown. Never invent precision.`,
@@ -186,6 +337,59 @@ export function buildMapPrompt(p: MapPromptInput): string {
   ]
     .filter((l) => l !== '')
     .join('\n')
+}
+
+export function buildReportPrompt(p: {
+  channelName: string
+  videoTitle: string
+  publishedOn: string | null
+  videoUrl: string | null
+  transcript: string
+  template?: ChronicleTemplate | null
+}): string {
+  const tpl = p.template || DEFAULT_CHRONICLE_TEMPLATE
+  const sections = tpl.reportSections.map((s) => `## ${s}`).join('\n')
+  return [
+    `You are The Chronicler rewriting a YouTube video transcript into a complete, publication-ready Enhanced Post Report.`,
+    `Channel: ${p.channelName}`,
+    `Video: ${p.videoTitle}`,
+    `Published: ${p.publishedOn || 'unknown'}`,
+    p.videoUrl ? `Video URL: ${p.videoUrl}` : '',
+    '',
+    `Voice & Style: ${tpl.voice}`,
+    '',
+    `What to highlight:`,
+    ...tpl.lookFor.map((item) => `- ${item}`),
+    '',
+    `What to skip:`,
+    ...tpl.ignore.map((item) => `- ${item}`),
+    '',
+    `Output Rules:`,
+    `- Write clean Markdown using ONLY level-2 (##) and level-3 (###) headings — NEVER use a level-1 (#) heading.`,
+    `- Organize the report using these sections (omit any section that genuinely has no material in the transcript):`,
+    sections,
+    `- When highlighting a key dialog moment or notable quote, include the speaker's verbatim words in quotes and cite the nearest timestamp marker as [t=SECONDS] (example: [t=245]).`,
+    `- Use only information present in the transcript — never invent stops, people, dates, or quotes.`,
+    `- Aim for 450–1200 words of crisp, engaging, self-contained reading.`,
+    '',
+    'TRANSCRIPT:',
+    p.transcript,
+  ]
+    .filter((l) => l !== '')
+    .join('\n')
+}
+
+/**
+ * Replace `[t=123]` tokens in a generated report with clickable `[2:03](url&t=123s)` links
+ * (or `[2:03]` plain labels when no videoUrl is available).
+ */
+export function resolveReportTimestamps(markdown: string, videoUrl: string | null | undefined): string {
+  return markdown.replace(/\[t=(\d+)\]/gi, (_m, secStr: string) => {
+    const sec = Number(secStr)
+    const label = formatClock(sec) || '0:00'
+    const href = withTimestamp(videoUrl, sec)
+    return href ? `[▶ ${label}](${href})` : `[${label}]`
+  })
 }
 
 export interface ExtractedFact {
@@ -439,4 +643,68 @@ export function linkCitations(
     })
     .filter(Boolean)
   return { markdown: notes.length ? `${body.trim()}\n\n${notes.join('\n')}\n` : `${body.trim()}\n`, citedFactIds: order }
+}
+
+// ─── Markdown → Payload Lexical (strictly h2/h3/h4, never h1) ───────────────
+
+function parseInlineMarkdown(line: string): unknown[] {
+  const children: unknown[] = []
+  const tokenRe = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*]+)\*\*/g
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > last) children.push(createTextNode(line.slice(last, m.index)))
+    if (m[1] && m[2]) {
+      children.push(createLinkNode(m[2], m[1], true))
+    } else if (m[3]) {
+      children.push(createTextNode(m[3], 1)) // format 1 = bold
+    }
+    last = m.index + m[0].length
+  }
+  if (last < line.length) children.push(createTextNode(line.slice(last)))
+  return children.length ? children : [createTextNode(line)]
+}
+
+/**
+ * Convert a generated Enhanced Post Markdown report into Payload Lexical JSON.
+ * Enforces Bootup §2.C: never emits `h1` nodes (maps `#` and `##` -> `h2`, `###` -> `h3`).
+ */
+export function markdownToLexicalReport(markdown: string): Record<string, unknown> {
+  const nodes: unknown[] = []
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  let paraBuf: string[] = []
+
+  const flushPara = () => {
+    if (!paraBuf.length) return
+    const text = paraBuf.join(' ').trim()
+    paraBuf = []
+    if (text) nodes.push(createRichParagraphNode(parseInlineMarkdown(text)))
+  }
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    if (!line || /^---+$/.test(line)) {
+      flushPara()
+      continue
+    }
+    const h = /^(#{1,4})\s+(.+)$/.exec(line)
+    if (h) {
+      flushPara()
+      const level = h[1].length
+      const tag: 'h2' | 'h3' | 'h4' = level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4'
+      nodes.push(createHeadingNode(h[2].replace(/\*\*/g, '').trim(), tag))
+      continue
+    }
+    const bullet = /^[-*•]\s+(.+)$/.exec(line)
+    if (bullet) {
+      flushPara()
+      nodes.push(createRichParagraphNode([createTextNode('• '), ...parseInlineMarkdown(bullet[1].trim())]))
+      continue
+    }
+    paraBuf.push(line)
+  }
+  flushPara()
+
+  if (!nodes.length) nodes.push(createRichParagraphNode([createTextNode('Report generated.')]))
+  return createLexicalContent(nodes)
 }

@@ -265,9 +265,14 @@ import { provisionNdePortalHandler } from '@/endpoints/provision-nde-portal'
 import { ingestNdeSessionHandler } from '@/endpoints/ingest-nde-session'
 import {
   chronicleComposeHandler,
+  chronicleCronTickHandler,
   chronicleDocumentHandler,
+  chronicleFactHandler,
   chronicleMapHandler,
+  chronicleReportHandler,
   chronicleStatusHandler,
+  chronicleTemplateGetHandler,
+  chronicleTemplatePostHandler,
   chronicleTimelineHandler,
 } from '@/endpoints/chronicle-ops'
 import { scanNderfHandler } from '@/endpoints/scan-nderf'
@@ -1939,12 +1944,17 @@ export default buildConfig({
       method: 'post',
       handler: ingestNdeSessionHandler,
     },
-    // The Chronicler — transcripts → Time+Geo Fact Ledger → timeline → book (batch, resumable)
+    // The Chronicler — transcripts → Enhanced Reports + Time+Geo Fact Ledger → timeline → book
     { path: '/provision-ops/chronicle/status', method: 'get', handler: chronicleStatusHandler },
     { path: '/provision-ops/chronicle/map', method: 'post', handler: chronicleMapHandler },
+    { path: '/provision-ops/chronicle/report', method: 'post', handler: chronicleReportHandler },
     { path: '/provision-ops/chronicle/timeline', method: 'get', handler: chronicleTimelineHandler },
     { path: '/provision-ops/chronicle/compose', method: 'post', handler: chronicleComposeHandler },
     { path: '/provision-ops/chronicle/document', method: 'get', handler: chronicleDocumentHandler },
+    { path: '/provision-ops/chronicle/template', method: 'get', handler: chronicleTemplateGetHandler },
+    { path: '/provision-ops/chronicle/template', method: 'post', handler: chronicleTemplatePostHandler },
+    { path: '/provision-ops/chronicle/fact', method: 'post', handler: chronicleFactHandler },
+    { path: '/provision-ops/chronicle/cron-tick', method: 'post', handler: chronicleCronTickHandler },
     {
       path: '/provision-ops/scan-nderf',
       method: 'get',

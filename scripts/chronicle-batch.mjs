@@ -176,7 +176,42 @@ async function exportDocs() {
   console.log(`\n📦 Exported:\n   ${tPath} (${(timeline.length / 1024).toFixed(0)} KB)\n   ${bPath} (${(book.length / 1024).toFixed(0)} KB)\n`)
 }
 
-const phases = { status, map, compose, export: exportDocs }
+async function report() {
+  const batch = opt('batch', '3')
+  let total = 0
+  console.log(`\n📝 REPORT (Enhanced Posts) ${tenant} · batch=${batch}`)
+  while (!stopping && total < max && sessionUsd < budget) {
+    const limit = String(Math.min(Number(batch), max - total))
+    const r = await api('POST', 'report', {
+      limit,
+      concurrency: opt('concurrency', '2'),
+      retryErrors: flag('retry-errors') ? '1' : '',
+      force: flag('force') ? '1' : '',
+      dryRun: flag('dry-run') ? '1' : '',
+    })
+    if (r.dryRun) {
+      console.log(`  next ${r.pending.length} posts ≈ $${r.estUsd}:`)
+      for (const p of r.pending) console.log(`   #${p.postId} ${p.title} (${p.chunks} chunks)`)
+      return
+    }
+    if (r.done || !r.processed) {
+      console.log('  ✅ Enhanced Post reports complete.')
+      break
+    }
+    total += r.processed
+    sessionUsd += r.spend.estUsd
+    for (const x of r.results) {
+      console.log(`   ${x.status === 'error' ? '✖' : '✓'} #${x.postId} ${x.title.slice(0, 70)}${x.error ? ` — ${x.error.slice(0, 120)}` : ` (${x.chars} chars)`}`)
+    }
+    console.log(`  — session: ${total} reports · ~$${sessionUsd.toFixed(3)}`)
+    if (r.errors === r.processed) {
+      console.log('  ✖ Whole batch errored — stopping. Rerun with --retry-errors.')
+      break
+    }
+  }
+}
+
+const phases = { status, map, report, compose, export: exportDocs }
 if (phase === 'all') {
   await map()
   if (!stopping) await compose()

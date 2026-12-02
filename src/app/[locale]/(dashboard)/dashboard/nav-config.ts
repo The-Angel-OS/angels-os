@@ -166,6 +166,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: portalManager,
       },
       {
+        key: 'chronicle-studio',
+        label: 'Chronicle Studio',
+        icon: 'sparkle',
+        href: (p) => `${p}/dashboard/chronicle`,
+        isActive: active('/dashboard/chronicle'),
+        visible: portalManager,
+      },
+      {
         key: 'recycle-bin',
         label: 'Recycle Bin',
         icon: 'history',

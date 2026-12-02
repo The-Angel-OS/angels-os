@@ -18,6 +18,7 @@ const AI_BUS_CHANNELS = [
   { name: 'general', slug: 'general', description: 'AI agent activity feed', type: 'general', isDefault: false },
   { name: 'support', slug: 'support', description: 'Support requests and system help', type: 'support', isDefault: false },
   { name: 'errors', slug: 'errors', description: 'System errors and warnings — LEO monitors this channel', type: 'general', isDefault: false },
+  { name: 'Scheduler', slug: 'scheduler', description: 'Scheduled job run reports — cron completions and batch progress', type: 'general', isDefault: false },
   { name: 'system-log', slug: 'system-log', description: 'System event log — cron jobs, integrations, provisioning', type: 'general', isDefault: false },
   { name: 'Media', slug: 'media', description: 'Every new media asset lands here — uploads, Nimue camera, BOLO sentinel frames. The observable media flow.', type: 'general', isDefault: false },
   { name: 'Email', slug: 'email-inbox', description: 'Inbound email threads — messages arrive here from connected email accounts', type: 'email', isDefault: false },

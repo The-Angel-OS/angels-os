@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHRONICLE_PRESETS,
   buildLedger,
   buildMapPrompt,
+  buildReportPrompt,
   buildTranscriptWindows,
   linkCitations,
+  markdownToLexicalReport,
+  normalizeChronicleTemplate,
   normalizeTime,
   parseMapResponse,
+  resolveReportTimestamps,
   scopeKeyFor,
   withTimestamp,
   type LedgerFactRow,
 } from '@/lib/chronicler/chronicler'
+import { isJobResponseNoop } from '@/utilities/scheduledJobs'
 
 const row = (o: Partial<LedgerFactRow>): LedgerFactRow => ({
   id: 1, postId: 10, postSlug: 'v', postTitle: 'Video', granularity: 'medium',
@@ -99,5 +105,47 @@ describe('ledger + citations', () => {
     expect(r.markdown).toContain('[^1998-2][^1998-1]')
     expect(r.markdown).not.toContain('F999')
     expect(r.markdown).toContain('[^1998-2]: [Video @ 0:05](https://youtu.be/z?t=5s)')
+  })
+})
+
+describe('templates, enhanced report & quietOnNoop', () => {
+  it('normalizes templates and presets safely', () => {
+    const def = normalizeChronicleTemplate(null)
+    expect(def.preset).toBe('trip_memoir')
+    expect(def.reportSections.length).toBeGreaterThan(2)
+
+    const hist = normalizeChronicleTemplate({ preset: 'history_dossier', maxFactsPerVideo: 999 })
+    expect(hist.lens).toBe('history')
+    expect(hist.maxFactsPerVideo).toBe(50)
+  })
+
+  it('builds report prompts and converts [t=N] timestamps + markdown to Lexical without h1', () => {
+    const prompt = buildReportPrompt({
+      channelName: 'Clearwater Cruisin',
+      videoTitle: 'Sunset Drive',
+      publishedOn: '2026-11-20',
+      videoUrl: 'https://www.youtube.com/watch?v=abc',
+      transcript: '[t=65] We stopped at the pier.',
+      template: CHRONICLE_PRESETS.trip_memoir,
+    })
+    expect(prompt).toContain('## Key Dialog Moments')
+    expect(prompt).toContain('NEVER use a level-1 (#) heading')
+
+    const resolved = resolveReportTimestamps('# Intro\nWe stopped at the pier [t=65].\n### Dialog\n- **Kenneth**: Great view!', 'https://www.youtube.com/watch?v=abc')
+    expect(resolved).toContain('[▶ 1:05](https://www.youtube.com/watch?v=abc&t=65s)')
+
+    const lex = markdownToLexicalReport(resolved) as { root: { children: Array<{ type: string; tag?: string }> } }
+    const headings = lex.root.children.filter((n) => n.type === 'heading')
+    expect(headings.map((h) => h.tag)).toEqual(['h2', 'h3'])
+    expect(headings.some((h) => h.tag === 'h1')).toBe(false)
+  })
+
+  it('detects zero-work cron ticks for quietOnNoop', () => {
+    expect(isJobResponseNoop({ skipped: true })).toBe(true)
+    expect(isJobResponseNoop({ noop: true })).toBe(true)
+    expect(isJobResponseNoop({ processed: 0, sent: 0 })).toBe(true)
+    expect(isJobResponseNoop({ processed: 3, sent: 0 })).toBe(false)
+    expect(isJobResponseNoop({ processed: 0, errors: 1 })).toBe(false)
+    expect(isJobResponseNoop({ ok: true, message: 'Daily summary compiled' })).toBe(false)
   })
 })
