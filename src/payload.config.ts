@@ -263,6 +263,13 @@ import { ingestClearwaterYoutubeHandler } from '@/endpoints/ingest-clearwater-yo
 import { ingestUapSightingHandler } from '@/endpoints/ingest-uap-sighting'
 import { provisionNdePortalHandler } from '@/endpoints/provision-nde-portal'
 import { ingestNdeSessionHandler } from '@/endpoints/ingest-nde-session'
+import {
+  chronicleComposeHandler,
+  chronicleDocumentHandler,
+  chronicleMapHandler,
+  chronicleStatusHandler,
+  chronicleTimelineHandler,
+} from '@/endpoints/chronicle-ops'
 import { scanNderfHandler } from '@/endpoints/scan-nderf'
 import { geoPostsHandler } from '@/endpoints/geo-posts'
 import { archiveFeedHandler } from '@/endpoints/archive-feed'
@@ -1932,6 +1939,12 @@ export default buildConfig({
       method: 'post',
       handler: ingestNdeSessionHandler,
     },
+    // The Chronicler — transcripts → Time+Geo Fact Ledger → timeline → book (batch, resumable)
+    { path: '/provision-ops/chronicle/status', method: 'get', handler: chronicleStatusHandler },
+    { path: '/provision-ops/chronicle/map', method: 'post', handler: chronicleMapHandler },
+    { path: '/provision-ops/chronicle/timeline', method: 'get', handler: chronicleTimelineHandler },
+    { path: '/provision-ops/chronicle/compose', method: 'post', handler: chronicleComposeHandler },
+    { path: '/provision-ops/chronicle/document', method: 'get', handler: chronicleDocumentHandler },
     {
       path: '/provision-ops/scan-nderf',
       method: 'get',
