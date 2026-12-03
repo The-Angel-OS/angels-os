@@ -182,13 +182,95 @@ export function extractYouTubeVideoId(urlOrId: string | null | undefined): strin
   return null
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
+/**
+ * Pure vector stroke glyphs on a 0..10 x 0..14 grid (A-Z, 0-9, punctuation).
+ * Renders crisp, bold YouTube-style sans-serif lettering using pure SVG `<path>`
+ * elements — ZERO `<text>` tags, so `sharp`/`librsvg` never touches Fontconfig
+ * or system fonts on minimal Linux containers (Railway/Alpine).
+ */
+const VECTOR_GLYPHS: Record<string, { w: number; d: string }> = {
+  A: { w: 10, d: 'M1 14 L5 0 L9 14 M2.4 9.5 L7.6 9.5' },
+  B: { w: 9.5, d: 'M1.5 14 L1.5 0 L6 0 C8.2 0 8.5 2 8.5 3.4 C8.5 5 7.5 6.6 5.8 6.8 L1.5 6.8 M5.8 6.8 C8.2 7 9 8.6 9 10.6 C9 12.6 8 14 5.8 14 L1.5 14' },
+  C: { w: 9.5, d: 'M8.8 3 C8 1 6.5 0 4.8 0 C2 0 1 2.8 1 7 C1 11.2 2 14 4.8 14 C6.5 14 8 13 8.8 11' },
+  D: { w: 9.5, d: 'M1.5 14 L1.5 0 L5 0 C8 0 9 2.6 9 7 C9 11.4 8 14 5 14 Z' },
+  E: { w: 8.5, d: 'M8 0 L1.5 0 L1.5 14 L8 14 M1.5 6.8 L6.8 6.8' },
+  F: { w: 8.2, d: 'M8 0 L1.5 0 L1.5 14 M1.5 6.8 L6.6 6.8' },
+  G: { w: 9.8, d: 'M8.8 3 C8 1 6.6 0 4.8 0 C2 0 1 2.8 1 7 C1 11.2 2 14 5 14 C7.2 14 8.8 12.6 8.8 10.2 L8.8 7.6 L5.2 7.6' },
+  H: { w: 9.5, d: 'M1.5 0 L1.5 14 M8.5 0 L8.5 14 M1.5 6.8 L8.5 6.8' },
+  I: { w: 4.5, d: 'M2.2 0 L2.2 14' },
+  J: { w: 8.2, d: 'M7 0 L7 10.2 C7 12.6 5.6 14 3.6 14 C2 14 1 13 0.8 11.5' },
+  K: { w: 9.5, d: 'M1.5 0 L1.5 14 M8.5 0 L2 7.2 L8.8 14' },
+  L: { w: 8, d: 'M1.5 0 L1.5 14 L7.8 14' },
+  M: { w: 11.5, d: 'M1.5 14 L1.5 0 L5.8 9.2 L10 0 L10 14' },
+  N: { w: 9.8, d: 'M1.5 14 L1.5 0 L8.5 14 L8.5 0' },
+  O: { w: 10, d: 'M5 0 C2 0 1 2.8 1 7 C1 11.2 2 14 5 14 C8 14 9 11.2 9 7 C9 2.8 8 0 5 0 Z' },
+  P: { w: 9, d: 'M1.5 14 L1.5 0 L5.6 0 C8 0 8.8 1.6 8.8 3.8 C8.8 6 8 7.6 5.6 7.6 L1.5 7.6' },
+  Q: { w: 10, d: 'M5 0 C2 0 1 2.8 1 7 C1 11.2 2 14 5 14 C8 14 9 11.2 9 7 C9 2.8 8 0 5 0 Z M6.2 10.5 L9.4 14.5' },
+  R: { w: 9.5, d: 'M1.5 14 L1.5 0 L5.6 0 C8 0 8.8 1.6 8.8 3.7 C8.8 5.8 7.8 7.3 5.6 7.4 L1.5 7.4 M5.5 7.4 L8.8 14' },
+  S: { w: 9.2, d: 'M8.2 2.4 C7.4 0.7 6 0 4.4 0 C2.2 0 1.2 1.4 1.2 3.2 C1.2 5.2 2.4 6.1 4.8 6.8 C7.4 7.6 8.6 8.6 8.6 10.6 C8.6 12.8 7 14 4.5 14 C2.4 14 1.2 13 0.8 11.2' },
+  T: { w: 9.2, d: 'M0.6 0 L8.6 0 M4.6 0 L4.6 14' },
+  U: { w: 9.6, d: 'M1.5 0 L1.5 9.8 C1.5 12.6 2.8 14 4.8 14 C6.8 14 8.2 12.6 8.2 9.8 L8.2 0' },
+  V: { w: 9.8, d: 'M1 0 L4.9 14 L8.8 0' },
+  W: { w: 12.5, d: 'M1 0 L3.4 14 L6.2 4.6 L9 14 L11.4 0' },
+  X: { w: 9.5, d: 'M1.2 0 L8.4 14 M8.4 0 L1.2 14' },
+  Y: { w: 9.6, d: 'M1 0 L4.8 7 L8.6 0 M4.8 7 L4.8 14' },
+  Z: { w: 9, d: 'M1 0 L8.2 0 L1 14 L8.2 14' },
+  '0': { w: 9.2, d: 'M4.6 0 C2 0 1.2 2.8 1.2 7 C1.2 11.2 2 14 4.6 14 C7.2 14 8 11.2 8 7 C8 2.8 7.2 0 4.6 0 Z' },
+  '1': { w: 6.5, d: 'M1.6 2.4 L4.2 0 L4.2 14 M1.4 14 L6.4 14' },
+  '2': { w: 9, d: 'M1.2 3.2 C1.4 1.2 2.8 0 4.8 0 C7 0 8.2 1.4 8.2 3.4 C8.2 5.4 7 6.8 4.4 9 L1.2 14 L8.4 14' },
+  '3': { w: 9, d: 'M1.4 2 C2.2 0.6 3.4 0 4.8 0 C7 0 8.2 1.4 8.2 3.3 C8.2 5.2 6.8 6.5 4.4 6.6 C7 6.8 8.4 8.2 8.4 10.4 C8.4 12.6 7 14 4.6 14 C2.8 14 1.6 13.2 1 11.8' },
+  '4': { w: 9.4, d: 'M6.8 14 L6.8 0 L1 9.6 L8.6 9.6' },
+  '5': { w: 9, d: 'M7.8 0 L1.8 0 L1.4 6.2 C2.4 5.4 3.6 5 4.8 5 C7.2 5 8.4 6.8 8.4 9.4 C8.4 12.2 7 14 4.4 14 C2.6 14 1.4 13.1 0.9 11.6' },
+  '6': { w: 9.2, d: 'M7.8 2 C7 0.6 5.8 0 4.6 0 C2 0 1.2 3 1.2 7.4 C1.2 11.8 2.2 14 4.8 14 C7.2 14 8.4 12.2 8.4 9.8 C8.4 7.2 7.2 5.6 4.8 5.6 C2.8 5.6 1.6 6.8 1.2 8.4' },
+  '7': { w: 8.8, d: 'M1 0 L8.2 0 L3.4 14' },
+  '8': { w: 9.2, d: 'M4.6 6.6 C2.4 6.6 1.4 5.2 1.4 3.3 C1.4 1.3 2.6 0 4.6 0 C6.6 0 7.8 1.3 7.8 3.3 C7.8 5.2 6.8 6.6 4.6 6.6 Z M4.6 6.6 C2 6.6 1 8.2 1 10.4 C1 12.6 2.4 14 4.6 14 C6.8 14 8.2 12.6 8.2 10.4 C8.2 8.2 7.2 6.6 4.6 6.6 Z' },
+  '9': { w: 9.2, d: 'M1.4 12 C2.2 13.4 3.4 14 4.6 14 C7.2 14 8 11 8 6.6 C8 2.2 7 0 4.4 0 C2 0 1 1.8 1 4.2 C1 6.8 2 8.4 4.4 8.4 C6.4 8.4 7.6 7.2 8 5.6' },
+  ' ': { w: 5.2, d: '' },
+  '-': { w: 6.5, d: 'M1 7.2 L5.5 7.2' },
+  ':': { w: 4, d: 'M2 4 L2 4.6 M2 10.4 L2 11' },
+  ',': { w: 4.2, d: 'M2.2 11.8 L1.4 15' },
+  '.': { w: 3.8, d: 'M1.9 13.2 L1.9 13.8' },
+  '·': { w: 5.5, d: 'M2.7 6.8 L2.7 7.4' },
+  "'": { w: 3.5, d: 'M1.8 0.5 L1.4 4' },
+  '!': { w: 4.2, d: 'M2.1 0 L2.1 9.5 M2.1 13.2 L2.1 13.8' },
+  '?': { w: 8.6, d: 'M1.4 3 C1.8 1 3 0 4.8 0 C6.8 0 8 1.3 8 3.2 C8 5 6.8 6 5.2 7 C4.4 7.5 4.2 8.4 4.2 9.6 M4.2 13.2 L4.2 13.8' },
+  '/': { w: 7.5, d: 'M6.6 0 L1 14' },
+  '&': { w: 10, d: 'M8.5 13.5 L2.2 5 C1.4 3.8 1.4 1.8 2.8 0.8 C4.2 -0.2 6 0.6 6 2.4 C6 4 4.8 5 3.4 6.2 C1.4 7.8 0.8 9.2 0.8 11 C0.8 13 2.4 14 4.4 14 C6.4 14 7.8 12.6 8.8 10' },
+  '…': { w: 9, d: 'M1.5 13.2 L1.5 13.8 M4.5 13.2 L4.5 13.8 M7.5 13.2 L7.5 13.8' },
+}
+
+function measureVectorTextWidth(text: string, scale: number, tracking = 2.0): number {
+  const upper = text.toUpperCase()
+  let total = 0
+  for (let i = 0; i < upper.length; i++) {
+    const g = VECTOR_GLYPHS[upper[i]] || VECTOR_GLYPHS[' ']
+    total += (g.w + (i < upper.length - 1 ? tracking : 0)) * scale
+  }
+  return total
+}
+
+function renderVectorTextPaths(
+  text: string,
+  x: number,
+  yTop: number,
+  scale: number,
+  strokeColor: string,
+  strokeWidth: number,
+  tracking = 2.0,
+): string {
+  const upper = text.toUpperCase()
+  let cursor = x
+  const parts: string[] = []
+  for (const ch of upper) {
+    const g = VECTOR_GLYPHS[ch] || VECTOR_GLYPHS[' ']
+    if (g.d) {
+      parts.push(
+        `<g transform="translate(${cursor.toFixed(1)},${yTop.toFixed(1)}) scale(${scale.toFixed(3)})"><path d="${g.d}" fill="none" stroke="${strokeColor}" stroke-width="${(strokeWidth / scale).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+      )
+    }
+    cursor += (g.w + tracking) * scale
+  }
+  return parts.join('')
 }
 
 function wrapHeadlineLines(headline: string, maxCharsPerLine = 26, maxLines = 2): string[] {
@@ -206,7 +288,6 @@ function wrapHeadlineLines(headline: string, maxCharsPerLine = 26, maxLines = 2)
     }
   }
   if (cur && lines.length < maxLines) {
-    // Append any remaining words cleanly to the last line if we broke early
     const usedCount = lines.join(' ').split(/\s+/).filter(Boolean).length
     const rest = words.slice(usedCount).join(' ')
     const finalLine = rest.length > maxCharsPerLine + 4 ? `${rest.slice(0, maxCharsPerLine + 1).trim()}…` : rest
@@ -218,24 +299,29 @@ function wrapHeadlineLines(headline: string, maxCharsPerLine = 26, maxLines = 2)
 /**
  * Generates a 1280x720 transparent SVG containing a subtle top dark gradient scrim,
  * an amber/gold transcribed date pill, and bold white-with-dark-stroke headline text
- * positioned in the upper region (completely clear of the bottom-left Crew Sticker
- * and bottom-right YouTube timestamp).
+ * rendered with pure vector `<path>` glyphs (zero `<text>` / zero Fontconfig deps),
+ * positioned in the upper region (clear of bottom-left Crew Sticker & bottom-right timer).
  */
 export function buildTitleBannerSvg(headline: string, dateBadge: string): Buffer {
   const lines = wrapHeadlineLines(headline, 26, 2)
-  const fontSize = lines.length === 1 && lines[0].length <= 20 ? 58 : 48
-  const lineHeight = Math.round(fontSize * 1.16)
-  const safeBadge = escapeXml(dateBadge.toUpperCase())
-  const badgeWidth = Math.max(190, Math.min(480, Math.round(dateBadge.length * 14.5 + 44)))
+  const headlineScale = lines.length === 1 && lines[0].length <= 20 ? 3.5 : 2.85
+  const lineHeight = Math.round(headlineScale * 14 * 1.48)
 
-  const textEls = lines
+  const badgeText = dateBadge.toUpperCase()
+  const badgeScale = 1.45
+  const badgeTextW = measureVectorTextWidth(badgeText, badgeScale, 2.2)
+  const badgeWidth = Math.max(180, Math.min(540, Math.round(badgeTextW + 44)))
+  const badgeTextX = 40 + (badgeWidth - badgeTextW) / 2
+  const badgePath = renderVectorTextPaths(badgeText, badgeTextX, 39, badgeScale, '#111827', 3.4, 2.2)
+
+  const headlineEls = lines
     .map((line, idx) => {
-      const y = 132 + idx * lineHeight
-      const safe = escapeXml(line)
-      return `
-        <text x="42" y="${y}" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="900" fill="#000000" stroke="#000000" stroke-width="11" stroke-linejoin="round" opacity="0.88">${safe}</text>
-        <text x="42" y="${y}" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="900" fill="#FFFFFF">${safe}</text>
-      `
+      const yTop = 94 + idx * lineHeight
+      const outerStroke = Math.round(headlineScale * 5.2)
+      const innerStroke = Math.round(headlineScale * 2.4)
+      const shadow = renderVectorTextPaths(line, 44, yTop + 3, headlineScale, '#000000', outerStroke, 2.3)
+      const fill = renderVectorTextPaths(line, 42, yTop, headlineScale, '#FFFFFF', innerStroke, 2.3)
+      return `${shadow}\n${fill}`
     })
     .join('\n')
 
@@ -244,14 +330,14 @@ export function buildTitleBannerSvg(headline: string, dateBadge: string): Buffer
       <defs>
         <linearGradient id="topScrim" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#000000" stop-opacity="0.72"/>
-          <stop offset="65%" stop-color="#000000" stop-opacity="0.32"/>
+          <stop offset="65%" stop-color="#000000" stop-opacity="0.30"/>
           <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
         </linearGradient>
       </defs>
       <rect x="0" y="0" width="1280" height="275" fill="url(#topScrim)"/>
-      <rect x="40" y="28" width="${badgeWidth}" height="42" rx="8" fill="#F59E0B" stroke="#111827" stroke-width="3"/>
-      <text x="${40 + Math.round(badgeWidth / 2)}" y="56" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="800" fill="#111827" text-anchor="middle">${safeBadge}</text>
-      ${textEls}
+      <rect x="40" y="28" width="${badgeWidth}" height="44" rx="9" fill="#F59E0B" stroke="#111827" stroke-width="3.5"/>
+      ${badgePath}
+      ${headlineEls}
     </svg>
   `
   return Buffer.from(svg)

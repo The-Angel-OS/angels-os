@@ -43,10 +43,11 @@ describe('YouTube Dashcam Thumbnail Enhancer', () => {
     expect(extractYouTubeVideoId('https://example.com/watch?v=nope')).toBeNull()
   })
 
-  it('renders a valid 1280x720 title banner SVG and composites a < 2MB JPEG thumbnail', async () => {
+  it('renders a Fontconfig-free 1280x720 title banner SVG and composites a < 2MB JPEG thumbnail', async () => {
     const svg = buildTitleBannerSvg('WILLISTON IN THE RAIN', 'NOV 20, 2026')
-    expect(svg.toString('utf8')).toContain('NOV 20, 2026')
-    expect(svg.toString('utf8')).toContain('WILLISTON IN THE RAIN')
+    const svgStr = svg.toString('utf8')
+    expect(svgStr).not.toContain('<text')
+    expect(svgStr).toContain('<path d=')
 
     const baseImage = await sharp({
       create: { width: 1280, height: 720, channels: 3, background: { r: 30, g: 80, b: 140 } },
