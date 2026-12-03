@@ -224,7 +224,7 @@ import {
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
 import { pageTreeUpdateHandler } from '@/endpoints/page-tree-ops'
-import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler } from '@/endpoints/jobs-ops'
+import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler, jobsHistoryHandler } from '@/endpoints/jobs-ops'
 import {
   spaceEmailPrefsGetHandler,
   spaceEmailPrefsPostHandler,
@@ -1369,6 +1369,11 @@ export default buildConfig({
       path: '/jobs-ops/run',
       method: 'post',
       handler: jobsRunHandler,
+    },
+    {
+      path: '/jobs-ops/history',
+      method: 'get',
+      handler: jobsHistoryHandler,
     },
     // Spaces Email Notifications & Guardian Digest
     {

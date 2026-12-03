@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   formatDurationMs,
@@ -8,6 +8,34 @@ import {
   type JobCategory,
   type ScheduledJobView,
 } from '@/utilities/scheduledJobs'
+
+interface JobHistoryPayload {
+  job: ScheduledJobView
+  schedulerMessages: Array<{
+    id: number | string
+    createdAt: string
+    text: string
+    durationMs?: number | null
+  }>
+  errorLogs: Array<{
+    id: number | string
+    createdAt: string
+    level: string
+    source: string
+    message: string
+    details?: string | null
+    resolved?: boolean
+  }>
+  payloadJobs: Array<{
+    id: number | string
+    createdAt: string
+    completedAt?: string | null
+    taskSlug?: string
+    hasError?: boolean
+    totalTried?: number
+    errorMessage?: string | null
+  }>
+}
 
 interface JobsConsoleClientProps {
   initialJobs: ScheduledJobView[]
@@ -33,6 +61,41 @@ export function JobsConsoleClient({
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
   const [schedulingIds, setSchedulingIds] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  // Detail Drawer state
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const [detailTab, setDetailTab] = useState<'scheduler' | 'errors' | 'queue'>('scheduler')
+  const [history, setHistory] = useState<JobHistoryPayload | null>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [customMinutes, setCustomMinutes] = useState('')
+
+  const selectedJob = useMemo(
+    () => (selectedJobId ? jobs.find((j) => j.id === selectedJobId) || null : null),
+    [jobs, selectedJobId],
+  )
+
+  const loadJobHistory = useCallback(async (jobId: string) => {
+    setHistoryLoading(true)
+    try {
+      const res = await fetch(`/api/jobs-ops/history?jobId=${encodeURIComponent(jobId)}&limit=35`)
+      const json = await res.json().catch(() => null)
+      if (res.ok && json?.ok) {
+        setHistory(json as JobHistoryPayload)
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [])
+
+  const openJobDetail = (job: ScheduledJobView) => {
+    setSelectedJobId(job.id)
+    setCustomMinutes(String(job.effectiveIntervalMinutes))
+    setDetailTab('scheduler')
+    setHistory(null)
+    void loadJobHistory(job.id)
+  }
 
   const showToast = (kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text })
@@ -127,6 +190,9 @@ export function JobsConsoleClient({
         showToast('ok', `${job.name} completed in ${formatDurationMs(json.job?.lastDurationMs)}`)
       } else {
         showToast('err', json?.job?.lastSummary || json?.message || `${job.name} returned an error`)
+      }
+      if (selectedJobId === job.id) {
+        void loadJobHistory(job.id)
       }
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Network error triggering job')
@@ -254,7 +320,13 @@ export function JobsConsoleClient({
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-foreground">{job.name}</h3>
+                    <button
+                      type="button"
+                      onClick={() => openJobDetail(job)}
+                      className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                    >
+                      {job.name}
+                    </button>
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${cat.pill}`}>
                       {cat.label}
                     </span>
@@ -336,6 +408,13 @@ export function JobsConsoleClient({
                   </button>
                   <button
                     type="button"
+                    onClick={() => openJobDetail(job)}
+                    className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                  >
+                    Logs &amp; Details
+                  </button>
+                  <button
+                    type="button"
                     disabled={isRunning}
                     onClick={() => handleRunNow(job)}
                     className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
@@ -348,6 +427,250 @@ export function JobsConsoleClient({
           )
         })}
       </div>
+
+      {/* Job Detail & Filtered Logs Slide-Over Drawer */}
+      {selectedJob && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]"
+          onClick={() => setSelectedJobId(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-border p-5">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-bold text-foreground">{selectedJob.name}</h2>
+                  <span className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                    {selectedJob.id}
+                  </span>
+                  {selectedJob.quietOnNoop && (
+                    <span className="rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground">
+                      quietOnNoop
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">{selectedJob.description}</p>
+                <div className="font-mono text-[11px] text-muted-foreground">
+                  {selectedJob.method} {selectedJob.endpointPath}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedJobId(null)}
+                className="rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            {/* Enhanced Controls Deck */}
+            <div className="space-y-3 border-b border-border bg-muted/20 p-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="text-[10px] uppercase text-muted-foreground">Status</div>
+                  <div className="mt-0.5 font-semibold">
+                    {selectedJob.enabled ? 'Enabled' : 'Paused'} · {selectedJob.lastStatus.toUpperCase()}
+                  </div>
+                </div>
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="text-[10px] uppercase text-muted-foreground">Total Runs</div>
+                  <div className="mt-0.5 font-semibold">{selectedJob.runCount}</div>
+                </div>
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="text-[10px] uppercase text-muted-foreground">Last Duration</div>
+                  <div className="mt-0.5 font-semibold">{formatDurationMs(selectedJob.lastDurationMs)}</div>
+                </div>
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="text-[10px] uppercase text-muted-foreground">Last Run By</div>
+                  <div className="mt-0.5 truncate font-semibold">{selectedJob.lastRunBy || '—'}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={togglingIds.has(selectedJob.id)}
+                  onClick={() => void handleToggle(selectedJob)}
+                  className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
+                    selectedJob.enabled
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      : 'border-border bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {selectedJob.enabled ? '● Enabled (Click to Pause)' : '○ Paused (Click to Enable)'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={runningIds.has(selectedJob.id)}
+                  onClick={() => void handleRunNow(selectedJob)}
+                  className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {runningIds.has(selectedJob.id) ? 'Running…' : '▶ Run Now'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={historyLoading}
+                  onClick={() => void loadJobHistory(selectedJob.id)}
+                  className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs hover:bg-muted disabled:opacity-50"
+                >
+                  {historyLoading ? 'Refreshing…' : '↻ Refresh Logs'}
+                </button>
+              </div>
+
+              {/* Custom Cadence Editor */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-xs text-muted-foreground">Custom interval (min):</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={43200}
+                  value={customMinutes}
+                  onChange={(e) => setCustomMinutes(e.target.value)}
+                  className="w-24 rounded-md border border-border bg-background px-2 py-1 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={schedulingIds.has(selectedJob.id)}
+                  onClick={() => {
+                    const mins = Number(customMinutes)
+                    if (Number.isFinite(mins) && mins >= 5) {
+                      void handleScheduleChange(selectedJob, mins)
+                    } else {
+                      showToast('err', 'Interval must be at least 5 minutes.')
+                    }
+                  }}
+                  className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                >
+                  Apply
+                </button>
+                {selectedJob.isCustomSchedule && (
+                  <button
+                    type="button"
+                    disabled={schedulingIds.has(selectedJob.id)}
+                    onClick={() => {
+                      setCustomMinutes(String(selectedJob.defaultIntervalMinutes))
+                      void handleScheduleChange(selectedJob, selectedJob.defaultIntervalMinutes)
+                    }}
+                    className="rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Reset Default ({selectedJob.defaultIntervalMinutes}m)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Filtered Log Tabs */}
+            <div className="flex border-b border-border px-4">
+              {([
+                ['scheduler', `AI Bus #scheduler (${history?.schedulerMessages.length ?? 0})`],
+                ['errors', `Error Logs (${history?.errorLogs.length ?? 0})`],
+                ['queue', `Payload Queue (${history?.payloadJobs.length ?? 0})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDetailTab(key)}
+                  className={`border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${
+                    detailTab === key
+                      ? 'border-primary text-foreground'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Filtered Log Content */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {historyLoading && !history ? (
+                <p className="text-xs text-muted-foreground">Loading filtered logs…</p>
+              ) : detailTab === 'scheduler' ? (
+                history?.schedulerMessages.length ? (
+                  history.schedulerMessages.map((m) => (
+                    <div key={String(m.id)} className="rounded-md border border-border bg-background p-3 text-xs">
+                      <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>{m.createdAt ? new Date(m.createdAt).toLocaleString() : ''}</span>
+                        {m.durationMs != null && <span>{formatDurationMs(m.durationMs)}</span>}
+                      </div>
+                      <div className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-foreground">
+                        {m.text}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No AI Bus <code>#scheduler</code> reports recorded for this task yet.
+                    {selectedJob.quietOnNoop ? ' (Zero-work ticks are silenced by quietOnNoop.)' : ''}
+                  </p>
+                )
+              ) : detailTab === 'errors' ? (
+                history?.errorLogs.length ? (
+                  history.errorLogs.map((e) => (
+                    <div key={String(e.id)} className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs">
+                      <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span className="font-mono text-destructive">{e.source}</span>
+                        <span>{e.createdAt ? new Date(e.createdAt).toLocaleString() : ''}</span>
+                      </div>
+                      <div className="font-medium text-foreground">{e.message}</div>
+                      {e.details && (
+                        <details className="mt-1.5">
+                          <summary className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
+                            Stack / Details
+                          </summary>
+                          <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/60 p-2 text-[10px]">
+                            {e.details}
+                          </pre>
+                        </details>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">No error logs recorded for this task. All clear!</p>
+                )
+              ) : history?.payloadJobs.length ? (
+                history.payloadJobs.map((j) => (
+                  <div key={String(j.id)} className="rounded-md border border-border bg-background p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-medium">
+                        Job #{j.id} · {j.taskSlug}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          j.hasError
+                            ? 'bg-destructive/15 text-destructive'
+                            : j.completedAt
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {j.hasError ? 'FAILED' : j.completedAt ? 'COMPLETED' : 'QUEUED'}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      Created: {j.createdAt ? new Date(j.createdAt).toLocaleString() : '—'}
+                      {j.completedAt ? ` · Completed: ${new Date(j.completedAt).toLocaleString()}` : ''}
+                      {typeof j.totalTried === 'number' ? ` · Attempts: ${j.totalTried}` : ''}
+                    </div>
+                    {j.errorMessage && (
+                      <div className="mt-1.5 rounded bg-destructive/10 p-2 font-mono text-[11px] text-destructive">
+                        {j.errorMessage}
+                      </div>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs text-muted-foreground">No Payload queue rows found for this task.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

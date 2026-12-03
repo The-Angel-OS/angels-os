@@ -26,10 +26,9 @@ import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utiliti
 import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
 import { logCaughtError } from '@/utilities/logError'
 import {
-  createLexicalContent,
-  createHeadingNode,
-  createParagraphNode,
-} from '@/utilities/lexicalHelpers'
+  buildYouTubePostContentBlocks,
+  hasLegacyUnformattedDescription,
+} from '@/utilities/youtubeDescriptionFormatter'
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -46,6 +45,8 @@ interface PollResult {
   channelId: string
   created: number
   enriched?: number
+  titlesUpdated?: number
+  descriptionsFormatted?: number
   youtubeUpdated?: number
   skipped: number
   failed: number
@@ -204,6 +205,8 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
 
   const totalCreated = results.reduce((sum, r) => sum + r.created, 0)
   const totalEnriched = results.reduce((sum, r) => sum + (r.enriched || 0), 0)
+  const totalTitlesUpdated = results.reduce((sum, r) => sum + (r.titlesUpdated || 0), 0)
+  const totalDescriptionsFormatted = results.reduce((sum, r) => sum + (r.descriptionsFormatted || 0), 0)
   const totalYouTubeUpdated = results.reduce((sum, r) => sum + (r.youtubeUpdated || 0), 0)
   const totalSkipped = results.reduce((sum, r) => sum + r.skipped, 0)
 
@@ -211,6 +214,8 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
     connectors: connectors.length,
     totalCreated,
     totalEnriched,
+    totalTitlesUpdated,
+    totalDescriptionsFormatted,
     totalYouTubeUpdated,
     totalSkipped,
     results,
@@ -271,46 +276,14 @@ async function pollSingleChannel(
 
   let created = 0
   let enriched = 0
+  let titlesUpdated = 0
+  let descriptionsFormatted = 0
   let youtubeUpdated = 0
   let skipped = 0
   let failed = 0
   const errors: string[] = []
   const numericTenantId =
     typeof tenantId === 'string' && /^\d+$/.test(tenantId) ? Number(tenantId) : tenantId
-
-  const buildVideoContentBlock = (
-    cleanTitle: string,
-    channelName: string | undefined,
-    sourceUrl: string,
-    rawDescription: string | undefined,
-    reciprocal: ReciprocalVideoMeta | null,
-  ) => {
-    const nodes = [
-      createHeadingNode(cleanTitle, 'h2'),
-      createParagraphNode(
-        reciprocal?.summary ||
-          `From ${channelName || 'YouTube'} · Watch on YouTube: ${sourceUrl}`,
-      ),
-    ]
-    if (reciprocal && reciprocal.chapters.length >= 2) {
-      nodes.push(createHeadingNode('Chapters & Timestamps', 'h3'))
-      nodes.push(
-        createParagraphNode(
-          reciprocal.chapters.map((c) => `${c.timestamp} — ${c.label}`).join('\n'),
-        ),
-      )
-    }
-    if (reciprocal && reciprocal.keywords.length > 0) {
-      nodes.push(createParagraphNode(`Topics: ${reciprocal.keywords.join(' · ')}`))
-    }
-    if (rawDescription && (!reciprocal || !reciprocal.summary.includes(rawDescription.slice(0, 30)))) {
-      nodes.push(createParagraphNode(rawDescription))
-    }
-    return {
-      blockType: 'content',
-      columns: [{ size: 'full', richText: createLexicalContent(nodes) }],
-    }
-  }
 
   for (const video of feed) {
     // Deduplication: tenant-scoped check on sourceUrl OR videoId substring
@@ -343,16 +316,21 @@ async function pollSingleChannel(
 
     const cleanTitle = (video.title || `Video: ${video.videoId}`).trim().slice(0, 140)
 
-    // If the post already exists, check if it is missing a Transcript block (or still has
-    // a redundant legacy `video` block) and backfill transcript + reciprocal chapters!
+    // If the post already exists:
+    //   1. Automatically sync renamed titles for any video in the recent RSS window (slug stays intact)
+    //   2. Upgrade legacy unformatted "Watch on YouTube:" wall-of-text descriptions into delineated blocks
+    //   3. Backfill missing Transcript block / strip legacy redundant `video` block
     if (existingDoc) {
       const existingLayout: Array<Record<string, any>> = Array.isArray(existingDoc.layout)
         ? existingDoc.layout
         : []
       const hasTranscript = existingLayout.some((b) => b?.blockType === 'transcript')
       const hasRedundantVideo = existingLayout.some((b) => b?.blockType === 'video')
+      const existingTitle = String(existingDoc.title || '').trim()
+      const titleChanged = Boolean(cleanTitle && existingTitle !== cleanTitle)
+      const needsDescFormat = hasLegacyUnformattedDescription(existingLayout)
 
-      if (hasTranscript && !hasRedundantVideo) {
+      if (hasTranscript && !hasRedundantVideo && !titleChanged && !needsDescFormat) {
         skipped++
         continue
       }
@@ -386,23 +364,50 @@ async function pollSingleChannel(
           }
         }
 
-        if (transcriptBlock || hasRedundantVideo) {
-          const cleanedLayout = existingLayout.filter((b) => b?.blockType !== 'video')
-          if (reciprocal && cleanedLayout.length > 0 && cleanedLayout[0]?.blockType === 'content') {
-            cleanedLayout[0] = buildVideoContentBlock(
-              cleanTitle,
-              video.channelName,
-              video.sourceUrl,
-              video.description,
-              reciprocal,
-            )
-          }
-          if (transcriptBlock) cleanedLayout.push(transcriptBlock)
+        if (transcriptBlock || hasRedundantVideo || titleChanged || needsDescFormat) {
+          const patch: Record<string, any> = {}
 
-          const patch: Record<string, any> = { layout: cleanedLayout }
+          if (titleChanged) {
+            patch.title = cleanTitle
+            const existingMetaTitle = existingDoc.meta?.title
+            if (!existingMetaTitle || existingMetaTitle === existingTitle) {
+              patch.meta = { ...(existingDoc.meta || {}), title: cleanTitle }
+            }
+          }
+
+          if (transcriptBlock || hasRedundantVideo || needsDescFormat) {
+            // Preserve Chronicler report blocks and any non-YouTube custom blocks untouched
+            const cleanedLayout = existingLayout.filter((b) => b?.blockType !== 'video')
+            const shouldRebuildYtBlocks = Boolean(reciprocal || needsDescFormat)
+            let nextLayout = cleanedLayout
+            if (shouldRebuildYtBlocks) {
+              const preserved = cleanedLayout.filter(
+                (b, idx) =>
+                  b?.blockName === 'chronicle-report' ||
+                  b?.blockType === 'transcript' ||
+                  (b?.blockType !== 'content' && b?.blockType !== 'video') ||
+                  (b?.blockType === 'content' &&
+                    b?.blockName !== 'youtube-summary' &&
+                    b?.blockName !== 'youtube-description' &&
+                    idx > 0),
+              )
+              const reportBlocks = preserved.filter((b) => b?.blockName === 'chronicle-report')
+              const otherBlocks = preserved.filter((b) => b?.blockName !== 'chronicle-report')
+              const freshYtBlocks = buildYouTubePostContentBlocks({
+                cleanTitle,
+                sourceUrl: video.sourceUrl,
+                rawDescription: video.description,
+                reciprocal,
+              })
+              nextLayout = [...reportBlocks, ...freshYtBlocks, ...otherBlocks]
+            }
+            if (transcriptBlock) nextLayout.push(transcriptBlock)
+            patch.layout = nextLayout
+          }
+
           if (reciprocal?.summary) {
             patch.meta = {
-              ...(existingDoc.meta || {}),
+              ...(patch.meta || existingDoc.meta || {}),
               description: reciprocal.summary.slice(0, 160),
             }
           }
@@ -412,8 +417,11 @@ async function pollSingleChannel(
             id: existingDoc.id,
             data: patch,
             overrideAccess: true,
+            ...(transcriptBlock ? {} : { context: { disableTranscriptIndex: true } }),
           })
-          enriched++
+          if (titleChanged) titlesUpdated++
+          if (needsDescFormat) descriptionsFormatted++
+          if (transcriptBlock || hasRedundantVideo) enriched++
 
           // Reciprocal writeback to YouTube video description if OAuth is connected
           if (autoUpdateYouTubeDescription && video.videoId && reciprocal?.youtubeDescription) {
@@ -473,13 +481,12 @@ async function pollSingleChannel(
       }
 
       const layout: Array<Record<string, any>> = [
-        buildVideoContentBlock(
+        ...buildYouTubePostContentBlocks({
           cleanTitle,
-          video.channelName,
-          video.sourceUrl,
-          video.description,
+          sourceUrl: video.sourceUrl,
+          rawDescription: video.description,
           reciprocal,
-        ),
+        }),
       ]
       if (transcriptBlock) layout.push(transcriptBlock)
 
@@ -526,6 +533,8 @@ async function pollSingleChannel(
     channelId,
     created,
     enriched,
+    titlesUpdated,
+    descriptionsFormatted,
     youtubeUpdated,
     skipped,
     failed,

@@ -25,6 +25,7 @@ import { federationHeartbeatCronHandler } from '@/endpoints/federation-heartbeat
 import { notificationsPollHandler } from '@/endpoints/notifications-poll'
 import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
 import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
+import { chronicleCronTickHandler } from '@/endpoints/chronicle-ops'
 
 /**
  * Oqtane Management Suite #21.3 — Scheduled Jobs Console API
@@ -52,6 +53,7 @@ const JOB_HANDLERS: Record<string, PayloadHandler> = {
   'verify-onboarding': verifyOnboardingHandler,
   'solvency-briefing': solvencyBriefingHandler,
   'log-consolidate': logConsolidateHandler,
+  'chronicler-batch': chronicleCronTickHandler,
 }
 
 const JOBS_SCOPE = { entityName: 'ScheduledJobs', entityId: 'global' }
@@ -245,4 +247,165 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
   )
 
   return Response.json({ ok: status === 'ok', job: buildJobView(def, next) }, { status: 200 })
+}
+
+const JOB_ID_TO_CRON_SLUGS: Record<string, string[]> = {
+  'connector-health-cron': ['connector-health-cron', 'connector-health'],
+  'events-complete-cron': ['events-complete-cron', 'events-complete'],
+}
+
+/**
+ * GET /api/jobs-ops/history?jobId=<id>&limit=35
+ * Returns filtered AI Bus `#scheduler` messages, `application-logs` error rows,
+ * and `payload-jobs` queue runs for a single scheduled task.
+ */
+export const jobsHistoryHandler: PayloadHandler = async (req: PayloadRequest) => {
+  const denied = requirePlatformAdmin(req)
+  if (denied) return denied
+
+  const url = new URL(req.url || '', 'http://localhost')
+  const jobId = String(url.searchParams.get('jobId') || '').trim()
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '35', 10) || 35, 5), 100)
+
+  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const job = buildJobView(def, parseJobState(raw, def))
+
+  const slugAliases = JOB_ID_TO_CRON_SLUGS[def.id] || [def.id]
+  const needles = [def.id.toLowerCase(), def.name.toLowerCase(), ...slugAliases.map((s) => s.toLowerCase())]
+
+  // 1. Filtered AI Bus #scheduler messages
+  let schedulerMessages: Array<{
+    id: number | string
+    createdAt: string
+    text: string
+    durationMs?: number | null
+  }> = []
+  try {
+    const msgs = await req.payload.find({
+      collection: 'messages',
+      where: { channel: { equals: 'scheduler' } },
+      sort: '-createdAt',
+      limit: 120,
+      depth: 0,
+      overrideAccess: true,
+    })
+    schedulerMessages = (msgs.docs as unknown as Array<Record<string, unknown>>)
+      .filter((m) => {
+        const meta = (m.metadata as Record<string, unknown> | undefined) || {}
+        const metaJobId = String(meta.jobId || '').toLowerCase()
+        const metaSource = String(meta.source || '').toLowerCase()
+        if (metaJobId && slugAliases.some((a) => a.toLowerCase() === metaJobId)) return true
+        if (metaSource && needles.some((n) => metaSource.includes(n))) return true
+        const contentObj = m.content as Record<string, unknown> | string | undefined
+        const text =
+          typeof contentObj === 'string'
+            ? contentObj
+            : String(contentObj?.text || contentObj?.message || '')
+        const lower = text.toLowerCase()
+        return needles.some((n) => lower.includes(n))
+      })
+      .slice(0, limit)
+      .map((m) => {
+        const contentObj = m.content as Record<string, unknown> | string | undefined
+        const text =
+          typeof contentObj === 'string'
+            ? contentObj
+            : String(contentObj?.text || contentObj?.message || JSON.stringify(contentObj || ''))
+        const meta = (m.metadata as Record<string, unknown> | undefined) || {}
+        return {
+          id: m.id as number | string,
+          createdAt: String(m.createdAt || ''),
+          text,
+          durationMs: typeof meta.durationMs === 'number' ? meta.durationMs : null,
+        }
+      })
+  } catch {
+    schedulerMessages = []
+  }
+
+  // 2. Filtered application-logs error entries
+  let errorLogs: Array<{
+    id: number | string
+    createdAt: string
+    level: string
+    source: string
+    message: string
+    details?: string | null
+    resolved?: boolean
+  }> = []
+  try {
+    const logs = await req.payload.find({
+      collection: 'application-logs',
+      where: {
+        or: [
+          { source: { contains: def.id } },
+          { url: { contains: def.endpointPath } },
+          ...slugAliases.map((s) => ({ source: { contains: s } })),
+        ],
+      },
+      sort: '-createdAt',
+      limit,
+      depth: 0,
+      overrideAccess: true,
+    })
+    errorLogs = (logs.docs as unknown as Array<Record<string, unknown>>).map((l) => ({
+      id: l.id as number | string,
+      createdAt: String(l.createdAt || ''),
+      level: String(l.level || 'error'),
+      source: String(l.source || ''),
+      message: String(l.message || ''),
+      details: typeof l.details === 'string' ? l.details : null,
+      resolved: Boolean(l.resolved),
+    }))
+  } catch {
+    errorLogs = []
+  }
+
+  // 3. Filtered payload-jobs queue history
+  let payloadJobs: Array<{
+    id: number | string
+    createdAt: string
+    completedAt?: string | null
+    taskSlug?: string
+    hasError?: boolean
+    totalTried?: number
+    errorMessage?: string | null
+  }> = []
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pJobs = await (req.payload as any).find({
+      collection: 'payload-jobs',
+      where: { taskSlug: { in: slugAliases } },
+      sort: '-createdAt',
+      limit,
+      depth: 0,
+      overrideAccess: true,
+    })
+    payloadJobs = (pJobs.docs as Array<Record<string, unknown>>).map((j) => {
+      const logArr = Array.isArray(j.log) ? (j.log as Array<Record<string, unknown>>) : []
+      const lastErr = logArr.find((e) => e?.error)?.error as { message?: string } | string | undefined
+      return {
+        id: j.id as number | string,
+        createdAt: String(j.createdAt || ''),
+        completedAt: typeof j.completedAt === 'string' ? j.completedAt : null,
+        taskSlug: typeof j.taskSlug === 'string' ? j.taskSlug : undefined,
+        hasError: Boolean(j.hasError),
+        totalTried: typeof j.totalTried === 'number' ? j.totalTried : 0,
+        errorMessage:
+          typeof lastErr === 'string'
+            ? lastErr
+            : typeof lastErr === 'object' && lastErr?.message
+              ? String(lastErr.message)
+              : null,
+      }
+    })
+  } catch {
+    payloadJobs = []
+  }
+
+  return Response.json({ ok: true, job, schedulerMessages, errorLogs, payloadJobs })
 }
