@@ -223,6 +223,58 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'manage_youtube_thumbnails',
+    description:
+      'Configure, preview, or recursively update YouTube video thumbnails (e.g. Dashcam videos) with the portal\'s stylized transparent PNG overlay and date-transcribed title banner via YouTube Data API v3 (`thumbnails.set`). Supports status, configure, preview (dry-run), apply_one, and run_batch (quota-safe recursive sweep).',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'configure', 'preview', 'apply_one', 'run_batch'],
+          description: 'Action to run.',
+        },
+        videoId: {
+          type: 'string',
+          description: '11-character YouTube video ID or URL (required for preview / apply_one).',
+        },
+        titleOverride: {
+          type: 'string',
+          description: 'Optional custom headline text for the thumbnail banner.',
+        },
+        dateBadgeOverride: {
+          type: 'string',
+          description: 'Optional custom date pill text (e.g. "NOV 20, 2026").',
+        },
+        overlayUrl: {
+          type: 'string',
+          description: 'Public URL of the transparent 1280x720 PNG overlay (for configure).',
+        },
+        titleFilterRegex: {
+          type: 'string',
+          description: 'Case-insensitive regex to match target video titles (default: "dash\\\\s*cam").',
+        },
+        showTitleBanner: {
+          type: 'boolean',
+          description: 'Whether to draw the transcribed date pill and clean title banner.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Batch size for run_batch (default 10, max daily quota cap 150).',
+        },
+        dryRun: {
+          type: 'boolean',
+          description: 'When true, composites thumbnails without pushing to YouTube.',
+        },
+        force: {
+          type: 'boolean',
+          description: 'Re-process videos already marked enhanced in the ledger.',
+        },
+      },
+      required: ['action'],
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -239,6 +291,9 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'manage_portal_ops') {
     return handleManagePortalOps(payload, input, ctx)
+  }
+  if (toolName === 'manage_youtube_thumbnails') {
+    return handleManageYouTubeThumbnails(payload, input, ctx)
   }
   return null
 }
@@ -667,4 +722,85 @@ async function handleManagePortalOps(
   }
 
   return `Unsupported manage_portal_ops action: "${action}".`
+}
+
+async function handleManageYouTubeThumbnails(
+  payload: Payload,
+  input: Record<string, unknown>,
+  ctx: { tenantId?: number | string },
+): Promise<string> {
+  const tenantId = Number(ctx.tenantId ?? 1)
+  const action = String(input.action || 'status')
+  const { getYouTubeConnectionStatus } = await import('@/lib/youtube/youtubeOAuth')
+  const {
+    enhanceSingleVideoThumbnail,
+    extractYouTubeVideoId,
+    getThumbnailEnhancerConfig,
+    getThumbnailEnhancerLedger,
+    runDashcamThumbnailBatch,
+    saveThumbnailEnhancerConfig,
+  } = await import('@/lib/youtube/thumbnailEnhancer')
+
+  if (action === 'status') {
+    const [yt, cfg, ledger] = await Promise.all([
+      getYouTubeConnectionStatus(payload, tenantId),
+      getThumbnailEnhancerConfig(payload, tenantId),
+      getThumbnailEnhancerLedger(payload, tenantId),
+    ])
+    const today = new Date().toISOString().slice(0, 10)
+    const usedToday = ledger.dailyCountDate === today ? ledger.dailyCount || 0 : 0
+    return [
+      `YouTube Thumbnail Enhancer (Tenant #${tenantId}):`,
+      `- **YouTube OAuth**: ${yt.connected ? `Connected (${yt.channelTitle || yt.channelId} · ${yt.connectedEmail || 'ok'})` : 'Not connected'}`,
+      `- **Overlay PNG**: ${cfg.overlayUrl || (cfg.overlayMediaId ? `Media #${cfg.overlayMediaId}` : '(not configured)')}`,
+      `- **Title Filter**: \`${cfg.titleFilterRegex || 'dash\\s*cam'}\` (Exclude Shorts: ${cfg.excludeShorts !== false}, Title Banner: ${cfg.showTitleBanner !== false})`,
+      `- **Progress**: ${Object.keys(ledger.processed || {}).length} enhanced total · ${usedToday}/${cfg.maxPerDay || 150} used today`,
+    ].join('\n')
+  }
+
+  if (action === 'configure') {
+    const saved = await saveThumbnailEnhancerConfig(payload, tenantId, {
+      ...(typeof input.overlayUrl === 'string' ? { overlayUrl: input.overlayUrl } : {}),
+      ...(typeof input.titleFilterRegex === 'string' ? { titleFilterRegex: input.titleFilterRegex } : {}),
+      ...(typeof input.showTitleBanner === 'boolean' ? { showTitleBanner: input.showTitleBanner } : {}),
+    })
+    return `Saved YouTube Thumbnail Enhancer config: overlay=${saved.overlayUrl || '(unset)'}, filter=\`${saved.titleFilterRegex}\`, titleBanner=${saved.showTitleBanner}.`
+  }
+
+  if (action === 'preview' || action === 'apply_one') {
+    const videoId = extractYouTubeVideoId(String(input.videoId || ''))
+    if (!videoId) return 'Provide a valid 11-character YouTube `videoId` or URL.'
+    const res = await enhanceSingleVideoThumbnail(payload, {
+      tenantId,
+      videoId,
+      titleOverride: typeof input.titleOverride === 'string' ? input.titleOverride : undefined,
+      dateBadgeOverride: typeof input.dateBadgeOverride === 'string' ? input.dateBadgeOverride : undefined,
+      dryRun: action === 'preview' || Boolean(input.dryRun),
+      force: Boolean(input.force),
+    })
+    if (!res.ok) return `Thumbnail ${action} failed for \`${videoId}\`: ${res.reason || 'unknown error'}`
+    if (res.skipped) return `Skipped \`${videoId}\` (${res.reason}). Pass \`force: true\` to re-apply.`
+    return `${res.dryRun ? 'Dry-run preview' : 'Updated YouTube thumbnail'} for \`${videoId}\` (${Math.round((res.bytes || 0) / 1024)} KB) — Badge: **${res.dateBadge}** · Headline: **${res.headline}**${res.youtubeThumbnailUrl ? ` · Live URL: ${res.youtubeThumbnailUrl}` : ''}.`
+  }
+
+  if (action === 'run_batch') {
+    const summary = await runDashcamThumbnailBatch(payload, {
+      tenantId,
+      limit: typeof input.limit === 'number' ? input.limit : 10,
+      dryRun: Boolean(input.dryRun),
+      force: Boolean(input.force),
+    })
+    const sampleLines = summary.results
+      .slice(0, 8)
+      .map((r) => `- \`${r.videoId}\`: ${r.ok ? 'OK' : `FAIL (${r.reason})`} — **${r.dateBadge}** · ${r.headline}`)
+    return [
+      `Dashcam Thumbnail Batch (${summary.dryRun ? 'DRY RUN' : 'LIVE'}):`,
+      `- Matched: **${summary.matchedTotal}** · Already enhanced: **${summary.alreadyEnhanced}** · Remaining before run: **${summary.remainingBeforeRun}**`,
+      `- Attempted: **${summary.attempted}** · Succeeded: **${summary.succeeded}** · Failed: **${summary.failed}**`,
+      `- Daily YouTube quota used: **${summary.dailyCountUsed}/${summary.dailyCap}**`,
+      ...(sampleLines.length ? ['', ...sampleLines] : []),
+    ].join('\n')
+  }
+
+  return `Unsupported manage_youtube_thumbnails action: "${action}".`
 }

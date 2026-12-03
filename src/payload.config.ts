@@ -331,6 +331,10 @@ import { connectorHealthCronHandler } from '@/endpoints/connector-health-cron'
 import { eventsCompleteCronHandler } from '@/endpoints/events-complete-cron'
 import { emailPollHandler } from '@/endpoints/email-poll'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
+import {
+  youtubeThumbnailsGetHandler,
+  youtubeThumbnailsPostHandler,
+} from '@/endpoints/youtube-thumbnails'
 import { notificationsPollHandler } from '@/endpoints/notifications-poll'
 import { federationPingHandler } from '@/endpoints/federation-ping'
 import { federationHeartbeatHandler } from '@/endpoints/federation-heartbeat'
@@ -2278,6 +2282,16 @@ export default buildConfig({
       path: '/youtube/poll',
       method: 'get',
       handler: youtubePollHandler,
+    },
+    {
+      path: '/youtube/thumbnails',
+      method: 'get',
+      handler: youtubeThumbnailsGetHandler,
+    },
+    {
+      path: '/youtube/thumbnails',
+      method: 'post',
+      handler: youtubeThumbnailsPostHandler,
     },
     // ─── Inbound notifications poll (heartbeat: */5 * * * *) ─────
     // Mirrors inbound push messages (Uptime-Kuma, system alerts) onto the AI

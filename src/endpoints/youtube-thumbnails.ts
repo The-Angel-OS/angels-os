@@ -1,0 +1,154 @@
+/**
+ * YouTube Thumbnail Enhancer Endpoint — GET / POST /api/youtube/thumbnails
+ *
+ * Allows authenticated portal managers (or CRON_SECRET admin automation) to:
+ *   - Inspect YouTube OAuth connection, overlay config, and Dashcam enhancement ledger
+ *   - Configure the transparent 1280x720 overlay PNG & Dashcam filter settings
+ *   - Dry-run preview a single video (returns composite JPEG base64 without touching YouTube)
+ *   - Apply enhanced thumbnail to 1 video (`thumbnails.set`)
+ *   - Run a quota-safe recursive batch across matching Dashcam videos
+ */
+import type { PayloadHandler } from 'payload'
+
+import { canManagePortal } from '@/utilities/canManagePortal'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
+import {
+  enhanceSingleVideoThumbnail,
+  getThumbnailEnhancerConfig,
+  getThumbnailEnhancerLedger,
+  runDashcamThumbnailBatch,
+  saveThumbnailEnhancerConfig,
+} from '@/lib/youtube/thumbnailEnhancer'
+
+async function authorizeRequest(
+  req: Parameters<PayloadHandler>[0],
+  requestedTenantId?: number | string | null,
+): Promise<{ ok: boolean; status?: number; error?: string; tenantId?: number }> {
+  const url = new URL(req.url || '', 'http://localhost')
+  const key = url.searchParams.get('key') || req.headers?.get?.('x-cron-secret') || ''
+  const authHeader = req.headers?.get?.('authorization') || ''
+  const cronSecret = process.env.CRON_SECRET || ''
+  const isCron =
+    Boolean(cronSecret) &&
+    (key === cronSecret || authHeader === `Bearer ${cronSecret}`)
+
+  const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: null }))
+  const tenantId = Number(requestedTenantId || url.searchParams.get('tenantId') || headerTenantId || 1)
+
+  if (isCron) {
+    return { ok: true, tenantId }
+  }
+
+  if (!req.user) {
+    return { ok: false, status: 401, error: 'Authentication required.' }
+  }
+
+  const allowed = await canManagePortal(req.payload, req.user, tenantId)
+  if (!allowed) {
+    return { ok: false, status: 403, error: 'Portal manager permission required.' }
+  }
+
+  return { ok: true, tenantId }
+}
+
+export const youtubeThumbnailsGetHandler: PayloadHandler = async (req) => {
+  const auth = await authorizeRequest(req)
+  if (!auth.ok || !auth.tenantId) {
+    return Response.json({ error: auth.error }, { status: auth.status || 401 })
+  }
+
+  const [ytStatus, config, ledger] = await Promise.all([
+    getYouTubeConnectionStatus(req.payload, auth.tenantId),
+    getThumbnailEnhancerConfig(req.payload, auth.tenantId),
+    getThumbnailEnhancerLedger(req.payload, auth.tenantId),
+  ])
+
+  const today = new Date().toISOString().slice(0, 10)
+  const dailyCountUsed = ledger.dailyCountDate === today ? ledger.dailyCount || 0 : 0
+
+  return Response.json({
+    ok: true,
+    tenantId: auth.tenantId,
+    youtube: ytStatus,
+    config,
+    stats: {
+      enhancedCount: Object.keys(ledger.processed || {}).length,
+      dailyCountUsed,
+      dailyCap: config.maxPerDay || 150,
+      lastRunAt: ledger.lastRunAt || null,
+    },
+  })
+}
+
+export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
+  let body: Record<string, unknown> = {}
+  try {
+    body = (await req.json?.()) || {}
+  } catch {
+    body = {}
+  }
+
+  const auth = await authorizeRequest(req, body.tenantId as number | string | undefined)
+  if (!auth.ok || !auth.tenantId) {
+    return Response.json({ error: auth.error }, { status: auth.status || 401 })
+  }
+
+  const action = String(body.action || 'status')
+
+  try {
+    if (action === 'configure') {
+      const updated = await saveThumbnailEnhancerConfig(req.payload, auth.tenantId, {
+        ...(body.overlayUrl !== undefined ? { overlayUrl: String(body.overlayUrl) } : {}),
+        ...(body.overlayMediaId !== undefined
+          ? { overlayMediaId: body.overlayMediaId as number | string }
+          : {}),
+        ...(body.titleFilterRegex !== undefined
+          ? { titleFilterRegex: String(body.titleFilterRegex) }
+          : {}),
+        ...(typeof body.excludeShorts === 'boolean' ? { excludeShorts: body.excludeShorts } : {}),
+        ...(typeof body.showTitleBanner === 'boolean'
+          ? { showTitleBanner: body.showTitleBanner }
+          : {}),
+        ...(typeof body.maxPerDay === 'number' ? { maxPerDay: body.maxPerDay } : {}),
+      })
+      return Response.json({ ok: true, tenantId: auth.tenantId, config: updated })
+    }
+
+    if (action === 'preview' || action === 'apply_one') {
+      const videoId = String(body.videoId || '').trim()
+      if (!videoId) {
+        return Response.json({ error: 'videoId is required' }, { status: 400 })
+      }
+      const res = await enhanceSingleVideoThumbnail(req.payload, {
+        tenantId: auth.tenantId,
+        videoId,
+        rawTitle: typeof body.rawTitle === 'string' ? body.rawTitle : undefined,
+        titleOverride: typeof body.titleOverride === 'string' ? body.titleOverride : undefined,
+        dateBadgeOverride:
+          typeof body.dateBadgeOverride === 'string' ? body.dateBadgeOverride : undefined,
+        dryRun: action === 'preview' || Boolean(body.dryRun),
+        force: Boolean(body.force),
+        includePreviewBase64: action === 'preview' && body.includePreviewBase64 !== false,
+      })
+      return Response.json(res, { status: res.ok ? 200 : 502 })
+    }
+
+    if (action === 'run_batch') {
+      const summary = await runDashcamThumbnailBatch(req.payload, {
+        tenantId: auth.tenantId,
+        limit: typeof body.limit === 'number' ? body.limit : 10,
+        dryRun: Boolean(body.dryRun),
+        force: Boolean(body.force),
+      })
+      return Response.json(summary)
+    }
+
+    return youtubeThumbnailsGetHandler(req)
+  } catch (err) {
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    )
+  }
+}

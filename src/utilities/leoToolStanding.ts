@@ -110,7 +110,7 @@ const MANAGER: string[] = [
   'set_page_hero', 'set_portal_branding', 'track_inventory_movement', 'track_soul',
   'update_booking_status', 'update_fulfillment', 'update_inventory', 'update_navigation',
   'update_page', 'update_post', 'update_product', 'update_theme_settings',
-  'manage_recycle_bin', 'manage_portal_ops',
+  'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
 ]
 
 const EXPLICIT: Record<string, Standing> = {}

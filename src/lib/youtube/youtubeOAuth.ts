@@ -303,3 +303,71 @@ export async function pushYouTubeVideoDescription(
 
   return { ok: true }
 }
+
+export interface PushThumbnailResult {
+  ok: boolean
+  skipped?: boolean
+  reason?: string
+  thumbnailUrl?: string
+}
+
+/**
+ * Uploads a custom thumbnail image (< 2 MB JPEG/PNG) back to YouTube via
+ * `POST https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=...&uploadType=media`.
+ * Costs 50 YouTube Data API v3 quota units per call.
+ */
+export async function pushYouTubeVideoThumbnail(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    videoId: string
+    imageBuffer: Buffer
+    mimeType?: 'image/jpeg' | 'image/png'
+  },
+): Promise<PushThumbnailResult> {
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, skipped: true, reason: 'youtube_not_connected' }
+  }
+
+  if (!params.imageBuffer || params.imageBuffer.length === 0) {
+    return { ok: false, reason: 'empty_image_buffer' }
+  }
+  if (params.imageBuffer.length > 2 * 1024 * 1024) {
+    return { ok: false, reason: `thumbnail_exceeds_2mb (${params.imageBuffer.length} bytes)` }
+  }
+
+  const contentType = params.mimeType || 'image/jpeg'
+  const uploadUrl = `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(params.videoId)}&uploadType=media`
+
+  const res = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': contentType,
+      'Content-Length': String(params.imageBuffer.length),
+    },
+    body: new Uint8Array(params.imageBuffer),
+    signal: AbortSignal.timeout(25_000),
+  })
+
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    return { ok: false, reason: `thumbnails.set HTTP ${res.status}: ${txt.slice(0, 220)}` }
+  }
+
+  try {
+    const json = (await res.json()) as {
+      items?: Array<{
+        maxres?: { url?: string }
+        high?: { url?: string }
+        default?: { url?: string }
+      }>
+    }
+    const item = json.items?.[0]
+    const thumbnailUrl = item?.maxres?.url || item?.high?.url || item?.default?.url
+    return { ok: true, ...(thumbnailUrl ? { thumbnailUrl } : {}) }
+  } catch {
+    return { ok: true }
+  }
+}
