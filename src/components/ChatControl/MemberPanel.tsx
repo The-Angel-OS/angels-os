@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useCallback } from 'react'
-import { Users, X, UserPlus, Shield, Crown, Eye, MoreVertical, MessageSquare } from 'lucide-react'
+import { Users, X, UserPlus, UserMinus, Shield, Crown, Eye, MessageSquare } from 'lucide-react'
 import { Backdrop } from '@/components/Backdrop'
 import { usePresence } from '@/hooks/usePresence'
 import { useAuth } from '@/providers/Auth'
@@ -65,8 +65,23 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
   const [addingId, setAddingId] = useState<string | null>(null)
   const [memberFilter, setMemberFilter] = useState('')
   const [onlineOnly, setOnlineOnly] = useState(false)
+  const [addRole, setAddRole] = useState<'member' | 'moderator' | 'space_admin' | 'guest'>('member')
+  const [busyMemberId, setBusyMemberId] = useState<number | null>(null)
+  const [confirmKickId, setConfirmKickId] = useState<number | null>(null)
 
-  const canInvite = currentUserRole === 'space_admin' || currentUserRole === 'moderator'
+  const userRoles = Array.isArray((user as { roles?: string[] } | null)?.roles)
+    ? ((user as { roles?: string[] }).roles as string[])
+    : []
+  const isPlatformOrTenantAdmin = userRoles.some((r) =>
+    ['super_admin', 'admin', 'platform_admin', 'tenant_admin', 'tenant_manager'].includes(r),
+  )
+  const selfMembership = members.find((m) => String(m.userId) === String(user?.id ?? ''))
+  const effectiveRole = currentUserRole || selfMembership?.role
+  const canInvite =
+    isPlatformOrTenantAdmin ||
+    effectiveRole === 'space_admin' ||
+    effectiveRole === 'moderator'
+  const isAdmin = isPlatformOrTenantAdmin || effectiveRole === 'space_admin'
 
   const fetchMembers = useCallback(async () => {
     if (!spaceId) return
@@ -137,10 +152,11 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ spaceId, userId, role: 'member' }),
+        body: JSON.stringify({ spaceId, userId, role: addRole }),
       })
       if (res.ok) {
         setCandidates((prev) => prev.filter((c) => c.userId !== userId))
+        setFeedback({ type: 'success', text: 'Member added to space.' })
         await fetchMembers()
       } else {
         const err = await res.json().catch(() => ({}))
@@ -151,7 +167,58 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
     } finally {
       setAddingId(null)
     }
-  }, [spaceId, fetchMembers])
+  }, [spaceId, addRole, fetchMembers])
+
+  const handleRoleChange = useCallback(async (membershipId: number, newRole: SpaceMember['role']) => {
+    setBusyMemberId(membershipId)
+    setFeedback(null)
+    try {
+      const res = await fetch('/api/space-ops/members/role', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ membershipId, spaceId, role: newRole }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setMembers((prev) =>
+          prev.map((m) => (m.id === membershipId ? { ...m, role: newRole } : m)),
+        )
+        setFeedback({ type: 'success', text: 'Member role updated.' })
+      } else {
+        setFeedback({ type: 'error', text: data.error || 'Failed to update role.' })
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error updating role.' })
+    } finally {
+      setBusyMemberId(null)
+    }
+  }, [spaceId])
+
+  const handleKickMember = useCallback(async (member: SpaceMember) => {
+    setBusyMemberId(member.id)
+    setConfirmKickId(null)
+    setFeedback(null)
+    try {
+      const res = await fetch('/api/space-ops/members/remove', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ membershipId: member.id, spaceId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setMembers((prev) => prev.filter((m) => m.id !== member.id))
+        setFeedback({ type: 'success', text: `Removed ${member.userName} from space.` })
+      } else {
+        setFeedback({ type: 'error', text: data.error || 'Failed to remove member.' })
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error removing member.' })
+    } finally {
+      setBusyMemberId(null)
+    }
+  }, [spaceId])
 
   const handleInvite = async () => {
     if (!inviteEmail.trim() || isInviting) return
@@ -198,7 +265,7 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
       <Backdrop isOpen onClick={onClose} />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 z-50 flex h-full w-72 flex-col border-l border-border bg-background shadow-xl transition-transform duration-200 ease-out">
+      <div className="fixed right-0 top-0 z-50 flex h-full w-80 flex-col border-l border-border bg-background shadow-xl transition-transform duration-200 ease-out">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
@@ -302,13 +369,26 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
 
         {/* Add existing portal members (search workspace members) */}
         {canInvite && (
-          <div className="border-b border-border p-3">
-            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Add members</label>
+          <div className="border-b border-border p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-muted-foreground">Add existing member</label>
+              <select
+                value={addRole}
+                onChange={(e) => setAddRole(e.target.value as SpaceMember['role'])}
+                className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-foreground"
+                aria-label="Role for added member"
+              >
+                <option value="member">Member</option>
+                <option value="moderator">Mod</option>
+                {isAdmin && <option value="space_admin">Admin</option>}
+                <option value="guest">Guest</option>
+              </select>
+            </div>
             <input
               type="text"
               value={addQuery}
               onChange={(e) => setAddQuery(e.target.value)}
-              placeholder="Search workspace members…"
+              placeholder="Search existing members by name or email…"
               className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
             {(searching || candidates.length > 0) && (
@@ -428,27 +508,76 @@ export function MemberPanel({ spaceId, isOpen, onClose, currentUserRole }: Membe
                         <span className="truncate text-sm font-medium">{member.userName}</span>
                         <RoleIcon size={12} className={`shrink-0 ${config.color}`} />
                       </div>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {config.label}
-                      </span>
+                      {canInvite && String(member.userId) !== String(user?.id ?? '') && (isAdmin || member.role !== 'space_admin') ? (
+                        <select
+                          value={member.role}
+                          disabled={busyMemberId === member.id}
+                          onChange={(e) => void handleRoleChange(member.id, e.target.value as SpaceMember['role'])}
+                          className="mt-0.5 rounded border border-border/70 bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                          aria-label={`Role for ${member.userName}`}
+                        >
+                          {isAdmin && <option value="space_admin">Admin</option>}
+                          <option value="moderator">Moderator</option>
+                          <option value="member">Member</option>
+                          <option value="guest">Guest</option>
+                        </select>
+                      ) : (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {config.label}
+                        </span>
+                      )}
                     </div>
 
-                    {/* Message — hidden for yourself; a DM with yourself is the
-                        `LEO <-> LEO` row that already exists in the data. */}
-                    {chat?.openDM && String(member.userId) !== String(user?.id ?? '') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          chat.openDM(String(member.userId))
-                          onClose()
-                        }}
-                        className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 group-hover:opacity-100"
-                        title={`Message ${member.userName}`}
-                        aria-label={`Message ${member.userName}`}
-                      >
-                        <MessageSquare size={14} />
-                      </button>
-                    )}
+                    {/* Row actions: DM + Kick */}
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {chat?.openDM && String(member.userId) !== String(user?.id ?? '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            chat.openDM(String(member.userId))
+                            onClose()
+                          }}
+                          className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+                          title={`Message ${member.userName}`}
+                          aria-label={`Message ${member.userName}`}
+                        >
+                          <MessageSquare size={14} />
+                        </button>
+                      )}
+                      {canInvite &&
+                        String(member.userId) !== String(user?.id ?? '') &&
+                        (isAdmin || member.role !== 'space_admin') &&
+                        (confirmKickId === member.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busyMemberId === member.id}
+                              onClick={() => void handleKickMember(member)}
+                              className="rounded bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+                            >
+                              Kick
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmKickId(null)}
+                              className="rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyMemberId === member.id}
+                            onClick={() => setConfirmKickId(member.id)}
+                            className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive focus:opacity-100 group-hover:opacity-100"
+                            title={`Remove ${member.userName}`}
+                            aria-label={`Remove ${member.userName}`}
+                          >
+                            <UserMinus size={14} />
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 )
               })}

@@ -60,31 +60,36 @@ export const spaceMembersRemoveHandler: PayloadHandler = async (req) => {
     return Response.json({ error: 'membershipId and spaceId are required.' }, { status: 400 })
   }
 
-  // Verify requester has permission
-  const requesterMembership = await payload.find({
-    collection: 'space-memberships',
-    where: {
-      and: [
-        { user: { equals: user.id } },
-        { space: { equals: spaceId } },
-        { status: { equals: 'active' } },
-        { role: { in: ['space_admin', 'moderator'] } },
-      ],
-    },
-    limit: 1,
-    depth: 0,
-    overrideAccess: true,
-  })
+  // Verify requester has permission (platform/super admin OR space_admin/moderator)
+  const isPlatformAdmin = checkRole(ADMIN_ROLES, user)
+  let requesterRole: string = isPlatformAdmin ? 'space_admin' : ''
 
-  if (requesterMembership.docs.length === 0) {
-    return Response.json(
-      { error: 'Only admins and moderators can remove members.' },
-      { status: 403 },
-    )
+  if (!isPlatformAdmin) {
+    const requesterMembership = await payload.find({
+      collection: 'space-memberships',
+      where: {
+        and: [
+          { user: { equals: user.id } },
+          { space: { equals: spaceId } },
+          { status: { equals: 'active' } },
+          { role: { in: ['space_admin', 'moderator'] } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+
+    if (requesterMembership.docs.length === 0) {
+      return Response.json(
+        { error: 'Only admins and moderators can remove members.' },
+        { status: 403 },
+      )
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    requesterRole = (requesterMembership.docs[0] as any).role
   }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const requesterRole = (requesterMembership.docs[0] as any).role
 
   // Get target membership
   const targetMembership = await payload.findByID({
@@ -269,4 +274,102 @@ export const spaceMemberAddHandler: PayloadHandler = async (req) => {
   })
 
   return Response.json({ success: true, membershipId: created.id, message: 'Member added.' })
+}
+
+// ── Update a space member's role (admin/mod/member/guest) ────────
+export const spaceMemberRoleHandler: PayloadHandler = async (req) => {
+  const { payload, user } = req
+  if (!user) return Response.json({ error: 'Authentication required' }, { status: 401 })
+
+  let body: Record<string, unknown>
+  try {
+    body = (await (req as Request).json()) as Record<string, unknown>
+  } catch {
+    return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
+
+  const { membershipId, spaceId, role } = body
+  const validRoles = ['space_admin', 'moderator', 'member', 'guest']
+  if (!membershipId || !spaceId || !validRoles.includes(String(role))) {
+    return Response.json(
+      { error: 'membershipId, spaceId, and valid role (space_admin|moderator|member|guest) are required.' },
+      { status: 400 },
+    )
+  }
+
+  const isPlatformAdmin = checkRole(ADMIN_ROLES, user)
+  let requesterRole = isPlatformAdmin ? 'space_admin' : ''
+
+  if (!isPlatformAdmin) {
+    const reqM = await payload.find({
+      collection: 'space-memberships',
+      where: {
+        and: [
+          { user: { equals: user.id } },
+          { space: { equals: spaceId } },
+          { status: { equals: 'active' } },
+          { role: { in: ['space_admin', 'moderator'] } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (reqM.docs.length === 0) {
+      return Response.json({ error: 'Only admins and moderators can change roles.' }, { status: 403 })
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    requesterRole = (reqM.docs[0] as any).role
+  }
+
+  const target = await payload.findByID({
+    collection: 'space-memberships',
+    id: Number(membershipId),
+    depth: 0,
+    overrideAccess: true,
+  })
+  if (!target) {
+    return Response.json({ error: 'Membership not found.' }, { status: 404 })
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const targetRole = String((target as any).role || 'member')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const targetUserId = typeof (target as any).user === 'object' ? (target as any).user?.id : (target as any).user
+
+  if (String(targetUserId) === String(user.id)) {
+    return Response.json({ error: 'You cannot change your own role here.' }, { status: 400 })
+  }
+
+  if (requesterRole === 'moderator' && (targetRole === 'space_admin' || role === 'space_admin')) {
+    return Response.json({ error: 'Moderators cannot promote or demote admins.' }, { status: 403 })
+  }
+
+  // Prevent demoting the last space_admin
+  if (targetRole === 'space_admin' && role !== 'space_admin') {
+    const adminCount = await payload.count({
+      collection: 'space-memberships',
+      where: {
+        and: [
+          { space: { equals: spaceId } },
+          { role: { equals: 'space_admin' } },
+          { status: { equals: 'active' } },
+        ],
+      },
+      overrideAccess: true,
+    })
+    if (adminCount.totalDocs <= 1) {
+      return Response.json({ error: 'Cannot demote the last admin.' }, { status: 400 })
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (payload.update as any)({
+    collection: 'space-memberships',
+    id: Number(membershipId),
+    data: { role: String(role) },
+    overrideAccess: true,
+  })
+
+  return Response.json({ success: true, role: String(role), message: 'Role updated.' })
 }

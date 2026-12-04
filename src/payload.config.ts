@@ -107,7 +107,12 @@ import { worksListHandler, worksGetHandler, worksImportHandler, worksChecksumsHa
 import { logConsolidateHandler } from '@/endpoints/log-consolidate'
 import { inviteAcceptHandler } from '@/endpoints/invite-accept'
 import { tenantInviteAcceptHandler } from '@/endpoints/tenant-invite-accept'
-import { spaceMembersRemoveHandler, spaceMemberCandidatesHandler, spaceMemberAddHandler } from '@/endpoints/space-members'
+import {
+  spaceMembersRemoveHandler,
+  spaceMemberCandidatesHandler,
+  spaceMemberAddHandler,
+  spaceMemberRoleHandler,
+} from '@/endpoints/space-members'
 import { orderRouteHandler } from '@/endpoints/order-route'
 import { orderAcceptHandler } from '@/endpoints/order-accept'
 import { orderFulfillHandler } from '@/endpoints/order-fulfill'
@@ -1032,6 +1037,11 @@ export default buildConfig({
       path: '/space-ops/members/remove',
       method: 'post',
       handler: spaceMembersRemoveHandler,
+    },
+    {
+      path: '/space-ops/members/role',
+      method: 'post',
+      handler: spaceMemberRoleHandler,
     },
     {
       path: '/space-ops/members/candidates',
