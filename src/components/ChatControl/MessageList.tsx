@@ -1108,7 +1108,7 @@ function CompactMessageList({
   // rather than threaded through props: every caller of MessageList would have
   // had to learn about read state to pass it down, and none of them care.
   const chatCtx = useChatContext()
-  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannel ?? ''}`
+  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannelSlug ?? ''}`
   const unreadAnchorId = firstUnreadId(messages, chatCtx?.lastReadAt, viewer?.id ? String(viewer.id) : undefined)
   // Optimistic content overrides after an edit — reconciled by the next poll.
   const [overrides, setOverrides] = useState<Record<string, string>>({})
@@ -1352,7 +1352,7 @@ function FullPageMessageList({
   const [disputeMsg, setDisputeMsg] = useState<ChatMessage | null>(null)
   const fullPageViewer = useCurrentViewer()
   const chatCtx = useChatContext()
-  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannel ?? ''}`
+  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannelSlug ?? ''}`
   const unreadAnchorId = firstUnreadId(
     messages,
     chatCtx?.lastReadAt,
