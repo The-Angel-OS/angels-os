@@ -588,6 +588,7 @@ export interface EnhanceSingleResult {
   vibeTag?: string
   originalThumbnailUrl?: string
   youtubeThumbnailUrl?: string
+  syncedMediaId?: number | string
   bytes?: number
   previewBase64?: string
   reason?: string
@@ -715,6 +716,53 @@ export async function enhanceSingleVideoThumbnail(
     }
   }
 
+  // Sync the newly uploaded 1280x720 thumbnail into Payload Media (R2) + post.meta.image
+  // so Angel OS Studio, /videos cards, and Open Graph shares match YouTube immediately.
+  let syncedMediaId: number | string | undefined
+  if (postId) {
+    try {
+      const mediaDoc = (await (payload as any).create({
+        collection: 'media',
+        data: {
+          alt: `${headline} — YouTube Thumbnail (${videoId})`.slice(0, 180),
+          tenant: Number(params.tenantId),
+        },
+        file: {
+          data: compositeBuf,
+          mimetype: 'image/jpeg',
+          name: `yt-thumb-${videoId}-${Date.now()}.jpg`,
+          size: compositeBuf.length,
+        },
+        overrideAccess: true,
+      })) as { id?: number | string } | null
+      if (mediaDoc?.id) {
+        syncedMediaId = mediaDoc.id
+        const existingPost = (await payload
+          .findByID({
+            collection: 'posts',
+            id: postId,
+            depth: 0,
+            overrideAccess: true,
+          })
+          .catch(() => null)) as { meta?: Record<string, unknown> } | null
+        await (payload as any).update({
+          collection: 'posts',
+          id: postId,
+          data: {
+            meta: {
+              ...(existingPost?.meta || {}),
+              image: mediaDoc.id,
+            },
+          },
+          overrideAccess: true,
+          context: { disableTranscriptIndex: true },
+        })
+      }
+    } catch {
+      // Non-fatal: YouTube thumbnail already succeeded
+    }
+  }
+
   const today = new Date().toISOString().slice(0, 10)
   const nextDaily = ledger.dailyCountDate === today ? (ledger.dailyCount || 0) + 1 : 1
   ledger.dailyCountDate = today
@@ -739,6 +787,7 @@ export async function enhanceSingleVideoThumbnail(
     ...(vibeTag ? { vibeTag } : {}),
     originalThumbnailUrl: thumb.url,
     youtubeThumbnailUrl: pushRes.thumbnailUrl,
+    ...(syncedMediaId ? { syncedMediaId } : {}),
     bytes: compositeBuf.length,
   }
 }

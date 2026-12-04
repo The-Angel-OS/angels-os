@@ -25,6 +25,12 @@ import {
   localizeSingleYouTubeVideo,
   runAutoDubLocalizationBatch,
 } from '@/lib/youtube/youtubeLocalizations'
+import {
+  pullPostTranscript,
+  pushPostDescriptionToYouTube,
+  runPostDigestReport,
+  updatePostReciprocalDescription,
+} from '@/lib/youtube/postEnhancementPipeline'
 
 async function authorizeRequest(
   req: Parameters<PayloadHandler>[0],
@@ -133,6 +139,7 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
           : 'auto'
       const res = await enhanceSingleVideoThumbnail(req.payload, {
         tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
         videoId,
         rawTitle: typeof body.rawTitle === 'string' ? body.rawTitle : undefined,
         titleOverride: typeof body.titleOverride === 'string' ? body.titleOverride : undefined,
@@ -156,6 +163,53 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
         force: Boolean(body.force),
       })
       return Response.json(summary)
+    }
+
+    if (action === 'pull_transcript') {
+      const res = await pullPostTranscript(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
+        force: Boolean(body.force),
+      })
+      return Response.json(res, { status: res.ok ? 200 : 422 })
+    }
+
+    if (action === 'update_description') {
+      const res = await updatePostReciprocalDescription(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
+      })
+      return Response.json(res, { status: res.ok ? 200 : 422 })
+    }
+
+    if (action === 'run_digest') {
+      const preset =
+        body.preset === 'trip_memoir' ||
+        body.preset === 'history_dossier' ||
+        body.preset === 'creator_doc'
+          ? body.preset
+          : undefined
+      const res = await runPostDigestReport(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
+        preset,
+      })
+      return Response.json(res, { status: res.ok ? 200 : 422 })
+    }
+
+    if (action === 'push_description') {
+      const res = await pushPostDescriptionToYouTube(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
+        descriptionOverride:
+          typeof body.descriptionOverride === 'string' ? body.descriptionOverride : undefined,
+        force: Boolean(body.force),
+      })
+      return Response.json(res, { status: res.ok ? 200 : 502 })
     }
 
     if (action === 'localize_status') {

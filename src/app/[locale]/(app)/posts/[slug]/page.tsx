@@ -23,6 +23,7 @@ import {
   getThumbnailEnhancerLedger,
   parseDashcamDateAndTitle,
 } from '@/lib/youtube/thumbnailEnhancer'
+import { getYouTubeLocalizationsLedger } from '@/lib/youtube/youtubeLocalizations'
 import { JsonLd } from '@/components/JsonLd'
 import { articleJsonLd, breadcrumbJsonLd } from '@/utilities/structuredData'
 import { originFromHeaders } from '@/utilities/originFromHeaders'
@@ -87,14 +88,20 @@ export default async function PostPage({ params }: Args) {
       ? computeEmbedUrl(sourceUrl)
       : null
 
-  // Portal managers get a collapsible "Update Thumbnail" control right below YouTube embeds.
+  // Portal managers get the collapsible 5-stage YouTube Studio Cockpit right below YouTube embeds.
   let ytUpdaterProps: {
     tenantId: number
+    postId: number | string
     videoId: string
     initialHeadline: string
     initialDateBadge: string
     initialVibeTag?: string
     initiallyEnhanced: boolean
+    initialHasTranscript: boolean
+    initialHasDescription: boolean
+    initialHasDigest: boolean
+    initialIsLocalized: boolean
+    defaultDigestPreset: 'trip_memoir' | 'history_dossier' | 'creator_doc'
   } | null = null
 
   if (video?.provider === 'youtube' && video.videoId && tenantId) {
@@ -103,14 +110,27 @@ export default async function PostPage({ params }: Args) {
       const { user } = await payload.auth({ headers: await headers() })
       if (user && (await canManagePortal(payload, user, tenantId))) {
         const parsed = parseDashcamDateAndTitle(String(title || ''), publishedOn)
-        const ledger = await getThumbnailEnhancerLedger(payload, tenantId)
+        const [ledger, locLedger] = await Promise.all([
+          getThumbnailEnhancerLedger(payload, tenantId),
+          getYouTubeLocalizationsLedger(payload, tenantId),
+        ])
+        const blocks = Array.isArray(layout) ? (layout as Array<{ blockType?: string; blockName?: string }>) : []
+        const hasTranscript = blocks.some((b) => b?.blockType === 'transcript')
+        const hasDescription = blocks.some((b) => b?.blockName === 'youtube-reciprocal-description')
+        const hasDigest = blocks.some((b) => b?.blockName === 'chronicle-report')
         ytUpdaterProps = {
           tenantId: Number(tenantId),
+          postId: id,
           videoId: video.videoId,
           initialHeadline: parsed.headline,
           initialDateBadge: parsed.dateBadge,
           initialVibeTag: parsed.vibeTag,
           initiallyEnhanced: Boolean(ledger.processed?.[video.videoId]),
+          initialHasTranscript: hasTranscript,
+          initialHasDescription: hasDescription,
+          initialHasDigest: hasDigest,
+          initialIsLocalized: Boolean(locLedger.localized?.[video.videoId]),
+          defaultDigestPreset: isMlbTenant ? 'history_dossier' : 'trip_memoir',
         }
       }
     } catch {

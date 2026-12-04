@@ -1,8 +1,20 @@
 'use client'
 
 import React, { useState } from 'react'
+import { useRouter } from 'next/navigation'
 
 type FrameSource = 'auto' | 'frame1' | 'frame2' | 'frame3'
+type DigestPreset = 'trip_memoir' | 'history_dossier' | 'creator_doc'
+type BusyAction =
+  | null
+  | 'pull_transcript'
+  | 'update_description'
+  | 'run_digest'
+  | 'push_description'
+  | 'localize_one'
+  | 'preview'
+  | 'apply_one'
+  | 'full_pipeline'
 
 const VIBE_PRESETS = [
   { label: 'SXM Chill Ch 55', value: 'SXM CHILL CH 55' },
@@ -11,304 +23,633 @@ const VIBE_PRESETS = [
   { label: 'Rainy Drive', value: 'RAINY DRIVE' },
 ]
 
+const DIGEST_TEMPLATES: Array<{ id: DigestPreset; label: string }> = [
+  { id: 'trip_memoir', label: 'Trip Memoir / Ride-Along' },
+  { id: 'history_dossier', label: 'Deep Analysis / Research Dossier' },
+  { id: 'creator_doc', label: 'Standard Creator Digest' },
+]
+
 export interface YouTubeThumbnailUpdaterProps {
   tenantId: number
+  postId: number | string
   videoId: string
   initialHeadline: string
   initialDateBadge: string
   initialVibeTag?: string
   initiallyEnhanced?: boolean
+  initialHasTranscript?: boolean
+  initialHasDescription?: boolean
+  initialHasDigest?: boolean
+  initialIsLocalized?: boolean
+  defaultDigestPreset?: DigestPreset
 }
 
 export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = ({
   tenantId,
+  postId,
   videoId,
   initialHeadline,
   initialDateBadge,
   initialVibeTag = '',
   initiallyEnhanced = false,
+  initialHasTranscript = false,
+  initialHasDescription = false,
+  initialHasDigest = false,
+  initialIsLocalized = false,
+  defaultDigestPreset = 'trip_memoir',
 }) => {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
+
+  // Progressive stage completion states
+  const [hasTranscript, setHasTranscript] = useState(initialHasTranscript)
+  const [hasDescription, setHasDescription] = useState(initialHasDescription)
+  const [hasDigest, setHasDigest] = useState(initialHasDigest)
+  const [isLocalized, setIsLocalized] = useState(initialIsLocalized)
+  const [enhanced, setEnhanced] = useState(initiallyEnhanced)
+
+  // Controls
+  const [digestPreset, setDigestPreset] = useState<DigestPreset>(defaultDigestPreset)
+  const [forceOverwriteDesc, setForceOverwriteDesc] = useState(false)
   const [headline, setHeadline] = useState(initialHeadline)
   const [dateBadge, setDateBadge] = useState(initialDateBadge)
   const [vibeTag, setVibeTag] = useState(initialVibeTag)
   const [frameSource, setFrameSource] = useState<FrameSource>('auto')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [enhanced, setEnhanced] = useState(initiallyEnhanced)
-  const [loading, setLoading] = useState<'preview' | 'apply' | 'localize' | null>(null)
+  const [lastGeneratedDesc, setLastGeneratedDesc] = useState<string>('')
+
+  const [busy, setBusy] = useState<BusyAction>(null)
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
-  const runLocalize = async () => {
-    setLoading('localize')
+  const postApi = async (payload: Record<string, unknown>) => {
+    const res = await fetch('/api/youtube/thumbnails', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ tenantId, postId, videoId, ...payload }),
+    })
+    const json = (await res.json()) as Record<string, unknown>
+    return { ok: res.ok && Boolean(json.ok), status: res.status, json }
+  }
+
+  // Stage 1: Pull Transcript
+  const handlePullTranscript = async (force = false): Promise<boolean> => {
+    setBusy('pull_transcript')
     setStatusMsg(null)
     try {
-      const res = await fetch('/api/youtube/thumbnails', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          action: 'localize_one',
-          tenantId,
-          videoId,
-          requireAutoDub: false,
-          syncDescription: true,
-          force: true,
-        }),
-      })
-      const json = (await res.json()) as {
-        ok?: boolean
-        languagesTranslated?: string[]
-        reason?: string
-        error?: string
-      }
-      if (!res.ok || !json.ok) {
+      const { ok, json, status } = await postApi({ action: 'pull_transcript', force })
+      if (!ok) {
         setStatusMsg({
           kind: 'err',
-          text: json.reason || json.error || `Localization failed (HTTP ${res.status})`,
+          text: String(json.reason || json.error || `Transcript fetch failed (HTTP ${status})`),
         })
-        return
+        return false
       }
+      setHasTranscript(true)
+      const wc = json.wordCount ? ` (${json.wordCount} words)` : ''
       setStatusMsg({
         kind: 'ok',
-        text: `Published localized title & description to YouTube in ${json.languagesTranslated?.length || 20} languages (${(json.languagesTranslated || []).slice(0, 8).join(', ')}…)!`,
+        text: `Stage 1 complete: Transcript ready${wc}. Description & Deep Analysis controls are now unlocked.`,
       })
-    } catch (err) {
-      setStatusMsg({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Network error localizing video.',
-      })
+      router.refresh()
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
     } finally {
-      setLoading(null)
+      setBusy(null)
     }
   }
 
-  const runAction = async (action: 'preview' | 'apply_one') => {
-    setLoading(action === 'preview' ? 'preview' : 'apply')
+  // Stage 2: Update Description & Chapters on Post
+  const handleUpdateDescription = async (): Promise<boolean> => {
+    setBusy('update_description')
     setStatusMsg(null)
     try {
-      const res = await fetch('/api/youtube/thumbnails', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          action,
-          tenantId,
-          videoId,
-          titleOverride: headline.trim(),
-          dateBadgeOverride: dateBadge.trim(),
-          vibeTagOverride: vibeTag.trim(),
-          frameSource,
-          force: true,
-          includePreviewBase64: action === 'preview',
-        }),
-      })
-      const json = (await res.json()) as {
-        ok?: boolean
-        previewBase64?: string
-        bytes?: number
-        reason?: string
-        error?: string
-      }
-      if (!res.ok || !json.ok) {
+      const { ok, json, status } = await postApi({ action: 'update_description' })
+      if (!ok) {
         setStatusMsg({
           kind: 'err',
-          text: json.reason || json.error || `Request failed (HTTP ${res.status})`,
+          text: String(json.reason || json.error || `Description update failed (HTTP ${status})`),
+        })
+        return false
+      }
+      setHasDescription(true)
+      if (typeof json.youtubeDescription === 'string') {
+        setLastGeneratedDesc(json.youtubeDescription)
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: `Stage 2 complete: Post description & ${json.chaptersCount || 0} timestamped chapters updated!`,
+      })
+      router.refresh()
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Stage 3: Run Digest / Deep Analysis Template
+  const handleRunDigest = async (): Promise<boolean> => {
+    setBusy('run_digest')
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({ action: 'run_digest', preset: digestPreset })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.reason || json.error || `Digest generation failed (HTTP ${status})`),
+        })
+        return false
+      }
+      setHasDigest(true)
+      setStatusMsg({
+        kind: 'ok',
+        text: `Stage 3 complete: Digest / Deep Analysis (${json.preset}) published to Post (${json.chars || 0} chars)!`,
+      })
+      router.refresh()
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Stage 4a: Push Description back to YouTube
+  const handlePushDescription = async (): Promise<boolean> => {
+    setBusy('push_description')
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({
+        action: 'push_description',
+        ...(lastGeneratedDesc ? { descriptionOverride: lastGeneratedDesc } : {}),
+        force: forceOverwriteDesc,
+      })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.reason || json.error || `YouTube description push failed (HTTP ${status})`),
+        })
+        return false
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: json.skipped
+          ? `Skipped YouTube description push (${json.reason}). Check "Force overwrite" to replace existing chapters.`
+          : 'Stage 4a complete: Description & chapters pushed live to YouTube!',
+      })
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Stage 4b: Push 20-Language Auto-Dub SEO Meta
+  const handleLocalize = async (): Promise<boolean> => {
+    setBusy('localize_one')
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({
+        action: 'localize_one',
+        requireAutoDub: false,
+        syncDescription: true,
+        force: true,
+      })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.reason || json.error || `Localization failed (HTTP ${status})`),
+        })
+        return false
+      }
+      setIsLocalized(true)
+      const langs = Array.isArray(json.languagesTranslated) ? json.languagesTranslated : []
+      setStatusMsg({
+        kind: 'ok',
+        text: `Stage 4b complete: Pushed localized titles & descriptions to YouTube in ${langs.length} languages!`,
+      })
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Full 1 -> 4 Pipeline Runner
+  const handleFullPipeline = async () => {
+    setBusy('full_pipeline')
+    setStatusMsg({ kind: 'ok', text: 'Running full pipeline: Stage 1 (Transcript)…' })
+    try {
+      if (!hasTranscript) {
+        const s1 = await postApi({ action: 'pull_transcript', force: false })
+        if (!s1.ok) {
+          setStatusMsg({
+            kind: 'err',
+            text: `Stopped at Stage 1 (Transcript): ${s1.json.reason || 'No captions available'}`,
+          })
+          return
+        }
+        setHasTranscript(true)
+      }
+
+      setStatusMsg({ kind: 'ok', text: 'Stage 2/4: Building reciprocal description & chapters…' })
+      const s2 = await postApi({ action: 'update_description' })
+      if (s2.ok) {
+        setHasDescription(true)
+        if (typeof s2.json.youtubeDescription === 'string') {
+          setLastGeneratedDesc(s2.json.youtubeDescription)
+        }
+      }
+
+      setStatusMsg({ kind: 'ok', text: 'Stage 3/4: Generating Digest / Deep Analysis report…' })
+      const s3 = await postApi({ action: 'run_digest', preset: digestPreset })
+      if (s3.ok) setHasDigest(true)
+
+      setStatusMsg({ kind: 'ok', text: 'Stage 4/4: Pushing description + 20-language SEO to YouTube…' })
+      const s4 = await postApi({
+        action: 'localize_one',
+        requireAutoDub: false,
+        syncDescription: true,
+        force: true,
+      })
+      if (s4.ok) setIsLocalized(true)
+
+      router.refresh()
+      setStatusMsg({
+        kind: 'ok',
+        text: `Full pipeline complete! Transcript ✓ · Description ${s2.ok ? '✓' : '⚠'} · Digest ${s3.ok ? '✓' : '⚠'} · 20-Lang YouTube Push ${s4.ok ? '✓' : '⚠'}`,
+      })
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Pipeline error.' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Stage 5: Thumbnail Enhancer
+  const handleThumbnail = async (action: 'preview' | 'apply_one') => {
+    setBusy(action)
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({
+        action,
+        titleOverride: headline.trim(),
+        dateBadgeOverride: dateBadge.trim(),
+        vibeTagOverride: vibeTag.trim(),
+        frameSource,
+        force: true,
+        includePreviewBase64: action === 'preview',
+      })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.reason || json.error || `Thumbnail ${action} failed (HTTP ${status})`),
         })
         return
       }
-      if (action === 'preview' && json.previewBase64) {
+      if (action === 'preview' && typeof json.previewBase64 === 'string') {
         setPreviewUrl(json.previewBase64)
         setStatusMsg({
           kind: 'ok',
-          text: `Preview ready (${Math.round((json.bytes || 0) / 1024)} KB · 1280×720 JPEG).`,
+          text: `Preview ready (${Math.round(Number(json.bytes || 0) / 1024)} KB · 1280×720 JPEG).`,
         })
       } else if (action === 'apply_one') {
         setEnhanced(true)
         setStatusMsg({
           kind: 'ok',
-          text: `Updated YouTube thumbnail live (${Math.round((json.bytes || 0) / 1024)} KB)! YouTube Studio reflects it immediately.`,
+          text: `Updated YouTube thumbnail & synced Post meta.image (${Math.round(Number(json.bytes || 0) / 1024)} KB)!`,
         })
+        router.refresh()
       }
-    } catch (err) {
-      setStatusMsg({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Network error updating thumbnail.',
-      })
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
     } finally {
-      setLoading(null)
+      setBusy(null)
     }
   }
 
+  const Pill: React.FC<{ done: boolean; label: string }> = ({ done, label }) => (
+    <span
+      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+        done
+          ? 'bg-emerald-500/15 text-emerald-400'
+          : 'bg-muted text-muted-foreground'
+      }`}
+    >
+      {done ? '✓' : '○'} {label}
+    </span>
+  )
+
   return (
     <div className="container my-4">
-      <div className="rounded-xl border border-border bg-card/80 p-4 shadow-sm">
+      <div className="rounded-xl border border-border bg-card/85 p-4 shadow-sm">
+        {/* Compact Header Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-foreground">
-              YouTube Thumbnail Enhancer
+              YouTube Studio Cockpit
             </span>
-            {enhanced && (
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-500">
-                Enhanced
-              </span>
-            )}
-            <span className="text-xs text-muted-foreground hidden sm:inline">
-              ID: <code>{videoId}</code>
-            </span>
+            <Pill done={hasTranscript} label="Transcript" />
+            <Pill done={hasDescription} label="Chapters" />
+            <Pill done={hasDigest} label="Digest" />
+            <Pill done={isLocalized} label="20-Lang SEO" />
+            <Pill done={enhanced} label="Thumbnail" />
           </div>
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
           >
-            {open ? 'Hide Thumbnail Controls' : 'Update Thumbnail'}
+            {open ? 'Hide Studio Controls' : 'Enhance Video & Thumbnail'}
           </button>
         </div>
 
         {open && (
-          <div className="mt-4 space-y-4 border-t border-border pt-4">
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  Friendly Thumbnail Title (Top)
-                </label>
-                <input
-                  type="text"
-                  value={headline}
-                  onChange={(e) => setHeadline(e.target.value)}
-                  maxLength={60}
-                  placeholder="e.g. QUIET RAINY DRIVE TO WILLISTON"
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
+          <div className="mt-4 space-y-5 border-t border-border pt-4">
+            {/* STAGES 1–4: Progressive Transcript -> Description -> Digest -> YouTube Push */}
+            <div className="rounded-lg border border-border/80 bg-background/60 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Stages 1–4 · Content, Digest &amp; YouTube Meta Pipeline
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Pull Transcript first to unlock Chapters &amp; Deep Analysis Digest, then push back to YouTube.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void handleFullPipeline()}
+                  className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {busy === 'full_pipeline' ? 'Running Pipeline…' : 'Run Full Pipeline (1 → 4)'}
+                </button>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  Date / Time Pill (Below Title)
-                </label>
-                <input
-                  type="text"
-                  value={dateBadge}
-                  onChange={(e) => setDateBadge(e.target.value)}
-                  maxLength={40}
-                  placeholder="e.g. NOV 20, 2026 · 6:35 PM"
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
+
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {/* Stage 1 */}
+                <div className="rounded-lg border border-border bg-card p-2.5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold">1. Transcript</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {hasTranscript ? 'Captions attached & indexed.' : 'Required to unlock Stages 2–3.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void handlePullTranscript(hasTranscript)}
+                    className="w-full rounded-md border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+                  >
+                    {busy === 'pull_transcript'
+                      ? 'Pulling…'
+                      : hasTranscript
+                        ? 'Re-Pull Transcript'
+                        : 'Pull Transcript'}
+                  </button>
+                </div>
+
+                {/* Stage 2 */}
+                <div
+                  className={`rounded-lg border border-border bg-card p-2.5 flex flex-col justify-between gap-2 ${
+                    !hasTranscript ? 'opacity-50' : ''
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-semibold">2. Description &amp; Chapters</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Updates Post overview, 00:00 chapters &amp; SEO meta.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy !== null || !hasTranscript}
+                    onClick={() => void handleUpdateDescription()}
+                    className="w-full rounded-md border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+                  >
+                    {busy === 'update_description' ? 'Updating…' : 'Update Description'}
+                  </button>
+                </div>
+
+                {/* Stage 3 */}
+                <div
+                  className={`rounded-lg border border-border bg-card p-2.5 flex flex-col justify-between gap-2 ${
+                    !hasTranscript ? 'opacity-50' : ''
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold">3. Digest / Deep Analysis</div>
+                    <select
+                      value={digestPreset}
+                      onChange={(e) => setDigestPreset(e.target.value as DigestPreset)}
+                      disabled={busy !== null || !hasTranscript}
+                      className="w-full rounded-md border border-input bg-background px-2 py-1 text-[11px] text-foreground"
+                    >
+                      {DIGEST_TEMPLATES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy !== null || !hasTranscript}
+                    onClick={() => void handleRunDigest()}
+                    className="w-full rounded-md border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+                  >
+                    {busy === 'run_digest' ? 'Building Digest…' : 'Run Digest Builder'}
+                  </button>
+                </div>
+
+                {/* Stage 4 */}
+                <div className="rounded-lg border border-border bg-card p-2.5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold">4. Push Back to YouTube</div>
+                    <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={forceOverwriteDesc}
+                        onChange={(e) => setForceOverwriteDesc(e.target.checked)}
+                        className="rounded border-border"
+                      />
+                      Overwrite existing chapters
+                    </label>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void handlePushDescription()}
+                      className="w-full rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+                    >
+                      {busy === 'push_description' ? 'Pushing…' : 'Push Description'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void handleLocalize()}
+                      className="w-full rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-50"
+                    >
+                      {busy === 'localize_one' ? 'Translating 20…' : 'Push 20-Lang Auto-Dub'}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                Vibe / Radio Pill (Optional — appears beside Date Pill)
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={vibeTag}
-                  onChange={(e) => setVibeTag(e.target.value)}
-                  maxLength={36}
-                  placeholder="e.g. SXM CHILL CH 55 · SLEEP & RELAX"
-                  className="min-w-[240px] flex-1 rounded-lg border border-input bg-background px-3 py-1.5 text-sm text-foreground"
-                />
-                {VIBE_PRESETS.map((p) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    onClick={() => setVibeTag(p.value)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                      vibeTag === p.value
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-300'
-                        : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                {vibeTag && (
-                  <button
-                    type="button"
-                    onClick={() => setVibeTag('')}
-                    className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground mr-1">Base Frame:</span>
-                {(
-                  [
-                    ['auto', 'Auto (Clean)'],
-                    ['frame1', 'YT Frame 1'],
-                    ['frame2', 'YT Frame 2'],
-                    ['frame3', 'YT Frame 3'],
-                  ] as const
-                ).map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setFrameSource(val)}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                      frameSource === val
-                        ? 'border-primary bg-primary/15 text-primary'
-                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+            {/* STAGE 5: Thumbnail Enhancer */}
+            <div className="rounded-lg border border-border/80 bg-background/60 p-3.5 space-y-3.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Stage 5 · YouTube Thumbnail Enhancer (1280×720)
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={loading !== null}
-                  onClick={() => void runLocalize()}
-                  className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25 disabled:opacity-50"
-                >
-                  {loading === 'localize' ? 'Translating 20 Languages…' : 'Sync 20-Lang Auto-Dub SEO'}
-                </button>
-                <button
-                  type="button"
-                  disabled={loading !== null}
-                  onClick={() => void runAction('preview')}
-                  className="rounded-lg border border-border bg-secondary px-3.5 py-1.5 text-xs font-semibold text-secondary-foreground transition hover:opacity-90 disabled:opacity-50"
-                >
-                  {loading === 'preview' ? 'Rendering…' : 'Preview 1280×720'}
-                </button>
-                <button
-                  type="button"
-                  disabled={loading !== null}
-                  onClick={() => void runAction('apply_one')}
-                  className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
-                >
-                  {loading === 'apply' ? 'Pushing to YouTube…' : 'Push to YouTube'}
-                </button>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Friendly Thumbnail Title (Top)
+                  </label>
+                  <input
+                    type="text"
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
+                    maxLength={60}
+                    placeholder="e.g. QUIET RAINY DRIVE TO WILLISTON"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Date / Time Pill (Below Title)
+                  </label>
+                  <input
+                    type="text"
+                    value={dateBadge}
+                    onChange={(e) => setDateBadge(e.target.value)}
+                    maxLength={40}
+                    placeholder="e.g. NOV 20, 2026 · 6:35 PM"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  />
+                </div>
               </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Mood / Radio Pill (Editable — appears beside Date Pill)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={vibeTag}
+                    onChange={(e) => setVibeTag(e.target.value)}
+                    maxLength={36}
+                    placeholder="e.g. SXM CHILL CH 55 · SLEEP & RELAX"
+                    className="min-w-[240px] flex-1 rounded-lg border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+                  />
+                  {VIBE_PRESETS.map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      onClick={() => setVibeTag(p.value)}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                        vibeTag === p.value
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-300'
+                          : 'border-border bg-muted/50 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                  {vibeTag && (
+                    <button
+                      type="button"
+                      onClick={() => setVibeTag('')}
+                      className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground mr-1">Base Frame:</span>
+                  {(
+                    [
+                      ['auto', 'Auto (Clean)'],
+                      ['frame1', 'YT Frame 1'],
+                      ['frame2', 'YT Frame 2'],
+                      ['frame3', 'YT Frame 3'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFrameSource(val)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                        frameSource === val
+                          ? 'border-primary bg-primary/15 text-primary'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void handleThumbnail('preview')}
+                    className="rounded-lg border border-border bg-secondary px-3.5 py-1.5 text-xs font-semibold text-secondary-foreground transition hover:opacity-90 disabled:opacity-50"
+                  >
+                    {busy === 'preview' ? 'Rendering…' : 'Preview 1280×720'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void handleThumbnail('apply_one')}
+                    className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {busy === 'apply_one' ? 'Pushing to YouTube…' : 'Push Thumbnail to YouTube'}
+                  </button>
+                </div>
+              </div>
+
+              {previewUrl && (
+                <div className="overflow-hidden rounded-lg border border-border bg-black">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewUrl}
+                    alt="Enhanced YouTube thumbnail preview"
+                    className="aspect-video w-full object-contain"
+                  />
+                </div>
+              )}
             </div>
 
             {statusMsg && (
               <div
-                className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                className={`rounded-lg px-3.5 py-2.5 text-xs font-medium ${
                   statusMsg.kind === 'ok'
                     ? 'bg-emerald-500/15 text-emerald-400'
                     : 'bg-destructive/15 text-destructive'
                 }`}
               >
                 {statusMsg.text}
-              </div>
-            )}
-
-            {previewUrl && (
-              <div className="overflow-hidden rounded-lg border border-border bg-black">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={previewUrl}
-                  alt="Enhanced YouTube thumbnail preview"
-                  className="aspect-video w-full object-contain"
-                />
               </div>
             )}
           </div>
