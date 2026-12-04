@@ -17,6 +17,8 @@ import type { Payload } from 'payload'
 
 import { getSetting, getSettings, setSetting } from '@/services/SettingService'
 import { getNavOverrides, setNavOverrides } from '@/utilities/navOverrides'
+import { normalizeParentId, wouldCreateCycle } from '@/utilities/pageTree'
+import { resolveEmailSender } from '@/utilities/resolveEmailSender'
 import {
   buildJobView,
   formatDurationMs,
@@ -165,7 +167,7 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'manage_portal_ops',
     description:
-      'Manage portal Site Navigation Menu (list_menu, update_menu — demote items like Contact/Discovery/Join to More, pin items, hide/show items, set maxInline), URL Redirects (301/302), Role x Permission Matrix rules (View/Edit/Manage for Pages, Spaces, Applets), or summarize the portal Site Blueprint.',
+      'Manage portal Site Navigation Menu & Page Hierarchy (list_menu, update_menu — demote items like Contact/Discovery/Join to More, pin items, hide/show items, set maxInline; nest_page — nest a page inside a dropdown under a parent page or move to top level, set navLabel/showInNav/navOrder; reorder_menu — set exact navigation bar order across pages), URL Redirects (301/302), Role x Permission Matrix rules (View/Edit/Manage for Pages, Spaces, Applets), or summarize the portal Site Blueprint.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -174,6 +176,8 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
           enum: [
             'list_menu',
             'update_menu',
+            'nest_page',
+            'reorder_menu',
             'list_redirects',
             'create_redirect',
             'delete_redirect',
@@ -181,6 +185,31 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
             'blueprint_summary',
           ],
           description: 'Portal operations action.',
+        },
+        page: {
+          type: 'string',
+          description: 'Target page ID, slug, or title (for nest_page), e.g. "contact", "Join the Crew", or "42".',
+        },
+        parentPage: {
+          type: 'string',
+          description: 'Parent page ID, slug, or title to nest under as a dropdown child, or "none"/"root" to promote back to top-level (for nest_page).',
+        },
+        navOrder: {
+          type: 'number',
+          description: 'Numeric sort order in the navigation bar (lower numbers appear first, for nest_page).',
+        },
+        showInNav: {
+          type: 'boolean',
+          description: 'Whether the page appears in the header navigation (for nest_page).',
+        },
+        navLabel: {
+          type: 'string',
+          description: 'Optional shorter display label for this page in the navigation menu (for nest_page).',
+        },
+        orderedPages: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Ordered list of page slugs, titles, or IDs from left to right (for reorder_menu). Assigns clean navOrder values (10, 20, 30...).',
         },
         demoteToMore: {
           type: 'array',
@@ -275,6 +304,51 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'broadcast_to_members',
+    description:
+      'Draft, preview, and send an email newsletter or direct broadcast update to portal members, specific Space members, or CRM contacts, with an optional mirror post to Space #announcements. ALWAYS call action="preview" first to show the recipient count and draft to the user, and ONLY call action="send" with confirmed=true after the user explicitly approves sending (Constitutional Article III.2).',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['preview', 'send'],
+          description: 'Use "preview" first to resolve exact recipient count and show the draft; use "send" with confirmed=true only after user approval.',
+        },
+        audience: {
+          type: 'string',
+          enum: ['all_members', 'space_members', 'contacts'],
+          description: 'Target audience: "all_members" (all active portal members), "space_members" (members of a specific Space), or "contacts" (subscribed CRM contacts). Default: "all_members".',
+        },
+        spaceId: {
+          type: 'string',
+          description: 'Optional Space ID or name when audience="space_members" or when alsoPostToSpace=true.',
+        },
+        subject: {
+          type: 'string',
+          description: 'Email newsletter / broadcast subject line.',
+        },
+        body: {
+          type: 'string',
+          description: 'Broadcast body content (plain text or simple paragraphs — automatically wrapped in a branded HTML email template).',
+        },
+        alsoPostToSpace: {
+          type: 'boolean',
+          description: 'When true, also posts the broadcast into the portal/space #announcements channel upon send.',
+        },
+        replyTo: {
+          type: 'string',
+          description: 'Optional Reply-To email address.',
+        },
+        confirmed: {
+          type: 'boolean',
+          description: 'MUST be true for action="send" after the user has reviewed the preview and confirmed delivery.',
+        },
+      },
+      required: ['action', 'subject', 'body'],
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -294,6 +368,9 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'manage_youtube_thumbnails') {
     return handleManageYouTubeThumbnails(payload, input, ctx)
+  }
+  if (toolName === 'broadcast_to_members') {
+    return handleBroadcastToMembers(payload, input, ctx)
   }
   return null
 }
@@ -595,13 +672,18 @@ async function handleManagePortalOps(
     return `Portal Blueprint Ready: ${pagesCount.totalDocs} pages, ${spacesCount.totalDocs} spaces, ${connectorsCount.totalDocs} connectors. Download or clone the full JSON at /dashboard/admin/templates.`
   }
 
-  if (action === 'list_menu' || action === 'update_menu') {
+  if (
+    action === 'list_menu' ||
+    action === 'update_menu' ||
+    action === 'nest_page' ||
+    action === 'reorder_menu'
+  ) {
     const [current, pagesRes] = await Promise.all([
       getNavOverrides(payload, tenantVal),
       payload.find({
         collection: 'pages',
         where: { tenant: { equals: tenantVal } },
-        limit: 100,
+        limit: 200,
         depth: 0,
         overrideAccess: true,
       }),
@@ -613,7 +695,126 @@ async function handleManagePortalOps(
       slug?: string
       navLabel?: string | null
       showInNav?: boolean | null
+      parent?: unknown
+      navOrder?: number | null
     }>
+
+    const findPage = (raw: string) => {
+      const trimmed = raw.trim()
+      if (!trimmed) return undefined
+      const noSlash = trimmed.replace(/^\/+/, '').toLowerCase()
+      return pages.find(
+        (p) =>
+          String(p.id) === trimmed ||
+          (p.slug && p.slug.trim().toLowerCase() === noSlash) ||
+          (p.navLabel && p.navLabel.trim().toLowerCase() === trimmed.toLowerCase()) ||
+          (p.title && p.title.trim().toLowerCase() === trimmed.toLowerCase()),
+      )
+    }
+
+    if (action === 'nest_page') {
+      const pageRef = String(input.page || '').trim()
+      if (!pageRef) return '`page` (ID, slug, or title) is required for action="nest_page".'
+      const target = findPage(pageRef)
+      if (!target) return `Page "${pageRef}" not found in this portal. Run action="list_menu" to see available pages.`
+
+      const patch: Record<string, unknown> = {}
+      let parentSummary = ''
+
+      if ('parentPage' in input && input.parentPage !== undefined) {
+        const rawParent = String(input.parentPage ?? '').trim()
+        if (!rawParent || rawParent.toLowerCase() === 'none' || rawParent.toLowerCase() === 'root') {
+          patch.parent = null
+          parentSummary = 'moved to top-level navigation'
+        } else {
+          const parentDoc = findPage(rawParent)
+          if (!parentDoc) {
+            return `Parent page "${rawParent}" not found in this portal. Run action="list_menu" to see available pages.`
+          }
+          const graph = pages.map((p) => ({ id: p.id, parent: normalizeParentId(p.parent) }))
+          if (wouldCreateCycle(graph, target.id, parentDoc.id)) {
+            return `Cannot nest "${target.title || target.slug}" under "${parentDoc.title || parentDoc.slug}" — that would create a circular menu hierarchy.`
+          }
+          patch.parent = parentDoc.id
+          parentSummary = `nested under **${parentDoc.navLabel || parentDoc.title || parentDoc.slug}**`
+        }
+      }
+
+      if (typeof input.navOrder === 'number' && Number.isFinite(input.navOrder)) {
+        patch.navOrder = Math.round(input.navOrder)
+      }
+      if (typeof input.showInNav === 'boolean') {
+        patch.showInNav = input.showInNav
+      }
+      if (typeof input.navLabel === 'string') {
+        patch.navLabel = input.navLabel.trim().slice(0, 80) || null
+      }
+
+      if (Object.keys(patch).length === 0) {
+        return 'Provide at least one field to update: `parentPage`, `navOrder`, `showInNav`, or `navLabel`.'
+      }
+
+      await payload.update({
+        collection: 'pages',
+        id: target.id,
+        data: patch as never,
+        depth: 0,
+        overrideAccess: true,
+      })
+
+      const parts: string[] = []
+      if (parentSummary) parts.push(parentSummary)
+      if ('navOrder' in patch) parts.push(`navOrder=${String(patch.navOrder)}`)
+      if ('showInNav' in patch) parts.push(`showInNav=${String(patch.showInNav)}`)
+      if ('navLabel' in patch) parts.push(`navLabel="${String(patch.navLabel ?? '')}"`)
+      return `Updated navigation for **${target.navLabel || target.title || target.slug}** (#${target.id}): ${parts.join(', ')}. Changes are live on the header menu.`
+    }
+
+    if (action === 'reorder_menu') {
+      const rawList = Array.isArray(input.orderedPages)
+        ? input.orderedPages.map((v) => String(v).trim()).filter(Boolean)
+        : []
+      if (rawList.length === 0) {
+        return 'Provide a non-empty `orderedPages` array of page slugs, titles, or IDs for action="reorder_menu".'
+      }
+
+      const matched: Array<{ page: (typeof pages)[number]; order: number }> = []
+      const missing: string[] = []
+      const seen = new Set<string>()
+      let order = 10
+
+      for (const ref of rawList) {
+        const doc = findPage(ref)
+        if (!doc) {
+          missing.push(ref)
+          continue
+        }
+        if (seen.has(String(doc.id))) continue
+        seen.add(String(doc.id))
+        matched.push({ page: doc, order })
+        order += 10
+      }
+
+      if (matched.length === 0) {
+        return `None of the requested pages were found (${missing.join(', ')}). Run action="list_menu" first.`
+      }
+
+      for (const item of matched) {
+        await payload.update({
+          collection: 'pages',
+          id: item.page.id,
+          data: { navOrder: item.order } as never,
+          depth: 0,
+          overrideAccess: true,
+        })
+      }
+
+      const orderSummary = matched
+        .map((m) => `${m.order}. **${m.page.navLabel || m.page.title || m.page.slug}**`)
+        .join(' → ')
+      const warn = missing.length ? ` (Not found: ${missing.join(', ')})` : ''
+      return `Reordered ${matched.length} menu page(s): ${orderSummary}.${warn} Changes are live on the header bar.`
+    }
 
     // Map friendly labels (e.g. "Discovery", "Contact", "Join the Crew", "Book Us") to URLs
     const KNOWN_DERIVED: Record<string, string> = {
@@ -660,18 +861,28 @@ async function handleManagePortalOps(
     }
 
     if (action === 'list_menu') {
-      const topPages = pages
-        .filter((p) => p.showInNav !== false)
-        .slice(0, 25)
-        .map((p) => `- ${p.navLabel || p.title || p.slug} (\`${p.slug === 'home' ? '/' : `/${p.slug}`}\`)`)
+      const byId = new Map(pages.map((p) => [String(p.id), p]))
+      const sortedPages = [...pages].sort((a, b) => {
+        const ao = typeof a.navOrder === 'number' ? a.navOrder : 9999
+        const bo = typeof b.navOrder === 'number' ? b.navOrder : 9999
+        return ao - bo || String(a.title || '').localeCompare(String(b.title || ''))
+      })
+      const pageLines = sortedPages.slice(0, 40).map((p) => {
+        const parentId = normalizeParentId(p.parent)
+        const parentDoc = parentId ? byId.get(String(parentId)) : undefined
+        const parentTag = parentDoc ? ` ↳ under **${parentDoc.navLabel || parentDoc.title || parentDoc.slug}**` : ''
+        const orderTag = typeof p.navOrder === 'number' ? ` · order:${p.navOrder}` : ''
+        const hiddenTag = p.showInNav === false ? ' · [hidden from nav]' : ''
+        return `- #${p.id} ${p.navLabel || p.title || p.slug} (\`${p.slug === 'home' ? '/' : `/${p.slug}`}\`)${parentTag}${orderTag}${hiddenTag}`
+      })
       return [
         `Site Navigation Menu Settings (maxInline: ${current.maxInline ?? 5}, hideMore: ${Boolean(current.hideMore)}):`,
         `- **Pinned inline**: ${current.pinned.length ? current.pinned.join(', ') : '(none)'}`,
         `- **Demoted to More**: ${current.demoted?.length ? current.demoted.join(', ') : '(none)'}`,
         `- **Hidden**: ${current.hidden.length ? current.hidden.join(', ') : '(none)'}`,
         '',
-        `Published Pages (${topPages.length}):`,
-        ...topPages,
+        `Portal Pages (${sortedPages.length}):`,
+        ...pageLines,
       ].join('\n')
     }
 
@@ -841,4 +1052,294 @@ async function handleManageYouTubeThumbnails(
   }
 
   return `Unsupported manage_youtube_thumbnails action: "${action}".`
+}
+
+const MAX_BROADCAST_RECIPIENTS = 200
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function buildBroadcastHtml(opts: {
+  tenantName: string
+  subject: string
+  body: string
+  recipientName?: string
+}): string {
+  const greeting = opts.recipientName ? `<p style="margin:0 0 16px;">Hi ${escapeHtml(opts.recipientName)},</p>` : ''
+  const paragraphs = opts.body
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 14px;line-height:1.6;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('')
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1a1a1a;background:#ffffff;">
+  <div style="border-bottom:2px solid #0ea5e9;padding-bottom:12px;margin-bottom:20px;">
+    <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;">${escapeHtml(opts.tenantName)}</div>
+    <h1 style="font-size:20px;margin:6px 0 0;color:#0f172a;">${escapeHtml(opts.subject)}</h1>
+  </div>
+  ${greeting}
+  <div>${paragraphs}</div>
+  <hr style="border:none;border-top:1px solid #e2e8f0;margin:28px 0 16px;">
+  <p style="font-size:12px;color:#64748b;margin:0;">Sent via ${escapeHtml(opts.tenantName)} · Angel OS</p>
+</body>
+</html>`
+}
+
+async function handleBroadcastToMembers(
+  payload: Payload,
+  input: Record<string, unknown>,
+  ctx: { tenantId?: number | string; userId?: number | string },
+): Promise<string> {
+  const tenantId = ctx.tenantId
+  if (tenantId == null) return 'No portal context available for member broadcast.'
+  const tenantVal = typeof tenantId === 'string' && /^\d+$/.test(tenantId) ? Number(tenantId) : tenantId
+
+  const action = String(input.action || 'preview').toLowerCase()
+  const audience = String(input.audience || 'all_members').toLowerCase()
+  const subject = String(input.subject || '').trim()
+  const body = String(input.body || '').trim()
+  const spaceRef = String(input.spaceId || '').trim()
+  const alsoPostToSpace = Boolean(input.alsoPostToSpace)
+  const replyTo = typeof input.replyTo === 'string' && input.replyTo.trim() ? input.replyTo.trim() : undefined
+
+  if (!subject) return '`subject` is required for broadcast_to_members.'
+  if (!body) return '`body` is required for broadcast_to_members.'
+  if (action !== 'preview' && action !== 'send') {
+    return '`action` must be "preview" or "send".'
+  }
+  if (action === 'send' && input.confirmed !== true) {
+    return 'Refused to send without `confirmed: true`. Call `action="preview"` first, show the recipient count and draft to the user, and only send after explicit confirmation.'
+  }
+
+  // Resolve portal name for branded email header
+  let tenantName = 'Angel OS'
+  try {
+    const tenant = (await payload.findByID({
+      collection: 'tenants',
+      id: tenantVal,
+      depth: 0,
+      overrideAccess: true,
+    })) as { name?: string } | null
+    if (tenant?.name) tenantName = tenant.name
+  } catch {
+    // default
+  }
+
+  // Resolve optional target Space
+  let resolvedSpace: { id: number | string; name?: string } | null = null
+  if (spaceRef || audience === 'space_members') {
+    const spacesRes = await payload.find({
+      collection: 'spaces',
+      where: { tenant: { equals: tenantVal } },
+      limit: 50,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const spaces = (spacesRes.docs || []) as Array<{ id: number | string; name?: string; slug?: string }>
+    if (spaceRef) {
+      resolvedSpace =
+        spaces.find(
+          (s) =>
+            String(s.id) === spaceRef ||
+            (s.slug && s.slug.toLowerCase() === spaceRef.toLowerCase()) ||
+            (s.name && s.name.toLowerCase() === spaceRef.toLowerCase()),
+        ) || null
+      if (!resolvedSpace) {
+        return `Space "${spaceRef}" not found in this portal. Available spaces: ${spaces.map((s) => `${s.name || s.slug} (#${s.id})`).join(', ') || '(none)'}.`
+      }
+    } else if (spaces.length > 0) {
+      resolvedSpace = spaces[0]!
+    }
+  }
+
+  // Gather deduplicated human recipients
+  const recipientMap = new Map<string, { email: string; name?: string }>()
+  const addRecipient = (rawEmail: unknown, rawName?: unknown, isSystem?: unknown) => {
+    if (isSystem === true) return
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : ''
+    if (!email || !EMAIL_RE.test(email)) return
+    if (email.startsWith('leo@') || email.endsWith('.local') || email.endsWith('@system.angelos')) return
+    if (!recipientMap.has(email)) {
+      const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : undefined
+      recipientMap.set(email, { email, name })
+    }
+  }
+
+  let audienceLabel = 'All active portal members'
+
+  if (audience === 'space_members') {
+    if (!resolvedSpace) return 'No Space found in this portal to broadcast to.'
+    audienceLabel = `Members of Space "${resolvedSpace.name || `#${resolvedSpace.id}`}"`
+    const memberships = await payload.find({
+      collection: 'space-memberships',
+      where: {
+        and: [{ space: { equals: resolvedSpace.id } }, { status: { equals: 'active' } }],
+      },
+      limit: MAX_BROADCAST_RECIPIENTS,
+      depth: 1,
+      overrideAccess: true,
+    })
+    for (const m of (memberships.docs || []) as Array<{ user?: { email?: string; name?: string; isSystemUser?: boolean } | number | string }>) {
+      if (m.user && typeof m.user === 'object') {
+        addRecipient(m.user.email, m.user.name, m.user.isSystemUser)
+      }
+    }
+  } else if (audience === 'contacts') {
+    audienceLabel = 'Portal CRM Contacts'
+    const contacts = await payload.find({
+      collection: 'contacts' as never,
+      where: {
+        and: [{ tenant: { equals: tenantVal } }, { status: { not_equals: 'unsubscribed' } }],
+      } as never,
+      limit: MAX_BROADCAST_RECIPIENTS,
+      depth: 0,
+      overrideAccess: true,
+    })
+    for (const c of (contacts.docs || []) as Array<{ email?: string; name?: string; firstName?: string }>) {
+      addRecipient(c.email, c.name || c.firstName)
+    }
+  } else {
+    // all_members (default)
+    const memberships = await payload.find({
+      collection: 'tenant-memberships',
+      where: {
+        and: [{ tenant: { equals: tenantVal } }, { status: { equals: 'active' } }],
+      },
+      limit: MAX_BROADCAST_RECIPIENTS,
+      depth: 1,
+      overrideAccess: true,
+    })
+    for (const m of (memberships.docs || []) as Array<{ user?: { email?: string; name?: string; isSystemUser?: boolean } | number | string }>) {
+      if (m.user && typeof m.user === 'object') {
+        addRecipient(m.user.email, m.user.name, m.user.isSystemUser)
+      }
+    }
+  }
+
+  const recipients = Array.from(recipientMap.values()).slice(0, MAX_BROADCAST_RECIPIENTS)
+
+  if (recipients.length === 0) {
+    return `No active email recipients found for audience **${audienceLabel}**.`
+  }
+
+  if (action === 'preview') {
+    const sample = recipients
+      .slice(0, 8)
+      .map((r) => (r.name ? `${r.name} <${r.email}>` : r.email))
+      .join(', ')
+    const extra = recipients.length > 8 ? ` (+${recipients.length - 8} more)` : ''
+    return [
+      `## Broadcast Draft Preview (NOT YET SENT)`,
+      `- **Portal**: ${tenantName}`,
+      `- **Audience**: ${audienceLabel} (**${recipients.length}** recipient${recipients.length === 1 ? '' : 's'})`,
+      `- **Recipients**: ${sample}${extra}`,
+      `- **Also post to Space #announcements**: ${alsoPostToSpace ? 'Yes' : 'No'}`,
+      `- **Subject**: ${subject}`,
+      '',
+      '### Body Preview',
+      body.slice(0, 800) + (body.length > 800 ? '…' : ''),
+      '',
+      'Ask the user to confirm before calling `broadcast_to_members` with `action="send"` and `confirmed=true`.',
+    ].join('\n')
+  }
+
+  // action === 'send' && confirmed === true
+  const sender = await resolveEmailSender(payload, tenantVal)
+  let sent = 0
+  let failed = 0
+  const errors: string[] = []
+
+  for (const r of recipients) {
+    try {
+      const html = buildBroadcastHtml({
+        tenantName,
+        subject,
+        body,
+        recipientName: r.name,
+      })
+      await sender.sendEmail({
+        to: r.email,
+        subject,
+        html,
+        text: r.name ? `Hi ${r.name},\n\n${body}\n\n— ${tenantName}` : `${body}\n\n— ${tenantName}`,
+        ...(replyTo ? { replyTo } : {}),
+      })
+      sent++
+    } catch (err) {
+      failed++
+      if (errors.length < 3) {
+        errors.push(`${r.email}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+  }
+
+  let spacePosted = false
+  if (alsoPostToSpace) {
+    try {
+      let targetSpaceId = resolvedSpace?.id
+      if (!targetSpaceId) {
+        const sRes = await payload.find({
+          collection: 'spaces',
+          where: { tenant: { equals: tenantVal } },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        })
+        targetSpaceId = (sRes.docs?.[0] as { id?: number | string } | undefined)?.id
+      }
+      if (targetSpaceId) {
+        await payload.create({
+          collection: 'messages',
+          data: {
+            content: `**${subject}**\n\n${body}`,
+            space: targetSpaceId,
+            channel: 'announcements',
+            messageType: 'announcement',
+            priority: 'high',
+            author: ctx.userId || 1,
+            tenant: tenantVal,
+            visibility: 'tenant',
+          } as never,
+          overrideAccess: true,
+        })
+        spacePosted = true
+      }
+    } catch {
+      // Non-fatal if space has no announcements channel
+    }
+  }
+
+  // Audit log entry
+  try {
+    await payload.create({
+      collection: 'application-logs' as never,
+      data: {
+        level: failed > 0 && sent === 0 ? 'error' : 'info',
+        source: 'leo-broadcast',
+        message: `Broadcast "${subject}" to ${audienceLabel}: ${sent}/${recipients.length} sent (${failed} failed) via ${sender.provider}`,
+        tenantId: String(tenantVal),
+        resolved: true,
+      } as never,
+      overrideAccess: true,
+    })
+  } catch {
+    // Non-fatal
+  }
+
+  const lines = [
+    `## Broadcast Delivered`,
+    `- **Subject**: ${subject}`,
+    `- **Audience**: ${audienceLabel}`,
+    `- **Email Delivery**: **${sent}/${recipients.length}** sent via ${sender.provider}${failed > 0 ? ` (${failed} failed)` : ''}`,
+    ...(spacePosted ? [`- **Space Mirror**: Posted to \`#announcements\``] : []),
+    ...(errors.length ? [`- **Sample Errors**: ${errors.join('; ')}`] : []),
+  ]
+  return lines.join('\n')
 }

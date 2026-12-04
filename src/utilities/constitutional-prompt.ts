@@ -443,7 +443,7 @@ export function buildHealthDigest(opts: {
   // Lead with pain: an organism should notice its own unresolved errors before
   // it reports on orders. If asked "how are things?", LEO can now name them.
   if (unresolvedErrors > 0) {
-    lines.push(`- ⚠️ ${unresolvedErrors} UNRESOLVED error${unresolvedErrors === 1 ? '' : 's'} in the log — worth triaging; check the error-logs dashboard or ask me to look.`)
+    lines.push(`- ⚠️ ${unresolvedErrors} UNRESOLVED error${unresolvedErrors === 1 ? '' : 's'} in the log — call query_application_logs to inspect full stack traces, diagnose what broke, or resolve them.`)
   }
 
   if (pendingOrders > 0 || overdueOrders > 0) {

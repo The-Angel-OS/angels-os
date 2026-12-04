@@ -4172,22 +4172,22 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'query_application_logs',
     description:
-      'Query application error/warning logs to diagnose issues, find recurring errors, or check system health. Returns recent logs filtered by level, source, or time range. Use proactively when a user reports issues or when running diagnostics.',
+      'Fetch application error/warning logs WITH full stack traces, request URLs, and HTTP status codes to diagnose issues, triage unresolved errors from system telemetry, or mark triaged errors resolved (via resolveLogIds). Use proactively whenever telemetry shows unresolved errors or a user asks what broke.',
     input_schema: {
       type: 'object' as const,
       properties: {
         level: {
           type: 'string',
           enum: ['error', 'warning', 'info', 'debug'],
-          description: 'Filter by log level. Omit to include all levels.',
+          description: 'Filter by log level. Omit to include all levels (or pass "error" to focus on errors).',
         },
         source: {
           type: 'string',
-          description: 'Filter by source component (e.g. "LEO", "federation", "stripe", "connector-health").',
+          description: 'Filter by source component (e.g. "LEO", "federation", "payment", "connector-health").',
         },
         since: {
           type: 'string',
-          description: 'ISO timestamp — only logs after this time. Default: last 1 hour.',
+          description: 'Optional ISO timestamp — only logs after this time. When omitted with unresolvedOnly=true, returns all unresolved logs regardless of age.',
         },
         limit: {
           type: 'number',
@@ -4196,6 +4196,11 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
         unresolvedOnly: {
           type: 'boolean',
           description: 'Only show unresolved logs (default true).',
+        },
+        resolveLogIds: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Optional list of log IDs (from a prior query) to mark as resolved after triage.',
         },
       },
       required: [],
@@ -4916,6 +4921,7 @@ async function executeToolSwitch(
       case 'manage_recycle_bin':
       case 'manage_portal_ops':
       case 'manage_youtube_thumbnails':
+      case 'broadcast_to_members':
         return (await executeOqtaneTool(toolName, payload, toolInput, ctx)) || `Unknown tool: ${toolName}`
       default:
         return `Unknown tool: ${toolName}`
@@ -17354,6 +17360,45 @@ async function handleQueryApplicationLogs(
   ctx: ToolExecutorContext,
 ): Promise<string> {
   try {
+    // Support resolving triaged log entries in-place
+    const resolveLogIds = Array.isArray(input.resolveLogIds)
+      ? input.resolveLogIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
+      : []
+
+    if (resolveLogIds.length > 0) {
+      let resolvedCount = 0
+      const skipped: number[] = []
+      for (const id of resolveLogIds.slice(0, 50)) {
+        try {
+          const existing = (await payload.findByID({
+            collection: 'application-logs' as any,
+            id,
+            depth: 0,
+            overrideAccess: true,
+          })) as { id: number | string; tenantId?: string | null } | null
+          if (!existing) {
+            skipped.push(id)
+            continue
+          }
+          // Enforce tenant isolation when scoped to a portal
+          if (ctx.tenantId && existing.tenantId && String(existing.tenantId) !== String(ctx.tenantId)) {
+            skipped.push(id)
+            continue
+          }
+          await payload.update({
+            collection: 'application-logs' as any,
+            id,
+            data: { resolved: true } as any,
+            overrideAccess: true,
+          })
+          resolvedCount++
+        } catch {
+          skipped.push(id)
+        }
+      }
+      return `Marked **${resolvedCount}** application log(s) as resolved.${skipped.length ? ` Skipped/not found: ${skipped.map((s) => `#${s}`).join(', ')}.` : ''}`
+    }
+
     const level = typeof input.level === 'string' ? input.level : undefined
     const source = typeof input.source === 'string' ? input.source : undefined
     const since = typeof input.since === 'string' ? input.since : undefined
@@ -17365,12 +17410,17 @@ async function handleQueryApplicationLogs(
 
     if (level) and.push({ level: { equals: level } })
     if (source) and.push({ source: { contains: source } })
-    if (unresolvedOnly) and.push({ resolved: { equals: false } })
+    if (unresolvedOnly) and.push({ resolved: { not_equals: true } })
     if (ctx.tenantId) and.push({ tenantId: { equals: String(ctx.tenantId) } })
 
-    // Default to last 1 hour if no since provided
-    const sinceDate = since ? new Date(since) : new Date(Date.now() - 60 * 60 * 1000)
-    and.push({ createdAt: { greater_than: sinceDate.toISOString() } })
+    // When inspecting unresolved errors without an explicit `since`, do NOT truncate at 1 hour —
+    // otherwise errors reported by telemetry from earlier today/yesterday are invisible!
+    if (since) {
+      and.push({ createdAt: { greater_than: new Date(since).toISOString() } })
+    } else if (!unresolvedOnly) {
+      const sinceDate = new Date(Date.now() - 24 * 60 * 60 * 1000)
+      and.push({ createdAt: { greater_than: sinceDate.toISOString() } })
+    }
 
     if (and.length) where.and = and
 
@@ -17384,7 +17434,7 @@ async function handleQueryApplicationLogs(
     })
 
     if (!logs.docs.length) {
-      return `## Application Logs\n\nNo ${level || ''} logs found${source ? ` from ${source}` : ''} since ${sinceDate.toISOString()}. System appears clean.`
+      return `## Application Logs\n\nNo ${unresolvedOnly ? 'unresolved ' : ''}${level || ''} logs found${source ? ` from ${source}` : ''}${since ? ` since ${since}` : ''}. System appears clean.`
     }
 
     const levelEmoji: Record<string, string> = {
@@ -17401,12 +17451,16 @@ async function handleQueryApplicationLogs(
 
     for (const log of logs.docs as any[]) {
       const emoji = levelEmoji[log.level] || '\u{2753}'
-      const ts = new Date(log.createdAt).toLocaleString()
-      lines.push(`${emoji} **${(log.level || 'unknown').toUpperCase()}** | \`${log.source}\` | ${ts}`)
+      const ts = new Date(log.createdAt).toISOString()
+      const statusTag = log.statusCode ? ` · HTTP ${log.statusCode}` : ''
+      const urlTag = log.url ? ` · \`${String(log.url).slice(0, 140)}\`` : ''
+      const resolvedTag = log.resolved ? ' [RESOLVED]' : ' [UNRESOLVED]'
+      lines.push(`${emoji} **#${log.id} ${(log.level || 'unknown').toUpperCase()}**${resolvedTag} | \`${log.source}\` | ${ts}${statusTag}${urlTag}`)
       lines.push(`   ${log.message}`)
       if (log.details) {
-        const detail = String(log.details).slice(0, 200)
-        lines.push(`   \`\`\`${detail}${log.details.length > 200 ? '...' : ''}\`\`\``)
+        const rawDetail = typeof log.details === 'string' ? log.details : JSON.stringify(log.details, null, 2)
+        const detail = rawDetail.slice(0, 1500)
+        lines.push(`   \`\`\`\n${detail}${rawDetail.length > 1500 ? '\n... (truncated)' : ''}\n   \`\`\``)
       }
       lines.push('')
     }

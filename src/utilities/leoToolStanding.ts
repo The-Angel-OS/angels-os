@@ -71,7 +71,7 @@ const PLATFORM: string[] = [
   'request_endeavor_migration', 'classify_endeavor',
   'check_endeavor_onboarding', 'intake_prospect', 'get_portal_invites',
   'set_platform_fee', 'platform_solvency', 'check_solvency', 'check_fees',
-  'query_sql', 'query_application_logs', 'check_node_health', 'get_node_stats',
+  'query_sql', 'check_node_health', 'get_node_stats',
   'list_node_files', 'check_enterprise_health', 'get_enterprise_stage',
   'federation_pulse', 'ping_federation', 'broadcast_federation_message',
   'send_federation_message', 'route_federated_request', 'broadcast_capability',
@@ -111,6 +111,7 @@ const MANAGER: string[] = [
   'update_booking_status', 'update_fulfillment', 'update_inventory', 'update_navigation',
   'update_page', 'update_post', 'update_product', 'update_theme_settings',
   'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
+  'broadcast_to_members', 'query_application_logs',
 ]
 
 const EXPLICIT: Record<string, Standing> = {}

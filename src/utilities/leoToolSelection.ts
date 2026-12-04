@@ -36,6 +36,7 @@ export const ADMIN_ONLY_TOOLS = new Set<string>([
   // observability & Oqtane ops
   'query_application_logs', 'connector_health_summary',
   'manage_scheduled_jobs', 'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
+  'broadcast_to_members',
 ])
 
 function isPrivileged(roles?: string[]): boolean {
@@ -104,6 +105,19 @@ export const CORE_TOOL_NAMES = new Set<string>([
 ])
 
 /**
+ * Always-on operational tools for portal managers/admins on cloud models.
+ * Already stripped for non-admins by `selectToolsForUser`, so including them
+ * in `selectToolsForContext` guarantees LEO never forgets it can manage menus,
+ * inspect stack-trace logs, or broadcast to members — without bloating the
+ * <= 30 `CORE_TOOL_NAMES` budget for small/free models.
+ */
+export const ADMIN_CORE_TOOL_NAMES = new Set<string>([
+  'manage_portal_ops',
+  'query_application_logs',
+  'broadcast_to_members',
+])
+
+/**
  * Subset tools by the resolved model. Small/free providers (groq/*, ollama/*)
  * get only CORE_TOOL_NAMES so the request fits their tight token budget; every
  * other provider (the cloud gateway) gets the full list it was given.
@@ -145,7 +159,7 @@ export function selectToolsForContext<T extends { name: string; description?: st
   opts: { cap?: number } = {},
 ): T[] {
   const cap = opts.cap ?? 40
-  const core = tools.filter((t) => CORE_TOOL_NAMES.has(t.name))
+  const core = tools.filter((t) => CORE_TOOL_NAMES.has(t.name) || ADMIN_CORE_TOOL_NAMES.has(t.name))
   const msgTokens = tokenize(userMessage)
   if (msgTokens.length === 0 || tools.length <= cap) {
     // No signal, or already small enough — don't bother scoring.
