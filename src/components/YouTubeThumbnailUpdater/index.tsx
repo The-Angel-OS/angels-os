@@ -88,8 +88,22 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
       credentials: 'include',
       body: JSON.stringify({ tenantId, postId, videoId, ...payload }),
     })
-    const json = (await res.json()) as Record<string, unknown>
-    return { ok: res.ok && Boolean(json.ok), status: res.status, json }
+    const raw = await res.text()
+    try {
+      const json = JSON.parse(raw) as Record<string, unknown>
+      return { ok: res.ok && Boolean(json.ok), status: res.status, json }
+    } catch {
+      return {
+        ok: false,
+        status: res.status,
+        json: {
+          error:
+            res.status === 524 || res.status === 504
+              ? `Gateway timeout (HTTP ${res.status}) — please retry.`
+              : `Server returned non-JSON response (HTTP ${res.status}).`,
+        },
+      }
+    }
   }
 
   // Stage 1: Pull Transcript

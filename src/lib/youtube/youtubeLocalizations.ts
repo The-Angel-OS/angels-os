@@ -268,8 +268,8 @@ export async function generateYouTubeLocalizationsViaGemini(params: {
   if (uniqueDefs.length === 0) return {}
 
   const chunks: LanguageDef[][] = []
-  for (let i = 0; i < uniqueDefs.length; i += 10) {
-    chunks.push(uniqueDefs.slice(i, i + 10))
+  for (let i = 0; i < uniqueDefs.length; i += 5) {
+    chunks.push(uniqueDefs.slice(i, i + 5))
   }
 
   const results = await Promise.all(
@@ -382,33 +382,47 @@ export async function localizeSingleYouTubeVideo(
     }
   }
 
-  const detection = await detectYouTubeAutoDubLanguages(params.videoId)
+  let detection: AutoDubDetectionResult
   let targetLanguages: string[] = []
 
   if (params.languages && params.languages.length > 0) {
+    detection = { checked: false, isAutoDubbed: true, languages: params.languages, rawTrackCount: 0 }
     targetLanguages = params.languages
-  } else if (detection.checked && detection.isAutoDubbed) {
-    targetLanguages = detection.languages
-  } else if (detection.checked && !detection.isAutoDubbed && params.requireAutoDub !== false) {
-    return {
-      ok: true,
-      skipped: true,
-      videoId: params.videoId,
-      autoDubDetection: detection,
-      languagesTranslated: [],
-      reason: 'not_auto_dubbed',
-    }
-  } else if (!detection.checked && params.requireAutoDub === true) {
-    return {
-      ok: true,
-      skipped: true,
-      videoId: params.videoId,
-      autoDubDetection: detection,
-      languagesTranslated: [],
-      reason: `auto_dub_check_unavailable (${detection.note || 'unknown'})`,
+  } else if (params.requireAutoDub === false) {
+    // Skip slow datacenter watch-page probe when caller explicitly requested all 20 auto-dub languages
+    targetLanguages = DEFAULT_AUTODUB_LANGUAGES.map((l) => l.code)
+    detection = {
+      checked: false,
+      isAutoDubbed: true,
+      languages: targetLanguages,
+      rawTrackCount: targetLanguages.length + 1,
+      note: 'skipped_probe_direct_20_langs',
     }
   } else {
-    targetLanguages = DEFAULT_AUTODUB_LANGUAGES.map((l) => l.code)
+    detection = await detectYouTubeAutoDubLanguages(params.videoId)
+    if (detection.checked && detection.isAutoDubbed) {
+      targetLanguages = detection.languages
+    } else if (detection.checked && !detection.isAutoDubbed) {
+      return {
+        ok: true,
+        skipped: true,
+        videoId: params.videoId,
+        autoDubDetection: detection,
+        languagesTranslated: [],
+        reason: 'not_auto_dubbed',
+      }
+    } else if (!detection.checked && params.requireAutoDub === true) {
+      return {
+        ok: true,
+        skipped: true,
+        videoId: params.videoId,
+        autoDubDetection: detection,
+        languagesTranslated: [],
+        reason: `auto_dub_check_unavailable (${detection.note || 'unknown'})`,
+      }
+    } else {
+      targetLanguages = DEFAULT_AUTODUB_LANGUAGES.map((l) => l.code)
+    }
   }
 
   // Load Post metadata if title wasn't passed
@@ -441,13 +455,13 @@ export async function localizeSingleYouTubeVideo(
     }
   }
 
-  // Optional Step A: pull transcript & build reciprocal chapters description first
-  if (params.syncDescription !== false) {
+  // Optional Step A: only pull transcript & regenerate chapters if we have NO description yet
+  if (params.syncDescription !== false && !description) {
     const fetched = await fetchYouTubeTranscript(params.videoId).catch(() => null)
     if (fetched && fetched.status === 'ok' && fetched.segments.length > 0) {
       const reciprocal = await generateReciprocalVideoMeta({
         title: title || params.videoId,
-        description: description || fetched.description,
+        description: fetched.description,
         segments: fetched.segments,
         fullText: fetched.fullText,
       }).catch(() => null)
