@@ -272,7 +272,6 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
   } catch (err) {
     void logCaughtError(`youtube/thumbnails:${action}`, err, {
       tenantId: auth.tenantId,
-      details: { action, videoId: body.videoId, postId: body.postId },
     })
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : String(err) },
