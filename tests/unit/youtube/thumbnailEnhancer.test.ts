@@ -11,6 +11,7 @@ import {
   DEFAULT_AUTODUB_LANGUAGES,
   normalizeYouTubeLocaleCode,
 } from '@/lib/youtube/youtubeLocalizations'
+import { parseSrtToTranscriptSegments } from '@/lib/youtube/youtubeOAuth'
 
 describe('YouTube Dashcam Thumbnail Enhancer', () => {
   it('transcribes YYMMDD date prefix and strips redundant 4K Dashcam tokens', () => {
@@ -97,5 +98,28 @@ describe('YouTube Dashcam Thumbnail Enhancer', () => {
     expect(normalizeYouTubeLocaleCode('de-DE')).toBe('de')
     expect(normalizeYouTubeLocaleCode('he')).toBe('iw')
     expect(normalizeYouTubeLocaleCode('en-US')).toBeNull()
+  })
+
+  it('parses YouTube OAuth SRT captions into merged timestamped TranscriptSegments', () => {
+    const srt = [
+      '1',
+      '00:00:01,000 --> 00:00:04,500',
+      'Good morning everyone, cruising out of Clearwater.',
+      '',
+      '2',
+      '00:00:05,000 --> 00:00:09,000',
+      'SXM Chill Channel 55 on the radio.',
+      '',
+      '3',
+      '00:00:35,000 --> 00:00:40,000',
+      'Heading past Safety Harbor now.',
+    ].join('\n')
+    const parsed = parseSrtToTranscriptSegments(srt)
+    expect(parsed.segments.length).toBe(2)
+    expect(parsed.segments[0].startSec).toBe(1)
+    expect(parsed.segments[0].text).toContain('Clearwater')
+    expect(parsed.segments[0].text).toContain('SXM Chill')
+    expect(parsed.segments[1].startSec).toBe(35)
+    expect(parsed.wordCount).toBeGreaterThan(15)
   })
 })

@@ -14,6 +14,11 @@ import type { Payload } from 'payload'
 
 import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 import { encrypt, safeDecrypt } from '@/utilities/encryption'
+import {
+  countTranscriptWords,
+  deriveDurationLabel,
+  type TranscriptSegment,
+} from '@/utilities/transcriptUtils'
 
 export const YOUTUBE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
 
@@ -505,5 +510,198 @@ export async function pushYouTubeVideoLocalizations(
     ok: true,
     languagesWritten,
     existingLanguages: Object.keys(existingLocs),
+  }
+}
+
+function parseSrtTimestampSec(raw: string): number {
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})$/)
+  if (!m) return 0
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000
+}
+
+/**
+ * Parses an SRT caption file into merged ~15-second `TranscriptSegment[]` chunks.
+ */
+export function parseSrtToTranscriptSegments(srt: string): {
+  segments: TranscriptSegment[]
+  fullText: string
+  wordCount: number
+  durationLabel: string | null
+} {
+  const blocks = (srt || '').replace(/\r\n/g, '\n').split(/\n\s*\n/)
+  const rawCues: Array<{ startSec: number; text: string }> = []
+
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
+    if (lines.length < 2) continue
+    const timeLineIdx = lines.findIndex((l) => l.includes('-->'))
+    if (timeLineIdx < 0) continue
+    const startPart = lines[timeLineIdx].split('-->')[0] || ''
+    const startSec = Math.floor(parseSrtTimestampSec(startPart))
+    const text = lines
+      .slice(timeLineIdx + 1)
+      .join(' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (text) rawCues.push({ startSec, text })
+  }
+
+  // Merge short consecutive cues into ~15-20s readable segments
+  const segments: TranscriptSegment[] = []
+  for (const cue of rawCues) {
+    const last = segments[segments.length - 1]
+    if (
+      last &&
+      cue.startSec - last.startSec < 18 &&
+      last.text.length + cue.text.length < 280
+    ) {
+      last.text = `${last.text} ${cue.text}`.trim()
+    } else {
+      segments.push({ startSec: cue.startSec, text: cue.text })
+    }
+  }
+
+  const fullText = segments.map((s) => s.text).join(' ').trim()
+  return {
+    segments,
+    fullText,
+    wordCount: countTranscriptWords(fullText),
+    durationLabel: deriveDurationLabel(segments),
+  }
+}
+
+export interface OAuthTranscriptResult {
+  ok: boolean
+  segments: TranscriptSegment[]
+  fullText: string
+  wordCount: number
+  durationLabel: string | null
+  language?: string
+  sourceLabel?: string
+  reason?: string
+}
+
+/**
+ * Official YouTube Data API v3 Captions fallback (`captions.list` + `captions.download?tfmt=srt`).
+ * Works reliably from Railway datacenter IPs (zero InnerTube bot gates) for any video
+ * owned by the tenant's connected `youtube.force-ssl` OAuth channel.
+ */
+export async function fetchYouTubeTranscriptViaOAuth(
+  payload: Payload,
+  tenantId: number | string,
+  videoId: string,
+): Promise<OAuthTranscriptResult> {
+  const token = await getValidYouTubeAccessToken(payload, tenantId)
+  if (!token) {
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: 'youtube_not_connected',
+    }
+  }
+
+  const listRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/captions?part=snippet&videoId=${encodeURIComponent(videoId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    },
+  )
+  if (!listRes.ok) {
+    const txt = await listRes.text().catch(() => '')
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: `captions.list HTTP ${listRes.status}: ${txt.slice(0, 160)}`,
+    }
+  }
+
+  const listJson = (await listRes.json()) as {
+    items?: Array<{
+      id?: string
+      snippet?: {
+        language?: string
+        trackKind?: string
+        name?: string
+      }
+    }>
+  }
+
+  const items = listJson.items || []
+  if (items.length === 0) {
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: 'no_caption_tracks_on_youtube',
+    }
+  }
+
+  // Prefer manual English, then auto-generated English (ASR), then first track
+  const chosen =
+    items.find((i) => i.snippet?.language?.startsWith('en') && i.snippet?.trackKind !== 'asr') ||
+    items.find((i) => i.snippet?.language?.startsWith('en')) ||
+    items[0]
+
+  if (!chosen?.id) {
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: 'missing_caption_id',
+    }
+  }
+
+  const dlRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/captions/${encodeURIComponent(chosen.id)}?tfmt=srt`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(20_000),
+    },
+  )
+  if (!dlRes.ok) {
+    const txt = await dlRes.text().catch(() => '')
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: `captions.download HTTP ${dlRes.status}: ${txt.slice(0, 160)}`,
+    }
+  }
+
+  const srtText = await dlRes.text()
+  const parsed = parseSrtToTranscriptSegments(srtText)
+  if (!parsed.segments.length) {
+    return {
+      ok: false,
+      segments: [],
+      fullText: '',
+      wordCount: 0,
+      durationLabel: null,
+      reason: 'empty_srt_captions',
+    }
+  }
+
+  return {
+    ok: true,
+    ...parsed,
+    language: chosen.snippet?.language || 'en',
+    sourceLabel:
+      chosen.snippet?.trackKind === 'asr'
+        ? 'YouTube Auto-Captions (OAuth API)'
+        : 'YouTube Captions (OAuth API)',
   }
 }

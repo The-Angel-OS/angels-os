@@ -12,7 +12,10 @@
 import type { Payload } from 'payload'
 
 import { extractYouTubeVideoId } from '@/lib/youtube/thumbnailEnhancer'
-import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
+import {
+  fetchYouTubeTranscriptViaOAuth,
+  pushYouTubeVideoDescription,
+} from '@/lib/youtube/youtubeOAuth'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import {
   generateReciprocalVideoMeta,
@@ -161,27 +164,52 @@ export async function pullPostTranscript(
     }
   }
 
-  const fetched = await fetchYouTubeTranscript(videoId)
-  if (!fetched || fetched.status !== 'ok' || !fetched.segments?.length) {
-    return {
-      ok: false,
-      hasTranscript: false,
-      reason: fetched?.status || 'no_captions_available',
+  let segments: Array<{ startSec: number; text: string }> = []
+  let fullText = ''
+  let wordCount = 0
+  let durationLabel: string | undefined
+  let language = 'en'
+  let sourceLabel = 'YouTube Captions'
+
+  // Try free public InnerTube transcript first, then fall back to authenticated YouTube Data API v3
+  // (`captions.list` + `captions.download?tfmt=srt`) so Railway datacenter bot gates never block owned videos.
+  const fetched = await fetchYouTubeTranscript(videoId).catch(() => null)
+  if (fetched && fetched.status === 'ok' && fetched.segments?.length) {
+    segments = fetched.segments
+    fullText = fetched.fullText
+    wordCount = fetched.wordCount
+    durationLabel = fetched.durationLabel || undefined
+    language = fetched.language || 'en'
+    sourceLabel = fetched.sourceLabel || 'YouTube Captions'
+  } else {
+    const oauthTx = await fetchYouTubeTranscriptViaOAuth(payload, params.tenantId, videoId)
+    if (!oauthTx.ok || !oauthTx.segments.length) {
+      return {
+        ok: false,
+        hasTranscript: false,
+        reason: oauthTx.reason || fetched?.status || 'no_captions_available',
+      }
     }
+    segments = oauthTx.segments
+    fullText = oauthTx.fullText
+    wordCount = oauthTx.wordCount
+    durationLabel = oauthTx.durationLabel || undefined
+    language = oauthTx.language || 'en'
+    sourceLabel = oauthTx.sourceLabel || 'YouTube Captions (OAuth API)'
   }
 
   const txBlock: LayoutBlock = {
     blockType: 'transcript',
     heading: 'Full Video Transcript',
     videoUrl: post.sourceUrl || `https://www.youtube.com/watch?v=${videoId}`,
-    sourceLabel: fetched.sourceLabel || 'YouTube Captions',
-    language: fetched.language || 'en',
+    sourceLabel,
+    language,
     defaultCollapsed: true,
     enableSearch: true,
-    wordCount: fetched.wordCount,
-    durationLabel: fetched.durationLabel || undefined,
-    segments: fetched.segments,
-    fullText: fetched.fullText,
+    wordCount,
+    durationLabel,
+    segments,
+    fullText,
   }
 
   const withoutOldTx = existingLayout.filter((b) => b?.blockType !== 'transcript')
@@ -197,8 +225,8 @@ export async function pullPostTranscript(
   return {
     ok: true,
     hasTranscript: true,
-    wordCount: fetched.wordCount,
-    durationLabel: fetched.durationLabel || undefined,
+    wordCount,
+    durationLabel,
   }
 }
 
