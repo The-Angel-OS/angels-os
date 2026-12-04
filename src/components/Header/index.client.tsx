@@ -431,10 +431,8 @@ export function HeaderClient({ canEditContent: canEditContentProp = false, heade
             <MobileMenu
               menu={visibleMenu}
               pinnedUrls={forcePrimaryUrls}
-              // `menu` has already had these removed, so the sheet cannot tell
-              // "never had it" from "owner hid it" -- and its guaranteed-links
-              // pass re-added exactly what was hidden. Send the list.
               hiddenUrls={navOverrides?.hidden}
+              overflowUrls={overflowItems.map((o) => o?.link?.url ?? '').filter(Boolean)}
               siteName={tenant?.branding?.siteName || tenant?.name || undefined}
             />
           </Suspense>

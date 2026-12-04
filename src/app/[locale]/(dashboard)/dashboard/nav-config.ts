@@ -126,6 +126,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: always,
       },
       {
+        key: 'menu-editor',
+        label: 'Menu Editor',
+        icon: 'menu',
+        href: (p) => `${p}/dashboard/menu`,
+        isActive: active('/dashboard/menu'),
+        visible: always,
+      },
+      {
         key: 'posts',
         label: 'Posts & Videos',
         icon: 'article',

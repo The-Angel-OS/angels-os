@@ -4,15 +4,11 @@ import type { Where } from 'payload'
 import configPromise from '@payload-config'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolvePageSize } from '@/utilities/pageSize'
-import { normalizeParentId, type PageTreeItem } from '@/utilities/pageTree'
-import { getNavOverrides, EMPTY_NAV_OVERRIDES } from '@/utilities/navOverrides'
-import { getBookableServices } from '@/config/bookableServices'
 import { ListControls } from '../_components/ListControls'
 import { Pager } from '../_components/Pager'
-import { PageTreeEditor } from './PageTreeEditor'
-import { DerivedSectionsPanel, type DerivedSectionMeta } from './DerivedSectionsPanel'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,210 +30,17 @@ export default async function DashboardPagesPage({
   setRequestLocale(locale)
   await requirePortalManager()
 
-  const payload = await getPayload({ config: configPromise })
-  const { tenant, tenantId, tenantFilter } = await resolveTenantFromHeaders()
   const prefix = locale === 'en' ? '' : `/${locale}`
 
-  // Default to the unified Site Menu Studio (DNN/Oqtane Page-Tree + Derived Sections)
-  // unless the user explicitly switches to flat list or uses pagination params.
-  const activeView: 'tree' | 'list' =
-    viewParam === 'list' ? 'list' : viewParam === 'tree' ? 'tree' : pageParam ? 'list' : 'tree'
-
-  if (activeView === 'tree') {
-    const videoPostWhere: Where = {
-      or: [
-        { sourceType: { in: ['youtube', 'vimeo'] } },
-        { sourceUrl: { like: 'youtube.com' } },
-        { sourceUrl: { like: 'youtu.be' } },
-      ] as Where[],
-    }
-
-    const [
-      allPagesRes,
-      navOverrides,
-      postsCount,
-      episodesCount,
-      productsCount,
-      eventsCount,
-      servicesCount,
-    ] = await Promise.all([
-      payload.find({
-        collection: 'pages',
-        where: tenantFilter as Where,
-        limit: 500,
-        depth: 0,
-        sort: 'navOrder',
-        overrideAccess: true,
-      }),
-      tenantId ? getNavOverrides(payload, tenantId).catch(() => EMPTY_NAV_OVERRIDES) : Promise.resolve(EMPTY_NAV_OVERRIDES),
-      tenantId
-        ? payload.count({
-            collection: 'posts',
-            where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
-            overrideAccess: true,
-          }).catch(() => ({ totalDocs: 0 }))
-        : Promise.resolve({ totalDocs: 0 }),
-      tenantId
-        ? payload.count({
-            collection: 'posts',
-            where: {
-              and: [
-                { tenant: { equals: tenantId } },
-                { _status: { equals: 'published' } },
-                videoPostWhere,
-              ],
-            },
-            overrideAccess: true,
-          }).catch(() => ({ totalDocs: 0 }))
-        : Promise.resolve({ totalDocs: 0 }),
-      tenantId
-        ? payload.count({
-            collection: 'products',
-            where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
-            overrideAccess: true,
-          }).catch(() => ({ totalDocs: 0 }))
-        : Promise.resolve({ totalDocs: 0 }),
-      tenantId
-        ? payload.count({
-            collection: 'events',
-            where: { and: [{ tenant: { equals: tenantId } }, { status: { in: ['upcoming', 'live'] } }] },
-            overrideAccess: true,
-          }).catch(() => ({ totalDocs: 0 }))
-        : Promise.resolve({ totalDocs: 0 }),
-      tenantId
-        ? payload.count({
-            collection: 'services',
-            where: { and: [{ tenant: { equals: tenantId } }, { enabled: { equals: true } }] },
-            overrideAccess: true,
-          }).catch(() => ({ totalDocs: 0 }))
-        : Promise.resolve({ totalDocs: 0 }),
-    ])
-
-    const bookCount =
-      servicesCount.totalDocs + getBookableServices((tenant as { slug?: string } | null)?.slug).length
-
-    const derivedSections: DerivedSectionMeta[] = [
-      {
-        url: '/posts',
-        label: 'Posts',
-        icon: '📝',
-        count: postsCount.totalDocs,
-        countLabel: `${postsCount.totalDocs} post${postsCount.totalDocs === 1 ? '' : 's'}`,
-        hint: 'Auto-populates latest articles',
-      },
-      {
-        url: '/episodes',
-        label: 'Episodes',
-        icon: '🎬',
-        count: episodesCount.totalDocs,
-        countLabel: `${episodesCount.totalDocs} video${episodesCount.totalDocs === 1 ? '' : 's'}`,
-        hint: 'YouTube & Vimeo broadcasts',
-      },
-      {
-        url: '/shop',
-        label: 'Shop',
-        icon: '🛍️',
-        count: productsCount.totalDocs,
-        countLabel: `${productsCount.totalDocs} product${productsCount.totalDocs === 1 ? '' : 's'}`,
-        hint: 'Catalog & storefronts',
-      },
-      {
-        url: '/events',
-        label: 'Events',
-        icon: '📅',
-        count: eventsCount.totalDocs,
-        countLabel: `${eventsCount.totalDocs} upcoming`,
-        hint: 'Upcoming & live schedule',
-      },
-      {
-        url: '/book',
-        label: 'Book',
-        icon: '🗓️',
-        count: bookCount,
-        countLabel: `${bookCount} service${bookCount === 1 ? '' : 's'}`,
-        hint: 'Appointments & charters',
-      },
-      {
-        url: '/donate',
-        label: 'Donate',
-        icon: '💛',
-        alwaysAvailable: true,
-        hint: 'Giving & support link',
-      },
-      {
-        url: '/federation/discover',
-        label: 'Discover',
-        icon: '🌐',
-        alwaysAvailable: true,
-        hint: 'Network directory link',
-      },
-    ]
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const treeItems: PageTreeItem[] = (allPagesRes.docs || []).map((doc: any) => ({
-      id: doc.id,
-      title: String(doc.title || 'Untitled'),
-      slug: String(doc.slug || ''),
-      _status: String(doc._status || 'draft'),
-      showInNav: doc.showInNav !== false,
-      navLabel: doc.navLabel ? String(doc.navLabel) : null,
-      navOrder: typeof doc.navOrder === 'number' ? doc.navOrder : null,
-      access: String(doc.access || 'public'),
-      parent: normalizeParentId(doc.parent),
-      updatedAt: String(doc.updatedAt || new Date().toISOString()),
-    }))
-
-    return (
-      <div>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold">Site Menu Studio</h1>
-            <p className="text-sm text-muted-foreground">
-              {allPagesRes.totalDocs} page{allPagesRes.totalDocs !== 1 ? 's' : ''} · Drag pages to nest on the left, pin/hide/order derived sections on the right
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
-              <Link
-                href={`${prefix}/dashboard/pages?view=tree`}
-                className="rounded px-2.5 py-1 font-medium bg-background text-foreground shadow-sm"
-              >
-                🌳 Menu Studio
-              </Link>
-              <Link
-                href={`${prefix}/dashboard/pages?view=list`}
-                className="rounded px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground"
-              >
-                ☰ Flat List
-              </Link>
-            </div>
-            <Link
-              href="/admin/collections/pages/create?returnTo=/dashboard/pages&returnLabel=Pages"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              New Page
-            </Link>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_390px] items-start">
-          <div className="min-w-0">
-            {treeItems.length === 0 ? (
-              <EmptyPagesState />
-            ) : (
-              <PageTreeEditor initialPages={treeItems} prefix={prefix} />
-            )}
-          </div>
-          <DerivedSectionsPanel
-            initialOverrides={navOverrides}
-            sections={derivedSections}
-          />
-        </div>
-      </div>
-    )
+  // Legacy bookmark compatibility: the DNN/Oqtane Menu Editor now lives on its own dedicated page.
+  if (viewParam === 'tree') {
+    redirect(`${prefix}/dashboard/menu`)
   }
 
-  // Flat List View (paginated)
+  const payload = await getPayload({ config: configPromise })
+  const { tenantFilter } = await resolveTenantFromHeaders()
+
+  // Clean paginated Pages list view
   const pageSize = resolvePageSize(limitParam)
   const page = Math.max(1, Number(pageParam) || 1)
 
@@ -271,20 +74,12 @@ export default async function DashboardPagesPage({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
-            <Link
-              href={`${prefix}/dashboard/pages?view=tree`}
-              className="rounded px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground"
-            >
-              🌳 Tree &amp; Menu
-            </Link>
-            <Link
-              href={`${prefix}/dashboard/pages?view=list`}
-              className="rounded px-2.5 py-1 font-medium bg-background text-foreground shadow-sm"
-            >
-              ☰ Flat List
-            </Link>
-          </div>
+          <Link
+            href={`${prefix}/dashboard/menu`}
+            className="rounded-md border border-border bg-card px-3.5 py-2 text-sm font-medium hover:bg-muted"
+          >
+            Menu Editor →
+          </Link>
           <Link
             href="/admin/collections/pages/create?returnTo=/dashboard/pages&returnLabel=Pages"
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"

@@ -348,6 +348,14 @@ function LifebuoyIcon() {
   )
 }
 
+function MenuTreeIcon() {
+  return (
+    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h10M10 18h10M4 12v6h4" />
+    </svg>
+  )
+}
+
 /** Icon lookup table keyed by NavIconKey */
 export const NAV_ICONS: Record<string, React.ComponentType> = {
   home: HomeIcon,
@@ -390,6 +398,7 @@ export const NAV_ICONS: Record<string, React.ComponentType> = {
   history: HistoryIcon,
   'chevron-down': ChevronDownIcon,
   lifebuoy: LifebuoyIcon,
+  menu: MenuTreeIcon,
 }
 
 export type NavIconKey = keyof typeof NAV_ICONS

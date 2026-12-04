@@ -229,7 +229,7 @@ import {
   mcpOAuthTokenHandler,
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
-import { pageTreeUpdateHandler } from '@/endpoints/page-tree-ops'
+import { pageTreeUpdateHandler, pageTreeCreateHandler } from '@/endpoints/page-tree-ops'
 import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler, jobsHistoryHandler } from '@/endpoints/jobs-ops'
 import {
   spaceEmailPrefsGetHandler,
@@ -1363,6 +1363,11 @@ export default buildConfig({
       path: '/page-tree-ops/update',
       method: 'post',
       handler: pageTreeUpdateHandler,
+    },
+    {
+      path: '/page-tree-ops/create',
+      method: 'post',
+      handler: pageTreeCreateHandler,
     },
     // Oqtane Management Suite #21.3 — Scheduled Jobs Console
     {
