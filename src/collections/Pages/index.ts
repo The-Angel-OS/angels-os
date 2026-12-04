@@ -32,6 +32,8 @@ import { MerlinControl } from '@/blocks/MerlinControl/config'
 import { Gallery } from '@/blocks/Gallery/config'
 import { GlobeAtlas } from '@/blocks/GlobeAtlas/config'
 import { Transcript } from '@/blocks/Transcript/config'
+import { EpisodeNavigatorBlock } from '@/blocks/EpisodeNavigatorBlock/config'
+import { YouTubeControlsBlock } from '@/blocks/YouTubeControlsBlock/config'
 import { UserPortals } from '@/blocks/UserPortals/config'
 // MerlinControl re-registered 2026-06-20 AFTER creating pages_blocks_merlin_control
 // (+ versioned) on both prod DBs via /provision-ops/ensure-merlin-block-tables.
@@ -241,6 +243,8 @@ export const Pages: CollectionConfig = {
                 Faq,
                 Video,
                 Transcript,
+                EpisodeNavigatorBlock,
+                YouTubeControlsBlock,
                 UserPortals,
                 Showcase,
                 ProductPanel,

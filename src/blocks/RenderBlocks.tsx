@@ -30,6 +30,8 @@ import { UAPGlobeAtlas } from '@/components/UAPGlobeAtlas'
 import { NDEGlobeAtlas } from '@/components/NDEGlobeAtlas'
 import { GlobeAtlasBlockComponent } from '@/blocks/GlobeAtlas/Component'
 import { TranscriptBlockComponent } from '@/blocks/Transcript/Component'
+import { EpisodeNavigatorBlockComponent } from '@/blocks/EpisodeNavigatorBlock/Component'
+import { YouTubeControlsBlockComponent } from '@/blocks/YouTubeControlsBlock/Component'
 import { UserPortalsBlockComponent } from '@/blocks/UserPortals/Component'
 import { FourPillarsMonetization } from '@/components/home/FourPillarsMonetization'
 import { CreatorStorefrontSection } from '@/components/home/CreatorStorefrontSection'
@@ -50,6 +52,13 @@ export type DocContext = {
   id: number
   collection: 'posts' | 'products' | 'pages' | 'events'
   sourceUrl?: string | null
+  slug?: string | null
+  title?: string | null
+  publishedOn?: string | null
+  primaryCategoryId?: number | string | null
+  hasTranscript?: boolean
+  hasDescription?: boolean
+  hasDigest?: boolean
 }
 
 const blockComponents = {
@@ -79,6 +88,8 @@ const blockComponents = {
   courseStudio: CourseStudioBlockComponent,
   video: VideoBlockComponent,
   transcript: TranscriptBlockComponent,
+  episodeNavigator: EpisodeNavigatorBlockComponent,
+  youtubeControls: YouTubeControlsBlockComponent,
   userPortals: UserPortalsBlockComponent,
   showcase: ShowcaseBlock,
   productPanel: ProductPanelBlock,
@@ -231,7 +242,10 @@ export const RenderBlocks: React.FC<{
 
             if (Block) {
               const blockProps =
-                blockType === 'comments' && docContext
+                (blockType === 'comments' ||
+                  blockType === 'episodeNavigator' ||
+                  blockType === 'youtubeControls') &&
+                docContext
                   ? { ...block, docContext }
                   : blockType === 'merlinControl'
                     ? { ...block, endeavor: block.endeavor || tenantSlug }

@@ -14,7 +14,7 @@ import React from 'react'
 
 import { notFound } from 'next/navigation'
 import { CollectionArchive } from '@/components/CollectionArchive'
-import { EpisodeNavigator } from '@/components/EpisodeNavigator'
+import { EpisodeNavigatorBlockComponent } from '@/blocks/EpisodeNavigatorBlock/Component'
 import { VideoEmbed } from '@/components/VideoEmbed'
 import { YouTubeThumbnailUpdater } from '@/components/YouTubeThumbnailUpdater'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
@@ -150,6 +150,38 @@ export default async function PostPage({ params }: Args) {
   const origin = await originFromHeaders()
   const path = `/posts/${slug}`
 
+  const layoutBlocks = Array.isArray(layout)
+    ? (layout as Array<{ blockType?: string; blockName?: string }>)
+    : []
+  const hasExplicitNavigatorBlock = layoutBlocks.some((b) => b?.blockType === 'episodeNavigator')
+  const hasExplicitYouTubeControlsBlock = layoutBlocks.some(
+    (b) => b?.blockType === 'youtubeControls',
+  )
+  const hasTranscriptBlock = layoutBlocks.some((b) => b?.blockType === 'transcript')
+  const hasDescriptionBlock = layoutBlocks.some(
+    (b) => b?.blockName === 'youtube-reciprocal-description',
+  )
+  const hasDigestBlock = layoutBlocks.some((b) => b?.blockName === 'chronicle-report')
+  const primaryCategoryId =
+    Array.isArray(categories) && categories.length > 0
+      ? typeof categories[0] === 'object' && categories[0]
+        ? categories[0].id
+        : categories[0]
+      : null
+
+  const postDocContext = {
+    id,
+    collection: 'posts' as const,
+    sourceUrl,
+    slug,
+    title: String(title || ''),
+    publishedOn: publishedOn || null,
+    primaryCategoryId,
+    hasTranscript: hasTranscriptBlock,
+    hasDescription: hasDescriptionBlock,
+    hasDigest: hasDigestBlock,
+  }
+
   return (
     <article className="pt-16 pb-24">
       <JsonLd
@@ -189,11 +221,18 @@ export default async function PostPage({ params }: Args) {
           <VideoEmbed embedUrl={video.embedUrl} provider={video.provider} title={title} />
         </div>
       )}
-      {ytUpdaterProps && <YouTubeThumbnailUpdater {...ytUpdaterProps} />}
-      {isMlbTenant && (
-        <EpisodeNavigator currentSlug={slug} currentTitle={String(title || '')} sourceUrl={sourceUrl} />
+      {ytUpdaterProps && !hasExplicitYouTubeControlsBlock && (
+        <YouTubeThumbnailUpdater {...ytUpdaterProps} />
       )}
-      <RenderBlocks blocks={layout} docContext={{ id, collection: 'posts', sourceUrl }} />
+      {video?.provider === 'youtube' && !hasExplicitNavigatorBlock && (
+        <EpisodeNavigatorBlockComponent
+          orderingMode={isMlbTenant ? 'episode_number' : 'published_date'}
+          scopeToCategory={true}
+          showThumbnails={true}
+          docContext={postDocContext}
+        />
+      )}
+      <RenderBlocks blocks={layout} docContext={postDocContext} />
       {related.length > 0 && (
         <div className="container mt-16">
           <h2 className="mb-6 text-2xl font-bold">Related Posts</h2>

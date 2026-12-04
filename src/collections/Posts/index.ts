@@ -20,6 +20,8 @@ import { MediaText } from '@/blocks/MediaText/config'
 import { hero } from '@/fields/hero'
 import { Video } from '@/blocks/Video/config'
 import { Transcript } from '@/blocks/Transcript/config'
+import { EpisodeNavigatorBlock } from '@/blocks/EpisodeNavigatorBlock/config'
+import { YouTubeControlsBlock } from '@/blocks/YouTubeControlsBlock/config'
 import { simpleSlugField } from '@/fields/simpleSlugField'
 import { adminOrPublishedWithTenantScope } from '@/access/adminOrPublishedWithTenantScope'
 import {
@@ -141,6 +143,8 @@ export const Posts: CollectionConfig = {
                 MediaText,
                 Video,
                 Transcript,
+                EpisodeNavigatorBlock,
+                YouTubeControlsBlock,
               ],
               required: true,
               // `required` alone reports "The following field is invalid:
