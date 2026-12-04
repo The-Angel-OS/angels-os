@@ -120,6 +120,12 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
       if (!videoId) {
         return Response.json({ error: 'videoId is required' }, { status: 400 })
       }
+      const frameSource =
+        body.frameSource === 'frame1' ||
+        body.frameSource === 'frame2' ||
+        body.frameSource === 'frame3'
+          ? body.frameSource
+          : 'auto'
       const res = await enhanceSingleVideoThumbnail(req.payload, {
         tenantId: auth.tenantId,
         videoId,
@@ -127,6 +133,9 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
         titleOverride: typeof body.titleOverride === 'string' ? body.titleOverride : undefined,
         dateBadgeOverride:
           typeof body.dateBadgeOverride === 'string' ? body.dateBadgeOverride : undefined,
+        vibeTagOverride:
+          typeof body.vibeTagOverride === 'string' ? body.vibeTagOverride : undefined,
+        frameSource,
         dryRun: action === 'preview' || Boolean(body.dryRun),
         force: Boolean(body.force),
         includePreviewBase64: action === 'preview' && body.includePreviewBase64 !== false,

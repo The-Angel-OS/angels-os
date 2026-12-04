@@ -58,6 +58,8 @@ export interface ParsedDashcamTitle {
   dateBadge: string
   /** Clean thumbnail headline with raw YYMMDD / HHMM digits stripped. */
   headline: string
+  /** Optional detected vibe/radio pill (e.g. "SXM CHILL CH 55", "SLEEP & RELAX"). */
+  vibeTag?: string
 }
 
 function format12HourTime(hhmm: string): string | null {
@@ -132,7 +134,17 @@ export function parseDashcamDateAndTitle(
     }
   }
 
-  // 5. Clean redundant technical prefixes ("4K Dashcam", "Dashcam", leading separators)
+  // 5. Detect radio / sleep / mood vibe tags (e.g. "SXM Chill Ch 55", "Sleep & Relax")
+  let vibeTag: string | undefined
+  if (/\bsxm\s*chill\b|\bch(?:annel)?\.?\s*55\b/i.test(text)) {
+    vibeTag = /\bsleep|nap|relax|calming|quiet\b/i.test(text)
+      ? 'SXM CHILL CH 55 · SLEEP & RELAX'
+      : 'SXM CHILL CH 55'
+  } else if (/\bsleep\b|\bnap\b|\brelax(?:ing)?\b|\bcalming\b|\bquiet\s+drive\b/i.test(text)) {
+    vibeTag = 'QUIET DRIVE · SLEEP & RELAX'
+  }
+
+  // 6. Clean redundant technical prefixes ("4K Dashcam", "Dashcam", leading separators)
   let headline = text
     .replace(/^[-–—:|•\s]+/, '')
     .replace(/\b4k\s+dash\s*cam\b/gi, '')
@@ -147,7 +159,7 @@ export function parseDashcamDateAndTitle(
     headline = headline && /^drive|driving$/i.test(headline) ? '4K DASHCAM DRIVE' : '4K DASHCAM ROAD TRIP'
   }
 
-  // Cap headline length cleanly at ~48 chars for punchy YouTube thumbnail readability
+  // Cap headline length cleanly at ~52 chars for punchy YouTube thumbnail readability
   if (headline.length > 52) {
     const cut = headline.slice(0, 50)
     const lastSpace = cut.lastIndexOf(' ')
@@ -159,6 +171,7 @@ export function parseDashcamDateAndTitle(
   return {
     dateBadge,
     headline: headline.toUpperCase(),
+    ...(vibeTag ? { vibeTag } : {}),
   }
 }
 
@@ -297,26 +310,25 @@ function wrapHeadlineLines(headline: string, maxCharsPerLine = 26, maxLines = 2)
 }
 
 /**
- * Generates a 1280x720 transparent SVG containing a subtle top dark gradient scrim,
- * an amber/gold transcribed date pill, and bold white-with-dark-stroke headline text
- * rendered with pure vector `<path>` glyphs (zero `<text>` / zero Fontconfig deps),
- * positioned in the upper region (clear of bottom-left Crew Sticker & bottom-right timer).
+ * Generates a 1280x720 transparent SVG with optimal YouTube hierarchy:
+ *   1. Bold friendly headline prominently at the TOP (1-2 lines, pure vector `<path>`)
+ *   2. Derived Date/Time pill directly BELOW the headline (amber/gold)
+ *   3. Optional Vibe/Radio pill right beside the date pill (cool indigo/cyan, e.g. "SXM CHILL CH 55")
+ * Zero `<text>` tags -> zero Fontconfig dependency on Railway Linux.
  */
-export function buildTitleBannerSvg(headline: string, dateBadge: string): Buffer {
+export function buildTitleBannerSvg(
+  headline: string,
+  dateBadge: string,
+  vibeTag?: string,
+): Buffer {
   const lines = wrapHeadlineLines(headline, 26, 2)
-  const headlineScale = lines.length === 1 && lines[0].length <= 20 ? 3.5 : 2.85
-  const lineHeight = Math.round(headlineScale * 14 * 1.48)
+  const headlineScale = lines.length === 1 && lines[0].length <= 20 ? 3.6 : 2.95
+  const lineHeight = Math.round(headlineScale * 14 * 1.44)
 
-  const badgeText = dateBadge.toUpperCase()
-  const badgeScale = 1.45
-  const badgeTextW = measureVectorTextWidth(badgeText, badgeScale, 2.2)
-  const badgeWidth = Math.max(180, Math.min(540, Math.round(badgeTextW + 44)))
-  const badgeTextX = 40 + (badgeWidth - badgeTextW) / 2
-  const badgePath = renderVectorTextPaths(badgeText, badgeTextX, 39, badgeScale, '#111827', 3.4, 2.2)
-
+  const headlineTop = 34
   const headlineEls = lines
     .map((line, idx) => {
-      const yTop = 94 + idx * lineHeight
+      const yTop = headlineTop + idx * lineHeight
       const outerStroke = Math.round(headlineScale * 5.2)
       const innerStroke = Math.round(headlineScale * 2.4)
       const shadow = renderVectorTextPaths(line, 44, yTop + 3, headlineScale, '#000000', outerStroke, 2.3)
@@ -325,42 +337,108 @@ export function buildTitleBannerSvg(headline: string, dateBadge: string): Buffer
     })
     .join('\n')
 
+  // Place derived date/time pill + optional vibe pill cleanly BELOW the friendly title
+  const pillsTop = headlineTop + lines.length * lineHeight + 10
+  const badgeScale = 1.4
+  const badgeText = dateBadge.toUpperCase()
+  const badgeTextW = measureVectorTextWidth(badgeText, badgeScale, 2.1)
+  const badgeWidth = Math.max(170, Math.min(480, Math.round(badgeTextW + 40)))
+  const badgeTextX = 40 + (badgeWidth - badgeTextW) / 2
+  const badgePath = renderVectorTextPaths(badgeText, badgeTextX, pillsTop + 11, badgeScale, '#111827', 3.2, 2.1)
+
+  let vibeSvg = ''
+  if (vibeTag && vibeTag.trim()) {
+    const vibeText = vibeTag.trim().toUpperCase().slice(0, 34)
+    const vibeTextW = measureVectorTextWidth(vibeText, badgeScale, 2.0)
+    const vibeX = 40 + badgeWidth + 14
+    const maxVibeW = Math.max(120, 1240 - vibeX)
+    const vibeWidth = Math.min(maxVibeW, Math.max(160, Math.round(vibeTextW + 40)))
+    const vibeTextX = vibeX + (vibeWidth - Math.min(vibeTextW, vibeWidth - 24)) / 2
+    const vibePath = renderVectorTextPaths(vibeText, vibeTextX, pillsTop + 11, badgeScale, '#E0F2FE', 3.0, 2.0)
+    vibeSvg = `
+      <rect x="${vibeX}" y="${pillsTop}" width="${vibeWidth}" height="42" rx="9" fill="#0F172A" fill-opacity="0.92" stroke="#38BDF8" stroke-width="3"/>
+      ${vibePath}
+    `
+  }
+
+  const scrimHeight = Math.min(310, pillsTop + 92)
+
   const svg = `
     <svg width="1280" height="720" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="topScrim" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#000000" stop-opacity="0.72"/>
-          <stop offset="65%" stop-color="#000000" stop-opacity="0.30"/>
+          <stop offset="0%" stop-color="#000000" stop-opacity="0.76"/>
+          <stop offset="68%" stop-color="#000000" stop-opacity="0.34"/>
           <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
         </linearGradient>
       </defs>
-      <rect x="0" y="0" width="1280" height="275" fill="url(#topScrim)"/>
-      <rect x="40" y="28" width="${badgeWidth}" height="44" rx="9" fill="#F59E0B" stroke="#111827" stroke-width="3.5"/>
-      ${badgePath}
+      <rect x="0" y="0" width="1280" height="${scrimHeight}" fill="url(#topScrim)"/>
       ${headlineEls}
+      <rect x="40" y="${pillsTop}" width="${badgeWidth}" height="42" rx="9" fill="#F59E0B" stroke="#111827" stroke-width="3.2"/>
+      ${badgePath}
+      ${vibeSvg}
     </svg>
   `
   return Buffer.from(svg)
 }
 
+export type ThumbnailFrameSource = 'auto' | 'frame1' | 'frame2' | 'frame3'
+
 /**
  * Fetches the highest-resolution available thumbnail from YouTube's public CDN.
+ * When `avoidCustomThumbnail` is true (re-enhancing an already-updated video) or a
+ * specific frame (`frame1`..`frame3`) is chosen, fetches YouTube's permanent raw
+ * auto-generated video snapshot so overlays are NEVER double-stamped.
  */
 export async function fetchBestYouTubeThumbnail(
   videoId: string,
+  opts?: { frameSource?: ThumbnailFrameSource; avoidCustomThumbnail?: boolean },
 ): Promise<{ buffer: Buffer; url: string }> {
-  const candidates = [
-    `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-    `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
-    `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-  ]
+  const source = opts?.frameSource || 'auto'
+  let candidates: string[]
+
+  if (source === 'frame1') {
+    candidates = [
+      `https://i.ytimg.com/vi/${videoId}/sd1.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq1.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/1.jpg`,
+    ]
+  } else if (source === 'frame2') {
+    candidates = [
+      `https://i.ytimg.com/vi/${videoId}/sd2.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq2.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/2.jpg`,
+    ]
+  } else if (source === 'frame3') {
+    candidates = [
+      `https://i.ytimg.com/vi/${videoId}/sd3.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq3.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/3.jpg`,
+    ]
+  } else if (opts?.avoidCustomThumbnail) {
+    // Re-enhancing an already-custom video: prefer clean un-overlaid YT auto-frames
+    candidates = [
+      `https://i.ytimg.com/vi/${videoId}/sd2.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq2.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/sd1.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq1.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hq3.jpg`,
+    ]
+  } else {
+    candidates = [
+      `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    ]
+  }
+
   for (const url of candidates) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(12_000) })
       if (!res.ok) continue
       const arr = await res.arrayBuffer()
       const buf = Buffer.from(arr)
-      // YouTube returns a 120x90 grey placeholder (~1 KB) for missing maxresdefault
+      // YouTube returns a 120x90 grey placeholder (~1 KB) for missing resolutions
       if (buf.length > 5_000) {
         return { buffer: buf, url }
       }
@@ -380,6 +458,7 @@ export async function compositeDashcamThumbnail(params: {
   overlayImage: Buffer
   headline?: string
   dateBadge?: string
+  vibeTag?: string
   showTitleBanner?: boolean
 }): Promise<Buffer> {
   const overlay1280 = await sharp(params.overlayImage)
@@ -390,7 +469,7 @@ export async function compositeDashcamThumbnail(params: {
   const layers: sharp.OverlayOptions[] = []
   if (params.showTitleBanner !== false && params.headline) {
     layers.push({
-      input: buildTitleBannerSvg(params.headline, params.dateBadge || '4K DASHCAM'),
+      input: buildTitleBannerSvg(params.headline, params.dateBadge || '4K DASHCAM', params.vibeTag),
       top: 0,
       left: 0,
     })
@@ -506,6 +585,7 @@ export interface EnhanceSingleResult {
   videoId: string
   headline: string
   dateBadge: string
+  vibeTag?: string
   originalThumbnailUrl?: string
   youtubeThumbnailUrl?: string
   bytes?: number
@@ -523,6 +603,8 @@ export async function enhanceSingleVideoThumbnail(
     postId?: number | string
     titleOverride?: string
     dateBadgeOverride?: string
+    vibeTagOverride?: string
+    frameSource?: ThumbnailFrameSource
     dryRun?: boolean
     force?: boolean
     includePreviewBase64?: boolean
@@ -530,8 +612,9 @@ export async function enhanceSingleVideoThumbnail(
 ): Promise<EnhanceSingleResult> {
   const cfg = await getThumbnailEnhancerConfig(payload, params.tenantId)
   const ledger = await getThumbnailEnhancerLedger(payload, params.tenantId)
+  const alreadyProcessed = Boolean(ledger.processed[params.videoId])
 
-  if (!params.force && !params.dryRun && ledger.processed[params.videoId]) {
+  if (!params.force && !params.dryRun && alreadyProcessed) {
     const prev = ledger.processed[params.videoId]
     return {
       ok: true,
@@ -574,10 +657,17 @@ export async function enhanceSingleVideoThumbnail(
   const parsed = parseDashcamDateAndTitle(rawTitle, publishedOn)
   const headline = (params.titleOverride?.trim() || parsed.headline).toUpperCase()
   const dateBadge = params.dateBadgeOverride?.trim() || parsed.dateBadge
+  const vibeTag =
+    params.vibeTagOverride !== undefined
+      ? params.vibeTagOverride.trim() || undefined
+      : parsed.vibeTag
 
   const [overlayImage, thumb] = await Promise.all([
     loadOverlayBuffer(payload, cfg),
-    fetchBestYouTubeThumbnail(params.videoId),
+    fetchBestYouTubeThumbnail(params.videoId, {
+      frameSource: params.frameSource,
+      avoidCustomThumbnail: alreadyProcessed,
+    }),
   ])
 
   const compositeBuf = await compositeDashcamThumbnail({
@@ -585,6 +675,7 @@ export async function enhanceSingleVideoThumbnail(
     overlayImage,
     headline,
     dateBadge,
+    vibeTag,
     showTitleBanner: cfg.showTitleBanner !== false,
   })
 
@@ -595,6 +686,7 @@ export async function enhanceSingleVideoThumbnail(
       videoId: params.videoId,
       headline,
       dateBadge,
+      ...(vibeTag ? { vibeTag } : {}),
       originalThumbnailUrl: thumb.url,
       bytes: compositeBuf.length,
       ...(params.includePreviewBase64
@@ -616,6 +708,7 @@ export async function enhanceSingleVideoThumbnail(
       videoId: params.videoId,
       headline,
       dateBadge,
+      ...(vibeTag ? { vibeTag } : {}),
       originalThumbnailUrl: thumb.url,
       bytes: compositeBuf.length,
       reason: pushRes.reason || 'youtube_upload_failed',
@@ -643,6 +736,7 @@ export async function enhanceSingleVideoThumbnail(
     videoId: params.videoId,
     headline,
     dateBadge,
+    ...(vibeTag ? { vibeTag } : {}),
     originalThumbnailUrl: thumb.url,
     youtubeThumbnailUrl: pushRes.thumbnailUrl,
     bytes: compositeBuf.length,

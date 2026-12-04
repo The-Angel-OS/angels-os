@@ -16,7 +16,13 @@ import { notFound } from 'next/navigation'
 import { CollectionArchive } from '@/components/CollectionArchive'
 import { EpisodeNavigator } from '@/components/EpisodeNavigator'
 import { VideoEmbed } from '@/components/VideoEmbed'
+import { YouTubeThumbnailUpdater } from '@/components/YouTubeThumbnailUpdater'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
+import { canManagePortal } from '@/utilities/canManagePortal'
+import {
+  getThumbnailEnhancerLedger,
+  parseDashcamDateAndTitle,
+} from '@/lib/youtube/thumbnailEnhancer'
 import { JsonLd } from '@/components/JsonLd'
 import { articleJsonLd, breadcrumbJsonLd } from '@/utilities/structuredData'
 import { originFromHeaders } from '@/utilities/originFromHeaders'
@@ -71,7 +77,7 @@ export default async function PostPage({ params }: Args) {
   }
 
   const { hero, layout, id, relatedPosts, title, publishedOn, categories, sourceUrl, sourceType } = post
-  const { tenant } = await resolveTenantFromHeaders()
+  const { tenant, tenantId } = await resolveTenantFromHeaders()
   const isMlbTenant = tenant?.slug === 'mlb' || tenant?.slug === 'sls'
   // Frame an embedded video (YouTube/Vimeo) between the hero and the body when the
   // post carries one — e.g. a travel vlogger's post: first photo = hero, their video
@@ -80,6 +86,37 @@ export default async function PostPage({ params }: Args) {
     sourceUrl && (sourceType === 'youtube' || sourceType === 'vimeo')
       ? computeEmbedUrl(sourceUrl)
       : null
+
+  // Portal managers get a collapsible "Update Thumbnail" control right below YouTube embeds.
+  let ytUpdaterProps: {
+    tenantId: number
+    videoId: string
+    initialHeadline: string
+    initialDateBadge: string
+    initialVibeTag?: string
+    initiallyEnhanced: boolean
+  } | null = null
+
+  if (video?.provider === 'youtube' && video.videoId && tenantId) {
+    try {
+      const payload = await getPayload({ config: configPromise })
+      const { user } = await payload.auth({ headers: await headers() })
+      if (user && (await canManagePortal(payload, user, tenantId))) {
+        const parsed = parseDashcamDateAndTitle(String(title || ''), publishedOn)
+        const ledger = await getThumbnailEnhancerLedger(payload, tenantId)
+        ytUpdaterProps = {
+          tenantId: Number(tenantId),
+          videoId: video.videoId,
+          initialHeadline: parsed.headline,
+          initialDateBadge: parsed.dateBadge,
+          initialVibeTag: parsed.vibeTag,
+          initiallyEnhanced: Boolean(ledger.processed?.[video.videoId]),
+        }
+      }
+    } catch {
+      // Never block public post rendering if auth/ledger check fails
+    }
+  }
   // relatedPosts arrive at the post's depth (1), so each related post's own image
   // relations (meta.image / hero.media — one level deeper) come back as raw IDs,
   // and the cards render "No image". Re-fetch the related posts at depth 2 so
@@ -132,6 +169,7 @@ export default async function PostPage({ params }: Args) {
           <VideoEmbed embedUrl={video.embedUrl} provider={video.provider} title={title} />
         </div>
       )}
+      {ytUpdaterProps && <YouTubeThumbnailUpdater {...ytUpdaterProps} />}
       {isMlbTenant && (
         <EpisodeNavigator currentSlug={slug} currentTitle={String(title || '')} sourceUrl={sourceUrl} />
       )}

@@ -43,11 +43,22 @@ describe('YouTube Dashcam Thumbnail Enhancer', () => {
     expect(extractYouTubeVideoId('https://example.com/watch?v=nope')).toBeNull()
   })
 
-  it('renders a Fontconfig-free 1280x720 title banner SVG and composites a < 2MB JPEG thumbnail', async () => {
-    const svg = buildTitleBannerSvg('WILLISTON IN THE RAIN', 'NOV 20, 2026')
+  it('detects SXM Chill Ch 55 and Sleep/Quiet Drive vibe tags automatically', () => {
+    const chill = parseDashcamDateAndTitle('261202 4K Dashcam Quiet Drive with SXM Chill Ch 55 to Sleep To')
+    expect(chill.dateBadge).toBe('DEC 2, 2026')
+    expect(chill.vibeTag).toBe('SXM CHILL CH 55 · SLEEP & RELAX')
+
+    const radioOnly = parseDashcamDateAndTitle('261201 4K Dashcam Sunset Cruise SXM Chill')
+    expect(radioOnly.vibeTag).toBe('SXM CHILL CH 55')
+  })
+
+  it('renders a Fontconfig-free 1280x720 title banner SVG with title above date & vibe pills', async () => {
+    const svg = buildTitleBannerSvg('WILLISTON IN THE RAIN', 'NOV 20, 2026', 'SXM CHILL CH 55')
     const svgStr = svg.toString('utf8')
     expect(svgStr).not.toContain('<text')
     expect(svgStr).toContain('<path d=')
+    expect(svgStr).toContain('#F59E0B')
+    expect(svgStr).toContain('#38BDF8')
 
     const baseImage = await sharp({
       create: { width: 1280, height: 720, channels: 3, background: { r: 30, g: 80, b: 140 } },
