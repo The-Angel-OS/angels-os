@@ -513,8 +513,17 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
         if (older.length === 0) {
           setHasMore(false)
         } else {
-          // Prepend older messages
-          setMessages((prev) => [...older, ...prev])
+          // Prepend older messages (deduplicated by id)
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => String(m.id)))
+            const fresh = older.filter((m) => !seen.has(String(m.id)))
+            return fresh.length > 0 ? [...fresh, ...prev] : prev
+          })
+          if (typeof data.hasNextPage === 'boolean') {
+            setHasMore(data.hasNextPage)
+          } else if (older.length < 30) {
+            setHasMore(false)
+          }
         }
       }
     } catch (err) {

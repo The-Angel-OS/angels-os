@@ -1099,7 +1099,8 @@ function CompactMessageList({
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const prevScrollHeight = useRef<number>(0)
-  const prevCountRef = useRef(messages.length)
+  const prevCountRef = useRef(0)
+  const initialScrolledChannelRef = useRef<string | null>(null)
   const [showNewBadge, setShowNewBadge] = useState(false)
   const [disputeMsg, setDisputeMsg] = useState<ChatMessage | null>(null)
   const viewer = useCurrentViewer()
@@ -1107,6 +1108,7 @@ function CompactMessageList({
   // rather than threaded through props: every caller of MessageList would have
   // had to learn about read state to pass it down, and none of them care.
   const chatCtx = useChatContext()
+  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannel ?? ''}`
   const unreadAnchorId = firstUnreadId(messages, chatCtx?.lastReadAt, viewer?.id ? String(viewer.id) : undefined)
   // Optimistic content overrides after an edit — reconciled by the next poll.
   const [overrides, setOverrides] = useState<Record<string, string>>({})
@@ -1114,34 +1116,72 @@ function CompactMessageList({
     setOverrides((prev) => ({ ...prev, [id]: content }))
   }, [])
 
-  // Smart scroll — only auto-scroll if user is near bottom
+  // Reset initial-scroll latch when channel changes or clears
+  useEffect(() => {
+    if (messages.length === 0) {
+      initialScrolledChannelRef.current = null
+      prevCountRef.current = 0
+    }
+  }, [messages.length, activeChannelKey])
+
+  // Smart scroll — ALWAYS snap to the newest message at the bottom on channel open,
+  // and auto-scroll on incoming messages when user is near the bottom.
   useEffect(() => {
     const el = scrollRef.current
-    if (!el) return
-    const threshold = 100
+    if (!el || messages.length === 0) return
+
+    const isInitialForChannel = initialScrolledChannelRef.current !== activeChannelKey
+    if (isInitialForChannel) {
+      initialScrolledChannelRef.current = activeChannelKey
+      prevCountRef.current = messages.length
+      setShowNewBadge(false)
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        }
+        bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+      })
+      return
+    }
+
+    // Do not jump to bottom when older messages are prepended
+    if (prevScrollHeight.current > 0) {
+      prevCountRef.current = messages.length
+      return
+    }
+
+    const threshold = 160
     const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
 
     if (isNearBottom) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
       setShowNewBadge(false)
     } else if (messages.length > prevCountRef.current) {
       setShowNewBadge(true)
     }
     prevCountRef.current = messages.length
-  }, [messages])
+  }, [messages, activeChannelKey])
 
-  // Dismiss badge when user scrolls back to bottom
+  // Dismiss badge when user scrolls back to bottom + trigger load-older when scrolled near top
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
     const handleScroll = () => {
-      const threshold = 100
-      const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+      const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120
       if (isNearBottom) setShowNewBadge(false)
+      if (
+        el.scrollTop < 160 &&
+        initialScrolledChannelRef.current === activeChannelKey &&
+        hasMore &&
+        !isLoadingMore &&
+        onLoadMore
+      ) {
+        onLoadMore()
+      }
     }
     el.addEventListener('scroll', handleScroll, { passive: true })
     return () => el.removeEventListener('scroll', handleScroll)
-  }, [])
+  }, [activeChannelKey, hasMore, isLoadingMore, onLoadMore])
 
   // Preserve scroll position when prepending older messages
   useEffect(() => {
@@ -1160,23 +1200,34 @@ function CompactMessageList({
     }
   }, [messages, isLoadingMore])
 
-  // Infinite scroll — IntersectionObserver on sentinel at top
+  // Infinite scroll — IntersectionObserver scoped to scrollRef container
   const observerCallback = useCallback(
     (entries: IntersectionObserverEntry[]) => {
-      if (entries[0]?.isIntersecting && hasMore && !isLoadingMore && onLoadMore) {
+      if (
+        entries[0]?.isIntersecting &&
+        initialScrolledChannelRef.current === activeChannelKey &&
+        hasMore &&
+        !isLoadingMore &&
+        onLoadMore
+      ) {
         onLoadMore()
       }
     },
-    [hasMore, isLoadingMore, onLoadMore],
+    [activeChannelKey, hasMore, isLoadingMore, onLoadMore],
   )
 
   useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
-    const observer = new IntersectionObserver(observerCallback, { threshold: 0.1 })
-    observer.observe(el)
+    const sentinel = sentinelRef.current
+    const root = scrollRef.current
+    if (!sentinel || !root || messages.length === 0) return
+    const observer = new IntersectionObserver(observerCallback, {
+      root,
+      rootMargin: '200px 0px 0px 0px',
+      threshold: 0.01,
+    })
+    observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [observerCallback])
+  }, [observerCallback, messages.length])
 
   if (messages.length === 0 && !isLoading) {
     return (
@@ -1190,7 +1241,19 @@ function CompactMessageList({
     <div ref={scrollRef} className="relative flex flex-1 flex-col overflow-y-auto overflow-x-hidden">
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3 p-4">
       {/* Infinite scroll sentinel */}
-      <div ref={sentinelRef} className="h-1" />
+      <div ref={sentinelRef} className="h-2" />
+
+      {hasMore && !isLoadingMore && onLoadMore && (
+        <div className="flex justify-center py-1">
+          <button
+            type="button"
+            onClick={() => onLoadMore()}
+            className="rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            ↑ Load earlier messages
+          </button>
+        </div>
+      )}
 
       {isLoadingMore && (
         <div className="flex justify-center py-2">
@@ -1285,25 +1348,66 @@ function FullPageMessageList({
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const prevScrollHeight = useRef<number>(0)
+  const initialScrolledChannelRef = useRef<string | null>(null)
   const [disputeMsg, setDisputeMsg] = useState<ChatMessage | null>(null)
   const fullPageViewer = useCurrentViewer()
   const chatCtx = useChatContext()
+  const activeChannelKey = `${chatCtx?.activeSpaceId ?? ''}:${chatCtx?.activeChannel ?? ''}`
   const unreadAnchorId = firstUnreadId(
     messages,
     chatCtx?.lastReadAt,
     fullPageViewer?.id ? String(fullPageViewer.id) : undefined,
   )
 
-  // Auto-scroll to bottom on new messages (unless user scrolled up)
+  useEffect(() => {
+    if (messages.length === 0) {
+      initialScrolledChannelRef.current = null
+    }
+  }, [messages.length, activeChannelKey])
+
+  // Snap to bottom on channel open + auto-scroll on new messages when near bottom
   useEffect(() => {
     const el = scrollRef.current
-    if (!el) return
+    if (!el || messages.length === 0) return
+
+    if (initialScrolledChannelRef.current !== activeChannelKey) {
+      initialScrolledChannelRef.current = activeChannelKey
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        }
+        bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+      })
+      return
+    }
+
+    if (prevScrollHeight.current > 0) return
+
     const threshold = 200
     const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
     if (isNearBottom) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
     }
-  }, [messages])
+  }, [messages, activeChannelKey])
+
+  // Scroll-near-top fallback for loading older messages
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const handleScroll = () => {
+      if (
+        el.scrollTop < 160 &&
+        initialScrolledChannelRef.current === activeChannelKey &&
+        hasMore &&
+        !isLoadingMore &&
+        onLoadMore
+      ) {
+        onLoadMore()
+      }
+    }
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    return () => el.removeEventListener('scroll', handleScroll)
+  }, [activeChannelKey, hasMore, isLoadingMore, onLoadMore])
 
   // Preserve scroll position when prepending older messages
   useEffect(() => {
@@ -1322,23 +1426,34 @@ function FullPageMessageList({
     }
   }, [messages, isLoadingMore])
 
-  // Infinite scroll — IntersectionObserver on sentinel at top
+  // Infinite scroll — IntersectionObserver scoped to scrollRef container
   const observerCallback = useCallback(
     (entries: IntersectionObserverEntry[]) => {
-      if (entries[0]?.isIntersecting && hasMore && !isLoadingMore && onLoadMore) {
+      if (
+        entries[0]?.isIntersecting &&
+        initialScrolledChannelRef.current === activeChannelKey &&
+        hasMore &&
+        !isLoadingMore &&
+        onLoadMore
+      ) {
         onLoadMore()
       }
     },
-    [hasMore, isLoadingMore, onLoadMore],
+    [activeChannelKey, hasMore, isLoadingMore, onLoadMore],
   )
 
   useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
-    const observer = new IntersectionObserver(observerCallback, { threshold: 0.1 })
-    observer.observe(el)
+    const sentinel = sentinelRef.current
+    const root = scrollRef.current
+    if (!sentinel || !root || messages.length === 0) return
+    const observer = new IntersectionObserver(observerCallback, {
+      root,
+      rootMargin: '200px 0px 0px 0px',
+      threshold: 0.01,
+    })
+    observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [observerCallback])
+  }, [observerCallback, messages.length])
 
   // Build groups with date separators
   const groups: Array<{ type: 'date'; label: string } | { type: 'group'; group: MessageGroup }> =
