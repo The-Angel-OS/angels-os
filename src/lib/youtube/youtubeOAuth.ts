@@ -566,7 +566,7 @@ export function parseSrtToTranscriptSegments(srt: string): {
   return {
     segments,
     fullText,
-    wordCount: countTranscriptWords(fullText),
+    wordCount: countTranscriptWords(segments, fullText),
     durationLabel: deriveDurationLabel(segments),
   }
 }
