@@ -80,6 +80,7 @@ export const Transcript: Block = {
     {
       name: 'fullText',
       type: 'textarea',
+      maxLength: 500_000,
       admin: {
         rows: 12,
         description:

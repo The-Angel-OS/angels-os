@@ -12,6 +12,7 @@ import type { PayloadHandler } from 'payload'
 
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { logCaughtError, logError } from '@/utilities/logError'
 import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import {
   enhanceSingleVideoThumbnail,
@@ -172,6 +173,14 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
         videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
         force: Boolean(body.force),
       })
+      if (!res.ok) {
+        void logError({
+          level: 'warning',
+          source: 'youtube/pull_transcript',
+          message: `pull_transcript failed (tenant=${auth.tenantId}, video=${String(body.videoId || '')}): ${res.reason || 'unknown'}`,
+          tenantId: auth.tenantId,
+        })
+      }
       return Response.json(res, { status: res.ok ? 200 : 422 })
     }
 
@@ -261,6 +270,10 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
 
     return youtubeThumbnailsGetHandler(req)
   } catch (err) {
+    void logCaughtError(`youtube/thumbnails:${action}`, err, {
+      tenantId: auth.tenantId,
+      details: { action, videoId: body.videoId, postId: body.postId },
+    })
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : String(err) },
       { status: 500 },

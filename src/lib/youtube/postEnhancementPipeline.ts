@@ -209,7 +209,7 @@ export async function pullPostTranscript(
     wordCount,
     durationLabel,
     segments,
-    fullText,
+    fullText: fullText.slice(0, 490_000),
   }
 
   const withoutOldTx = existingLayout.filter((b) => b?.blockType !== 'transcript')
