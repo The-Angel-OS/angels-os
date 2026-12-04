@@ -594,6 +594,169 @@ export interface EnhanceSingleResult {
   reason?: string
 }
 
+/**
+ * Replaces the Post's single R2 `meta.image` Media doc in-place (zero duplicate
+ * thumbnails in R2) and revalidates `/videos`, `/posts`, and `/posts/[slug]` so
+ * card grids reflect the new thumbnail immediately.
+ */
+export async function syncThumbnailToPostMeta(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    postId: number | string
+    videoId: string
+    imageBuffer: Buffer
+    altText: string
+  },
+): Promise<number | string | undefined> {
+  const existingPost = (await payload
+    .findByID({
+      collection: 'posts',
+      id: params.postId,
+      depth: 0,
+      overrideAccess: true,
+    })
+    .catch(() => null)) as {
+    slug?: string
+    meta?: { image?: number | string | { id?: number | string }; [k: string]: unknown }
+    hero?: { type?: string; media?: number | string | { id?: number | string }; [k: string]: unknown }
+  } | null
+  if (!existingPost) return undefined
+
+  const rawExistingMedia = existingPost.meta?.image
+  const existingMediaId =
+    rawExistingMedia && typeof rawExistingMedia === 'object'
+      ? rawExistingMedia.id
+      : rawExistingMedia
+
+  const filePayload = {
+    data: params.imageBuffer,
+    mimetype: 'image/jpeg',
+    // Unique timestamped filename busts Cloudflare/browser cache while Payload deletes the old R2 object
+    name: `yt-${params.videoId}-${Date.now()}.jpg`,
+    size: params.imageBuffer.length,
+  }
+
+  let finalMediaId: number | string | undefined
+
+  if (existingMediaId) {
+    // Update the single existing Media doc in-place (no duplicate R2 thumbnail!)
+    try {
+      const updated = (await (payload as any).update({
+        collection: 'media',
+        id: existingMediaId,
+        data: {
+          alt: params.altText.slice(0, 180),
+        },
+        file: filePayload,
+        overrideAccess: true,
+      })) as { id?: number | string } | null
+      if (updated?.id) finalMediaId = updated.id
+    } catch {
+      // Fallback: create replacement and delete old media so we still only keep 1
+      const created = (await (payload as any).create({
+        collection: 'media',
+        data: {
+          alt: params.altText.slice(0, 180),
+          tenant: Number(params.tenantId),
+        },
+        file: filePayload,
+        overrideAccess: true,
+      })) as { id?: number | string } | null
+      if (created?.id) {
+        finalMediaId = created.id
+        await (payload as any)
+          .delete({ collection: 'media', id: existingMediaId, overrideAccess: true })
+          .catch(() => {})
+      }
+    }
+  } else {
+    const created = (await (payload as any).create({
+      collection: 'media',
+      data: {
+        alt: params.altText.slice(0, 180),
+        tenant: Number(params.tenantId),
+      },
+      file: filePayload,
+      overrideAccess: true,
+    })) as { id?: number | string } | null
+    if (created?.id) finalMediaId = created.id
+  }
+
+  if (!finalMediaId) return undefined
+
+  const patchData: Record<string, unknown> = {
+    meta: {
+      ...(existingPost.meta || {}),
+      image: finalMediaId,
+    },
+  }
+  if (existingPost.hero && existingPost.hero.type && existingPost.hero.type !== 'none') {
+    patchData.hero = {
+      ...existingPost.hero,
+      media: finalMediaId,
+    }
+  }
+
+  await (payload as any).update({
+    collection: 'posts',
+    id: params.postId,
+    data: patchData,
+    overrideAccess: true,
+    context: { disableTranscriptIndex: true },
+  })
+
+  try {
+    const { revalidatePath } = await import('next/cache')
+    revalidatePath('/videos')
+    revalidatePath('/posts')
+    if (existingPost.slug) revalidatePath(`/posts/${existingPost.slug}`)
+  } catch {
+    // Non-fatal outside Next request context
+  }
+
+  return finalMediaId
+}
+
+/**
+ * Pulls the current live YouTube thumbnail (`maxresdefault` / `sddefault` / `hqdefault`)
+ * and syncs it into the Post's single R2 `meta.image` Media doc so card grids match YouTube.
+ */
+export async function syncLiveYouTubeThumbnailToPost(
+  payload: Payload,
+  params: { tenantId: number | string; videoId: string; postId?: number | string },
+): Promise<{ ok: boolean; mediaId?: number | string; sourceUrl?: string; reason?: string }> {
+  let postId = params.postId
+  let title = params.videoId
+  if (!postId) {
+    const found = await payload.find({
+      collection: 'posts',
+      where: {
+        and: [
+          { tenant: { equals: Number(params.tenantId) } },
+          { sourceUrl: { contains: params.videoId } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const doc = found.docs[0] as { id?: number | string; title?: string } | undefined
+    if (!doc?.id) return { ok: false, reason: 'post_not_found' }
+    postId = doc.id
+    title = doc.title || title
+  }
+  const thumb = await fetchBestYouTubeThumbnail(params.videoId)
+  const mediaId = await syncThumbnailToPostMeta(payload, {
+    tenantId: params.tenantId,
+    postId,
+    videoId: params.videoId,
+    imageBuffer: thumb.buffer,
+    altText: `${title} — YouTube Thumbnail`,
+  })
+  return { ok: Boolean(mediaId), mediaId, sourceUrl: thumb.url }
+}
+
 export async function enhanceSingleVideoThumbnail(
   payload: Payload,
   params: {
@@ -716,68 +879,18 @@ export async function enhanceSingleVideoThumbnail(
     }
   }
 
-  // Sync the newly uploaded 1280x720 thumbnail into Payload Media (R2) + post.meta.image
-  // so Angel OS Studio, /videos cards, and Open Graph shares match YouTube immediately.
+  // Sync the newly uploaded 1280x720 thumbnail into the Post's SINGLE R2 Media doc in-place
+  // (zero duplicate thumbnails in R2) so /videos cards, Studio, and OG shares match YouTube immediately.
   let syncedMediaId: number | string | undefined
   if (postId) {
     try {
-      const mediaDoc = (await (payload as any).create({
-        collection: 'media',
-        data: {
-          alt: `${headline} — YouTube Thumbnail (${params.videoId})`.slice(0, 180),
-          tenant: Number(params.tenantId),
-        },
-        file: {
-          data: compositeBuf,
-          mimetype: 'image/jpeg',
-          name: `yt-thumb-${params.videoId}-${Date.now()}.jpg`,
-          size: compositeBuf.length,
-        },
-        overrideAccess: true,
-      })) as { id?: number | string } | null
-      if (mediaDoc?.id) {
-        syncedMediaId = mediaDoc.id
-        const existingPost = (await payload
-          .findByID({
-            collection: 'posts',
-            id: postId,
-            depth: 0,
-            overrideAccess: true,
-          })
-          .catch(() => null)) as {
-          slug?: string
-          meta?: Record<string, unknown>
-          hero?: Record<string, unknown>
-        } | null
-        const patchData: Record<string, unknown> = {
-          meta: {
-            ...(existingPost?.meta || {}),
-            image: mediaDoc.id,
-          },
-        }
-        // Also update hero.media if this post currently renders a hero image
-        if (existingPost?.hero && existingPost.hero.type && existingPost.hero.type !== 'none') {
-          patchData.hero = {
-            ...existingPost.hero,
-            media: mediaDoc.id,
-          }
-        }
-        await (payload as any).update({
-          collection: 'posts',
-          id: postId,
-          data: patchData,
-          overrideAccess: true,
-          context: { disableTranscriptIndex: true },
-        })
-        try {
-          const { revalidatePath } = await import('next/cache')
-          revalidatePath('/videos')
-          revalidatePath('/posts')
-          if (existingPost?.slug) revalidatePath(`/posts/${existingPost.slug}`)
-        } catch {
-          // Non-fatal outside Next request context
-        }
-      }
+      syncedMediaId = await syncThumbnailToPostMeta(payload, {
+        tenantId: params.tenantId,
+        postId,
+        videoId: params.videoId,
+        imageBuffer: compositeBuf,
+        altText: `${headline} — YouTube Thumbnail (${params.videoId})`,
+      })
     } catch {
       // Non-fatal: YouTube thumbnail already succeeded
     }

@@ -20,6 +20,7 @@ import {
   getThumbnailEnhancerLedger,
   runDashcamThumbnailBatch,
   saveThumbnailEnhancerConfig,
+  syncLiveYouTubeThumbnailToPost,
 } from '@/lib/youtube/thumbnailEnhancer'
 import {
   getYouTubeLocalizationsLedger,
@@ -152,6 +153,19 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
         dryRun: action === 'preview' || Boolean(body.dryRun),
         force: Boolean(body.force),
         includePreviewBase64: action === 'preview' && body.includePreviewBase64 !== false,
+      })
+      return Response.json(res, { status: res.ok ? 200 : 502 })
+    }
+
+    if (action === 'sync_meta_image') {
+      const videoId = String(body.videoId || '').trim()
+      if (!videoId) {
+        return Response.json({ error: 'videoId is required' }, { status: 400 })
+      }
+      const res = await syncLiveYouTubeThumbnailToPost(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId,
       })
       return Response.json(res, { status: res.ok ? 200 : 502 })
     }
