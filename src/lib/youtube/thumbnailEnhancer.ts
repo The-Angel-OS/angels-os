@@ -724,13 +724,13 @@ export async function enhanceSingleVideoThumbnail(
       const mediaDoc = (await (payload as any).create({
         collection: 'media',
         data: {
-          alt: `${headline} — YouTube Thumbnail (${videoId})`.slice(0, 180),
+          alt: `${headline} — YouTube Thumbnail (${params.videoId})`.slice(0, 180),
           tenant: Number(params.tenantId),
         },
         file: {
           data: compositeBuf,
           mimetype: 'image/jpeg',
-          name: `yt-thumb-${videoId}-${Date.now()}.jpg`,
+          name: `yt-thumb-${params.videoId}-${Date.now()}.jpg`,
           size: compositeBuf.length,
         },
         overrideAccess: true,
@@ -744,19 +744,39 @@ export async function enhanceSingleVideoThumbnail(
             depth: 0,
             overrideAccess: true,
           })
-          .catch(() => null)) as { meta?: Record<string, unknown> } | null
+          .catch(() => null)) as {
+          slug?: string
+          meta?: Record<string, unknown>
+          hero?: Record<string, unknown>
+        } | null
+        const patchData: Record<string, unknown> = {
+          meta: {
+            ...(existingPost?.meta || {}),
+            image: mediaDoc.id,
+          },
+        }
+        // Also update hero.media if this post currently renders a hero image
+        if (existingPost?.hero && existingPost.hero.type && existingPost.hero.type !== 'none') {
+          patchData.hero = {
+            ...existingPost.hero,
+            media: mediaDoc.id,
+          }
+        }
         await (payload as any).update({
           collection: 'posts',
           id: postId,
-          data: {
-            meta: {
-              ...(existingPost?.meta || {}),
-              image: mediaDoc.id,
-            },
-          },
+          data: patchData,
           overrideAccess: true,
           context: { disableTranscriptIndex: true },
         })
+        try {
+          const { revalidatePath } = await import('next/cache')
+          revalidatePath('/videos')
+          revalidatePath('/posts')
+          if (existingPost?.slug) revalidatePath(`/posts/${existingPost.slug}`)
+        } catch {
+          // Non-fatal outside Next request context
+        }
       }
     } catch {
       // Non-fatal: YouTube thumbnail already succeeded

@@ -278,6 +278,16 @@ export const Posts: CollectionConfig = {
         },
       ],
     },
+    {
+      name: 'youtubeStudioSidebar',
+      type: 'ui',
+      admin: {
+        position: 'sidebar',
+        components: {
+          Field: '@/components/AdminYouTubeSidebar#AdminYouTubeSidebar',
+        },
+      },
+    },
     simpleSlugField,
   ],
   hooks: {

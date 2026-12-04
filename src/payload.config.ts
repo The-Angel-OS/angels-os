@@ -201,6 +201,7 @@ import { ensureGalleryBlockTablesHandler } from '@/endpoints/ensure-gallery-bloc
 import { ensureGlobeAtlasBlockTablesHandler } from '@/endpoints/ensure-globe-atlas-block-tables'
 import { ensurePostsGeoColumnsHandler } from '@/endpoints/ensure-posts-geo-columns'
 import { ensureTranscriptBlockTablesHandler } from '@/endpoints/ensure-transcript-block-tables'
+import { ensureYouTubePostBlocksHandler } from '@/endpoints/ensure-youtube-post-blocks'
 import { ensureArchiveBlockColumnsHandler } from '@/endpoints/ensure-archive-block-columns'
 import { ensureUserPortalsBlockTablesHandler } from '@/endpoints/ensure-user-portals-block-tables'
 import {
@@ -1829,6 +1830,16 @@ export default buildConfig({
       path: '/provision-ops/ensure-transcript-block-tables',
       method: 'post',
       handler: ensureTranscriptBlockTablesHandler,
+    },
+    {
+      path: '/provision-ops/ensure-youtube-post-blocks',
+      method: 'get',
+      handler: ensureYouTubePostBlocksHandler,
+    },
+    {
+      path: '/provision-ops/ensure-youtube-post-blocks',
+      method: 'post',
+      handler: ensureYouTubePostBlocksHandler,
     },
     // Archive block filter/search/pagination columns across pages, posts, products (+ _v twins)
     {

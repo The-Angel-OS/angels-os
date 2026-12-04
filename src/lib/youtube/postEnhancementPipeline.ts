@@ -113,7 +113,7 @@ function buildDescriptionContentBlock(
       nodes.push(
         createRichParagraphNode([
           createTextNode(`${ch.timestamp} `, 1),
-          createTextNode(ch.title),
+          createTextNode(ch.label),
         ]),
       )
     }

@@ -42,6 +42,7 @@ import { BeforeLogin as BeforeLogin_8a7ab0eb7ab5c511aba12e68480bfe5e } from '@/c
 import { AdminReturnBar as AdminReturnBar_9723ab9183e662ab3b36624f63354eb5 } from '@/components/AdminReturnBar'
 import { EnvBanner as EnvBanner_306f30141fd17f7cc9d8fffcc90894f9 } from '@/components/EnvBanner'
 import { TenantAutoSelector as TenantAutoSelector_da3309f7beccdec7f018edc849f5f5aa } from '@/components/TenantAutoSelector'
+import { AdminYouTubeSidebar as AdminYouTubeSidebar_ytcockpit01 } from '@/components/AdminYouTubeSidebar'
 import { TenantSelector as TenantSelector_d6d5f193a167989e2ee7d14202901e62 } from '@payloadcms/plugin-multi-tenant/rsc'
 import { TenantSelectionProvider as TenantSelectionProvider_d6d5f193a167989e2ee7d14202901e62 } from '@payloadcms/plugin-multi-tenant/rsc'
 import { S3ClientUploadHandler as S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24 } from '@payloadcms/storage-s3/client'
@@ -93,6 +94,7 @@ export const importMap = {
   "@/components/AdminReturnBar#AdminReturnBar": AdminReturnBar_9723ab9183e662ab3b36624f63354eb5,
   "@/components/EnvBanner#EnvBanner": EnvBanner_306f30141fd17f7cc9d8fffcc90894f9,
   "@/components/TenantAutoSelector#TenantAutoSelector": TenantAutoSelector_da3309f7beccdec7f018edc849f5f5aa,
+  "@/components/AdminYouTubeSidebar#AdminYouTubeSidebar": AdminYouTubeSidebar_ytcockpit01,
   "@payloadcms/plugin-multi-tenant/rsc#TenantSelector": TenantSelector_d6d5f193a167989e2ee7d14202901e62,
   "@payloadcms/plugin-multi-tenant/rsc#TenantSelectionProvider": TenantSelectionProvider_d6d5f193a167989e2ee7d14202901e62,
   "@payloadcms/storage-s3/client#S3ClientUploadHandler": S3ClientUploadHandler_f97aa6c64367fa259c5bc0567239ef24,
