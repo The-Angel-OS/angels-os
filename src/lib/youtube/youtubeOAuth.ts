@@ -371,3 +371,139 @@ export async function pushYouTubeVideoThumbnail(
     return { ok: true }
   }
 }
+
+export interface LocalizedVideoText {
+  title: string
+  description: string
+}
+
+export interface PushLocalizationsResult {
+  ok: boolean
+  skipped?: boolean
+  reason?: string
+  languagesWritten?: string[]
+  existingLanguages?: string[]
+}
+
+/**
+ * Safely writes YouTube Data API v3 `localizations` (multi-language titles &
+ * descriptions for auto-dubbed videos) via `PUT youtube/v3/videos?part=snippet,localizations`.
+ * Preserves existing `snippet` fields, ensures `snippet.defaultLanguage` is set
+ * (required by YouTube when writing `localizations`), and optionally updates
+ * the English `snippet.description` in the same 50-unit API call.
+ */
+export async function pushYouTubeVideoLocalizations(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    videoId: string
+    localizations: Record<string, LocalizedVideoText>
+    englishDescription?: string
+    forceDescription?: boolean
+    defaultLanguage?: string
+  },
+): Promise<PushLocalizationsResult> {
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, skipped: true, reason: 'youtube_not_connected' }
+  }
+
+  const listRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet,localizations&id=${encodeURIComponent(params.videoId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+  if (!listRes.ok) {
+    const txt = await listRes.text().catch(() => '')
+    return { ok: false, reason: `videos.list HTTP ${listRes.status}: ${txt.slice(0, 180)}` }
+  }
+
+  const listJson = (await listRes.json()) as {
+    items?: Array<{
+      id?: string
+      snippet?: {
+        title?: string
+        description?: string
+        categoryId?: string
+        tags?: string[]
+        defaultLanguage?: string
+        defaultAudioLanguage?: string
+      }
+      localizations?: Record<string, LocalizedVideoText>
+    }>
+  }
+
+  const item = listJson.items?.[0]
+  const snippet = item?.snippet
+  if (!snippet?.title || !snippet.categoryId) {
+    return { ok: false, reason: 'video_not_found_or_not_owned' }
+  }
+
+  const existingLocs = item?.localizations || {}
+  const mergedLocs: Record<string, LocalizedVideoText> = { ...existingLocs }
+  const languagesWritten: string[] = []
+
+  for (const [lang, entry] of Object.entries(params.localizations)) {
+    const cleanTitle = (entry?.title || '').trim().slice(0, 98)
+    const cleanDesc = (entry?.description || '').trim().slice(0, 4900)
+    if (!cleanTitle) continue
+    mergedLocs[lang] = {
+      title: cleanTitle,
+      description: cleanDesc || cleanTitle,
+    }
+    languagesWritten.push(lang)
+  }
+
+  if (languagesWritten.length === 0) {
+    return { ok: false, skipped: true, reason: 'no_valid_localizations' }
+  }
+
+  const shouldUpdateEnglishDesc =
+    Boolean(params.englishDescription?.trim()) &&
+    (params.forceDescription || !hasExistingYouTubeChapters(snippet.description))
+
+  const nextDescription = shouldUpdateEnglishDesc
+    ? params.englishDescription!.trim().slice(0, 4950)
+    : snippet.description || ''
+
+  const defaultLang = snippet.defaultLanguage || params.defaultLanguage || 'en'
+
+  const updateRes = await fetch(
+    'https://www.googleapis.com/youtube/v3/videos?part=snippet,localizations',
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: params.videoId,
+        snippet: {
+          title: snippet.title,
+          categoryId: snippet.categoryId,
+          description: nextDescription,
+          defaultLanguage: defaultLang,
+          ...(Array.isArray(snippet.tags) ? { tags: snippet.tags } : {}),
+          ...(snippet.defaultAudioLanguage
+            ? { defaultAudioLanguage: snippet.defaultAudioLanguage }
+            : {}),
+        },
+        localizations: mergedLocs,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    },
+  )
+
+  if (!updateRes.ok) {
+    const txt = await updateRes.text().catch(() => '')
+    return { ok: false, reason: `videos.update HTTP ${updateRes.status}: ${txt.slice(0, 220)}` }
+  }
+
+  return {
+    ok: true,
+    languagesWritten,
+    existingLanguages: Object.keys(existingLocs),
+  }
+}

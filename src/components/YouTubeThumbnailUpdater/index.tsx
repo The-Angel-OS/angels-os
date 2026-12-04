@@ -35,8 +35,52 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
   const [frameSource, setFrameSource] = useState<FrameSource>('auto')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [enhanced, setEnhanced] = useState(initiallyEnhanced)
-  const [loading, setLoading] = useState<'preview' | 'apply' | null>(null)
+  const [loading, setLoading] = useState<'preview' | 'apply' | 'localize' | null>(null)
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  const runLocalize = async () => {
+    setLoading('localize')
+    setStatusMsg(null)
+    try {
+      const res = await fetch('/api/youtube/thumbnails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'localize_one',
+          tenantId,
+          videoId,
+          requireAutoDub: false,
+          syncDescription: true,
+          force: true,
+        }),
+      })
+      const json = (await res.json()) as {
+        ok?: boolean
+        languagesTranslated?: string[]
+        reason?: string
+        error?: string
+      }
+      if (!res.ok || !json.ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: json.reason || json.error || `Localization failed (HTTP ${res.status})`,
+        })
+        return
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: `Published localized title & description to YouTube in ${json.languagesTranslated?.length || 20} languages (${(json.languagesTranslated || []).slice(0, 8).join(', ')}…)!`,
+      })
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Network error localizing video.',
+      })
+    } finally {
+      setLoading(null)
+    }
+  }
 
   const runAction = async (action: 'preview' | 'apply_one') => {
     setLoading(action === 'preview' ? 'preview' : 'apply')
@@ -217,7 +261,15 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loading !== null}
+                  onClick={() => void runLocalize()}
+                  className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25 disabled:opacity-50"
+                >
+                  {loading === 'localize' ? 'Translating 20 Languages…' : 'Sync 20-Lang Auto-Dub SEO'}
+                </button>
                 <button
                   type="button"
                   disabled={loading !== null}

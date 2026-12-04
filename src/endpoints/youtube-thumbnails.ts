@@ -20,6 +20,11 @@ import {
   runDashcamThumbnailBatch,
   saveThumbnailEnhancerConfig,
 } from '@/lib/youtube/thumbnailEnhancer'
+import {
+  getYouTubeLocalizationsLedger,
+  localizeSingleYouTubeVideo,
+  runAutoDubLocalizationBatch,
+} from '@/lib/youtube/youtubeLocalizations'
 
 async function authorizeRequest(
   req: Parameters<PayloadHandler>[0],
@@ -147,6 +152,53 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
       const summary = await runDashcamThumbnailBatch(req.payload, {
         tenantId: auth.tenantId,
         limit: typeof body.limit === 'number' ? body.limit : 10,
+        dryRun: Boolean(body.dryRun),
+        force: Boolean(body.force),
+      })
+      return Response.json(summary)
+    }
+
+    if (action === 'localize_status') {
+      const ledger = await getYouTubeLocalizationsLedger(req.payload, auth.tenantId)
+      const today = new Date().toISOString().slice(0, 10)
+      return Response.json({
+        ok: true,
+        tenantId: auth.tenantId,
+        localizedCount: Object.keys(ledger.localized || {}).length,
+        dailyCountUsed: ledger.dailyCountDate === today ? ledger.dailyCount || 0 : 0,
+        dailyCap: 150,
+        lastRunAt: ledger.lastRunAt || null,
+      })
+    }
+
+    if (action === 'localize_one') {
+      const videoId = String(body.videoId || '').trim()
+      if (!videoId) {
+        return Response.json({ error: 'videoId is required' }, { status: 400 })
+      }
+      const res = await localizeSingleYouTubeVideo(req.payload, {
+        tenantId: auth.tenantId,
+        videoId,
+        rawTitle: typeof body.rawTitle === 'string' ? body.rawTitle : undefined,
+        rawDescription: typeof body.rawDescription === 'string' ? body.rawDescription : undefined,
+        languages: Array.isArray(body.languages)
+          ? body.languages.map((x) => String(x))
+          : undefined,
+        requireAutoDub: typeof body.requireAutoDub === 'boolean' ? body.requireAutoDub : false,
+        syncDescription: body.syncDescription !== false,
+        dryRun: Boolean(body.dryRun),
+        force: Boolean(body.force),
+      })
+      return Response.json(res, { status: res.ok ? 200 : 502 })
+    }
+
+    if (action === 'localize_batch') {
+      const summary = await runAutoDubLocalizationBatch(req.payload, {
+        tenantId: auth.tenantId,
+        limit: typeof body.limit === 'number' ? body.limit : 5,
+        scanCap: typeof body.scanCap === 'number' ? body.scanCap : 40,
+        requireAutoDub: typeof body.requireAutoDub === 'boolean' ? body.requireAutoDub : true,
+        syncDescription: body.syncDescription !== false,
         dryRun: Boolean(body.dryRun),
         force: Boolean(body.force),
       })

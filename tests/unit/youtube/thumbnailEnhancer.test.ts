@@ -7,6 +7,10 @@ import {
   extractYouTubeVideoId,
   parseDashcamDateAndTitle,
 } from '@/lib/youtube/thumbnailEnhancer'
+import {
+  DEFAULT_AUTODUB_LANGUAGES,
+  normalizeYouTubeLocaleCode,
+} from '@/lib/youtube/youtubeLocalizations'
 
 describe('YouTube Dashcam Thumbnail Enhancer', () => {
   it('transcribes YYMMDD date prefix and strips redundant 4K Dashcam tokens', () => {
@@ -84,5 +88,14 @@ describe('YouTube Dashcam Thumbnail Enhancer', () => {
     expect(meta.format).toBe('jpeg')
     expect(out.length).toBeGreaterThan(5_000)
     expect(out.length).toBeLessThan(2 * 1024 * 1024)
+  })
+
+  it('normalizes YouTube auto-dubbed audioTrack language codes for localizations API', () => {
+    expect(DEFAULT_AUTODUB_LANGUAGES.length).toBe(20)
+    expect(normalizeYouTubeLocaleCode('es-US')).toBe('es')
+    expect(normalizeYouTubeLocaleCode('pt-BR')).toBe('pt')
+    expect(normalizeYouTubeLocaleCode('de-DE')).toBe('de')
+    expect(normalizeYouTubeLocaleCode('he')).toBe('iw')
+    expect(normalizeYouTubeLocaleCode('en-US')).toBeNull()
   })
 })

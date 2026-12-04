@@ -226,13 +226,13 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'manage_youtube_thumbnails',
     description:
-      'Configure, preview, or recursively update YouTube video thumbnails (e.g. Dashcam videos) with the portal\'s stylized transparent PNG overlay and date-transcribed title banner via YouTube Data API v3 (`thumbnails.set`). Supports status, configure, preview (dry-run), apply_one, and run_batch (quota-safe recursive sweep).',
+      'Configure, preview, or recursively update YouTube video thumbnails (e.g. Dashcam videos) with the portal\'s stylized transparent PNG overlay and date-transcribed title banner (`thumbnails.set`), AND localize titles/descriptions into all 20 auto-dubbed languages (`videos.update` `localizations`) so auto-dubbed videos rank in international search.',
     input_schema: {
       type: 'object' as const,
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'configure', 'preview', 'apply_one', 'run_batch'],
+          enum: ['status', 'configure', 'preview', 'apply_one', 'run_batch', 'localize_one', 'localize_batch'],
           description: 'Action to run.',
         },
         videoId: {
@@ -799,6 +799,44 @@ async function handleManageYouTubeThumbnails(
       `- Attempted: **${summary.attempted}** · Succeeded: **${summary.succeeded}** · Failed: **${summary.failed}**`,
       `- Daily YouTube quota used: **${summary.dailyCountUsed}/${summary.dailyCap}**`,
       ...(sampleLines.length ? ['', ...sampleLines] : []),
+    ].join('\n')
+  }
+
+  if (action === 'localize_one') {
+    const videoId = extractYouTubeVideoId(String(input.videoId || ''))
+    if (!videoId) return 'Provide a valid 11-character YouTube `videoId` or URL.'
+    const { localizeSingleYouTubeVideo } = await import('@/lib/youtube/youtubeLocalizations')
+    const res = await localizeSingleYouTubeVideo(payload, {
+      tenantId,
+      videoId,
+      requireAutoDub: false,
+      syncDescription: true,
+      dryRun: Boolean(input.dryRun),
+      force: Boolean(input.force),
+    })
+    if (!res.ok) return `Localization failed for \`${videoId}\`: ${res.reason || 'unknown error'}`
+    if (res.skipped) return `Skipped \`${videoId}\` (${res.reason}).`
+    return `${res.dryRun ? 'Dry-run localized' : 'Published localized metadata to YouTube'} for \`${videoId}\` in **${res.languagesTranslated.length} languages** (${res.languagesTranslated.slice(0, 10).join(', ')}…).`
+  }
+
+  if (action === 'localize_batch') {
+    const { runAutoDubLocalizationBatch } = await import('@/lib/youtube/youtubeLocalizations')
+    const summary = await runAutoDubLocalizationBatch(payload, {
+      tenantId,
+      limit: typeof input.limit === 'number' ? input.limit : 5,
+      requireAutoDub: true,
+      syncDescription: true,
+      dryRun: Boolean(input.dryRun),
+      force: Boolean(input.force),
+    })
+    const lines = summary.results
+      .slice(0, 8)
+      .map((r) => `- \`${r.videoId}\`: ${r.skipped ? `SKIP (${r.reason})` : r.ok ? `OK (${r.languagesCount} langs)` : `FAIL (${r.reason})`}`)
+    return [
+      `YouTube 20-Language Auto-Dub Localization Batch (${summary.dryRun ? 'DRY RUN' : 'LIVE'}):`,
+      `- Scanned: **${summary.scanned}** · Already localized: **${summary.alreadyLocalized}** · Succeeded: **${summary.succeeded}** · Skipped: **${summary.skipped}** · Failed: **${summary.failed}**`,
+      `- Daily YouTube quota used: **${summary.dailyCountUsed}/${summary.dailyCap}**`,
+      ...(lines.length ? ['', ...lines] : []),
     ].join('\n')
   }
 
