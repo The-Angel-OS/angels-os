@@ -12,6 +12,7 @@ import {
   normalizeYouTubeLocaleCode,
 } from '@/lib/youtube/youtubeLocalizations'
 import { parseSrtToTranscriptSegments } from '@/lib/youtube/youtubeOAuth'
+import { extractPlainTextFromLexical } from '@/lib/youtube/postEnhancementPipeline'
 
 describe('YouTube Dashcam Thumbnail Enhancer', () => {
   it('transcribes YYMMDD date prefix and strips redundant 4K Dashcam tokens', () => {
@@ -121,5 +122,21 @@ describe('YouTube Dashcam Thumbnail Enhancer', () => {
     expect(parsed.segments[0].text).toContain('SXM Chill')
     expect(parsed.segments[1].startSec).toBe(35)
     expect(parsed.wordCount).toBeGreaterThan(15)
+  })
+
+  it('flattens Chronicle Lexical report into clean YouTube description plain text', () => {
+    const lexical = {
+      root: {
+        children: [
+          { type: 'heading', children: [{ text: 'Route & Stops' }] },
+          { type: 'paragraph', children: [{ text: 'Ken and Tyler cruise north with Daisy, Mika, and Max.' }] },
+          { type: 'list', children: [{ children: [{ text: 'Safety Harbor stop' }] }] },
+        ],
+      },
+    }
+    const text = extractPlainTextFromLexical(lexical)
+    expect(text).toContain('— ROUTE & STOPS —')
+    expect(text).toContain('Ken and Tyler')
+    expect(text).toContain('• Safety Harbor stop')
   })
 })

@@ -12,6 +12,7 @@ type BusyAction =
   | 'run_digest'
   | 'push_description'
   | 'localize_one'
+  | 'update_title'
   | 'preview'
   | 'apply_one'
   | 'full_pipeline'
@@ -33,6 +34,7 @@ export interface YouTubeThumbnailUpdaterProps {
   tenantId: number
   postId: number | string
   videoId: string
+  initialVideoTitle?: string
   initialHeadline: string
   initialDateBadge: string
   initialVibeTag?: string
@@ -48,6 +50,7 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
   tenantId,
   postId,
   videoId,
+  initialVideoTitle = '',
   initialHeadline,
   initialDateBadge,
   initialVibeTag = '',
@@ -70,7 +73,10 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
 
   // Controls
   const [digestPreset, setDigestPreset] = useState<DigestPreset>(defaultDigestPreset)
+  const [includeDigestInPush, setIncludeDigestInPush] = useState(false)
   const [forceOverwriteDesc, setForceOverwriteDesc] = useState(false)
+  const [videoTitle, setVideoTitle] = useState(initialVideoTitle)
+  const [suggestedTitle, setSuggestedTitle] = useState<string | null>(null)
   const [headline, setHeadline] = useState(initialHeadline)
   const [dateBadge, setDateBadge] = useState(initialDateBadge)
   const [vibeTag, setVibeTag] = useState(initialVibeTag)
@@ -180,9 +186,16 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
         return false
       }
       setHasDigest(true)
+      const suggested =
+        typeof json.suggestedTitle === 'string' && json.suggestedTitle.trim()
+          ? json.suggestedTitle.trim()
+          : null
+      if (suggested) {
+        setSuggestedTitle(suggested)
+      }
       setStatusMsg({
         kind: 'ok',
-        text: `Stage 3 complete: Digest / Deep Analysis (${json.preset}) published to Post (${json.chars || 0} chars)!`,
+        text: `Stage 3 complete: Digest (${json.preset}) published to Post (${json.chars || 0} chars)!${suggested ? ` Suggested title ready below.` : ''}`,
       })
       router.refresh()
       return true
@@ -194,7 +207,45 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
     }
   }
 
-  // Stage 4a: Push Description back to YouTube
+  // Update Video Title (Angel OS Post + YouTube)
+  const handleUpdateTitle = async (): Promise<boolean> => {
+    const clean = videoTitle.trim()
+    if (!clean) {
+      setStatusMsg({ kind: 'err', text: 'Enter a video title first.' })
+      return false
+    }
+    setBusy('update_title')
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({
+        action: 'update_title',
+        title: clean,
+        syncYouTube: true,
+      })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.reason || json.error || `Title update failed (HTTP ${status})`),
+        })
+        return false
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: json.youtubeUpdated
+          ? `Updated video title on BOTH Angel OS Post and YouTube!`
+          : `Updated Angel OS Post title (YouTube OAuth not connected).`,
+      })
+      router.refresh()
+      return true
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Stage 4a: Push Description (Short + Chapters OR Full Digest + Chapters) back to YouTube
   const handlePushDescription = async (): Promise<boolean> => {
     setBusy('push_description')
     setStatusMsg(null)
@@ -202,7 +253,8 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
       const { ok, json, status } = await postApi({
         action: 'push_description',
         ...(lastGeneratedDesc ? { descriptionOverride: lastGeneratedDesc } : {}),
-        force: forceOverwriteDesc,
+        includeDigest: includeDigestInPush,
+        force: forceOverwriteDesc || includeDigestInPush,
       })
       if (!ok) {
         setStatusMsg({
@@ -214,8 +266,10 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
       setStatusMsg({
         kind: 'ok',
         text: json.skipped
-          ? `Skipped YouTube description push (${json.reason}). Check "Force overwrite" to replace existing chapters.`
-          : 'Stage 4a complete: Description & chapters pushed live to YouTube!',
+          ? `Skipped YouTube description push (${json.reason}). Check "Overwrite existing chapters" to replace existing chapters.`
+          : json.includedDigest
+            ? 'Stage 4a complete: Full Digest Deep Analysis + Chapters pushed live to YouTube!'
+            : 'Stage 4a complete: Short Overview + Chapters pushed live to YouTube!',
       })
       return true
     } catch (e) {
@@ -287,7 +341,12 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
 
       setStatusMsg({ kind: 'ok', text: 'Stage 3/4: Generating Digest / Deep Analysis report…' })
       const s3 = await postApi({ action: 'run_digest', preset: digestPreset })
-      if (s3.ok) setHasDigest(true)
+      if (s3.ok) {
+        setHasDigest(true)
+        if (typeof s3.json.suggestedTitle === 'string' && s3.json.suggestedTitle.trim()) {
+          setSuggestedTitle(s3.json.suggestedTitle.trim())
+        }
+      }
 
       setStatusMsg({ kind: 'ok', text: 'Stage 4/4: Pushing description + 20-language SEO to YouTube…' })
       const s4 = await postApi({
@@ -489,9 +548,19 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
 
                 {/* Stage 4 */}
                 <div className="rounded-lg border border-border bg-card p-2.5 flex flex-col justify-between gap-2">
-                  <div>
+                  <div className="space-y-1">
                     <div className="text-xs font-semibold">4. Push Back to YouTube</div>
-                    <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                    <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeDigestInPush}
+                        disabled={!hasDigest}
+                        onChange={(e) => setIncludeDigestInPush(e.target.checked)}
+                        className="rounded border-border"
+                      />
+                      Include Full Digest + Chapters
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
                       <input
                         type="checkbox"
                         checked={forceOverwriteDesc}
@@ -508,7 +577,11 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
                       onClick={() => void handlePushDescription()}
                       className="w-full rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
                     >
-                      {busy === 'push_description' ? 'Pushing…' : 'Push Description'}
+                      {busy === 'push_description'
+                        ? 'Pushing…'
+                        : includeDigestInPush
+                          ? 'Push Digest + Chapters'
+                          : 'Push Short + Chapters'}
                     </button>
                     <button
                       type="button"
@@ -521,6 +594,64 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* VIDEO TITLE EDITOR (directly above Thumbnail Enhancer) */}
+            <div className="rounded-lg border border-border/80 bg-background/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Video Title (Post &amp; YouTube)
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {videoTitle.length}/100 chars
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={videoTitle}
+                  onChange={(e) => setVideoTitle(e.target.value)}
+                  maxLength={100}
+                  placeholder="Enter YouTube & Post video title…"
+                  className="min-w-[260px] flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <button
+                  type="button"
+                  disabled={busy !== null || !videoTitle.trim()}
+                  onClick={() => setHeadline(videoTitle.trim().slice(0, 60).toUpperCase())}
+                  className="rounded-lg border border-border bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+                  title="Copy this title into the Thumbnail Headline box below"
+                >
+                  Copy to Thumbnail
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null || !videoTitle.trim()}
+                  onClick={() => void handleUpdateTitle()}
+                  className="rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {busy === 'update_title' ? 'Updating Title…' : 'Update Title (Post + YouTube)'}
+                </button>
+              </div>
+              {suggestedTitle && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs">
+                  <span className="text-emerald-300">
+                    <strong>Digest Suggested Title:</strong> {suggestedTitle}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoTitle(suggestedTitle)
+                        setHeadline(suggestedTitle.slice(0, 60).toUpperCase())
+                      }}
+                      className="rounded bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                    >
+                      Use Suggested Title
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* STAGE 5: Thumbnail Enhancer */}

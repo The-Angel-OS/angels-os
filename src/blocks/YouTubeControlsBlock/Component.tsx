@@ -59,6 +59,7 @@ export const YouTubeControlsBlockComponent: React.FC<YouTubeControlsBlockProps> 
         tenantId={Number(tenantId)}
         postId={docContext?.id || ''}
         videoId={videoId}
+        initialVideoTitle={String(docContext?.title || '')}
         initialHeadline={parsed.headline}
         initialDateBadge={parsed.dateBadge}
         initialVibeTag={parsed.vibeTag}

@@ -31,6 +31,7 @@ import {
   pullPostTranscript,
   pushPostDescriptionToYouTube,
   runPostDigestReport,
+  updatePostAndYouTubeTitle,
   updatePostReciprocalDescription,
 } from '@/lib/youtube/postEnhancementPipeline'
 
@@ -223,6 +224,17 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
       return Response.json(res, { status: res.ok ? 200 : 422 })
     }
 
+    if (action === 'update_title') {
+      const res = await updatePostAndYouTubeTitle(req.payload, {
+        tenantId: auth.tenantId,
+        postId: body.postId as number | string | undefined,
+        videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
+        title: typeof body.title === 'string' ? body.title : '',
+        syncYouTube: body.syncYouTube !== false,
+      })
+      return Response.json(res, { status: res.ok ? 200 : 422 })
+    }
+
     if (action === 'push_description') {
       const res = await pushPostDescriptionToYouTube(req.payload, {
         tenantId: auth.tenantId,
@@ -230,6 +242,7 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
         videoId: typeof body.videoId === 'string' ? body.videoId : undefined,
         descriptionOverride:
           typeof body.descriptionOverride === 'string' ? body.descriptionOverride : undefined,
+        includeDigest: Boolean(body.includeDigest),
         force: Boolean(body.force),
       })
       return Response.json(res, { status: res.ok ? 200 : 502 })

@@ -309,6 +309,86 @@ export async function pushYouTubeVideoDescription(
   return { ok: true }
 }
 
+/**
+ * Safely updates a YouTube video's `snippet.title` (<= 100 chars) while preserving
+ * exact `description`, `categoryId`, `tags`, and `defaultLanguage`.
+ */
+export async function pushYouTubeVideoTitle(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    videoId: string
+    title: string
+  },
+): Promise<{ ok: boolean; skipped?: boolean; title?: string; reason?: string }> {
+  const cleanTitle = (params.title || '').trim().slice(0, 100)
+  if (!cleanTitle) {
+    return { ok: false, reason: 'empty_title' }
+  }
+
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, skipped: true, reason: 'youtube_not_connected' }
+  }
+
+  const listRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(params.videoId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+  if (!listRes.ok) {
+    const txt = await listRes.text().catch(() => '')
+    return { ok: false, reason: `videos.list HTTP ${listRes.status}: ${txt.slice(0, 160)}` }
+  }
+
+  const listJson = (await listRes.json()) as {
+    items?: Array<{
+      snippet?: {
+        title?: string
+        description?: string
+        categoryId?: string
+        tags?: string[]
+        defaultLanguage?: string
+      }
+    }>
+  }
+  const snippet = listJson.items?.[0]?.snippet
+  if (!snippet?.categoryId) {
+    return { ok: false, reason: 'video_not_found_or_not_owned' }
+  }
+
+  const updateRes = await fetch(
+    'https://www.googleapis.com/youtube/v3/videos?part=snippet',
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: params.videoId,
+        snippet: {
+          title: cleanTitle,
+          categoryId: snippet.categoryId,
+          description: snippet.description || '',
+          ...(Array.isArray(snippet.tags) ? { tags: snippet.tags } : {}),
+          ...(snippet.defaultLanguage ? { defaultLanguage: snippet.defaultLanguage } : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    },
+  )
+
+  if (!updateRes.ok) {
+    const txt = await updateRes.text().catch(() => '')
+    return { ok: false, reason: `videos.update HTTP ${updateRes.status}: ${txt.slice(0, 180)}` }
+  }
+
+  return { ok: true, title: cleanTitle }
+}
+
 export interface PushThumbnailResult {
   ok: boolean
   skipped?: boolean

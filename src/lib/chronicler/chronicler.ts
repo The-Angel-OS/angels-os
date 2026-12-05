@@ -179,12 +179,13 @@ export const CHRONICLE_PRESETS: Record<Exclude<ChroniclePresetId, 'custom'>, Chr
   trip_memoir: {
     preset: 'trip_memoir',
     lens: 'memoir',
-    voice: 'Warm, grounded narrative — faithful to the speaker’s actual words, vivid on places and dialog, never cheesy.',
+    voice:
+      'Warm, grounded narrative — faithful to the speakers’ actual words, vivid on places and dialog, never cheesy. Refer to the hosts and dogs naturally by name (Ken, Tyler/Ty, and their dogs Daisy, Mika, and Max in their black 2012 Ford Escape XLT) — never use robotic labels like "the male speaker" or "the female occupant".',
     lookFor: [
       'Dates, eras, and trip days (stated or anchored to publish date)',
       'Named places, routes, roads, landmarks, and stops (with coordinates when clear)',
-      'People met, conversations, and key verbatim dialog moments with timestamps',
-      'Turning points, ministry or personal reflections, and memorable observations',
+      'Conversations between Ken and Tyler (Ty), mentions of Daisy, Mika, and Max, and key verbatim dialog moments with timestamps',
+      'Turning points, ministry or personal reflections, radio/music vibe (e.g. SXM Chill Ch 55), and memorable observations',
     ],
     ignore: [
       'Like/subscribe/bell reminders and sponsor reads',

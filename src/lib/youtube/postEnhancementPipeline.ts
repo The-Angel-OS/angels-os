@@ -15,6 +15,7 @@ import { extractYouTubeVideoId } from '@/lib/youtube/thumbnailEnhancer'
 import {
   fetchYouTubeTranscriptViaOAuth,
   pushYouTubeVideoDescription,
+  pushYouTubeVideoTitle,
 } from '@/lib/youtube/youtubeOAuth'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import {
@@ -321,6 +322,7 @@ export async function runPostDigestReport(
   ok: boolean
   preset?: string
   chars?: number
+  suggestedTitle?: string
   reason?: string
 }> {
   const post = await loadPostForVideo(payload, params.tenantId, params.postId, params.videoId)
@@ -360,7 +362,7 @@ export async function runPostDigestReport(
           .slice(0, 85_000)
       : String(tx.fullText || '').slice(0, 85_000)
 
-  const prompt = buildReportPrompt({
+  const basePrompt = buildReportPrompt({
     channelName: tenant?.name || 'Channel',
     videoTitle: post.title || 'YouTube Video',
     publishedOn: post.publishedOn ? String(post.publishedOn).slice(0, 10) : null,
@@ -368,6 +370,16 @@ export async function runPostDigestReport(
     transcript: transcriptText,
     template,
   })
+
+  const castAddendum =
+    chosenPreset === 'trip_memoir'
+      ? '\n\nIMPORTANT CAST & SPEAKER NAMES:\n- The two hosts are **Ken** (male driver/host) and **Tyler** (also called **Ty**, female co-host/partner).\n- Their three dogs riding along are **Daisy**, **Mika**, and **Max**, traveling in their black 2012 Ford Escape XLT.\n- ALWAYS use their real names (Ken, Tyler/Ty, Daisy, Mika, Max) — NEVER write generic labels like "the female occupant", "the male speaker", or "the passenger".'
+      : ''
+
+  const titleInstruction =
+    '\n\nFIRST LINE REQUIREMENT:\nOn the very first line of your response, output:\nSUGGESTED_TITLE: <a compelling, searchable, human-friendly YouTube video title strictly <= 90 characters based on the transcript — no raw YYMMDD date codes>\nThen leave one blank line and write the Markdown report starting with `## `.'
+
+  const prompt = `${basePrompt}${castAddendum}${titleInstruction}`
 
   const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
   const res = await fetch(
@@ -391,8 +403,20 @@ export async function runPostDigestReport(
   const json = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
   }
-  const mdText = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || ''
-  if (!mdText) return { ok: false, reason: 'empty_digest_response' }
+  const rawMd = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || ''
+  if (!rawMd) return { ok: false, reason: 'empty_digest_response' }
+
+  // Extract optional SUGGESTED_TITLE first line cleanly
+  let suggestedTitle: string | undefined
+  let mdText = rawMd
+  const titleMatch = rawMd.match(/^SUGGESTED_TITLE:\s*(.+?)(?:\r?\n|$)/i)
+  if (titleMatch) {
+    suggestedTitle = titleMatch[1]
+      .replace(/^["'`*]+|["'`*]+$/g, '')
+      .trim()
+      .slice(0, 95)
+    mdText = rawMd.slice(titleMatch[0].length).trim()
+  }
 
   const resolvedMd = template.includeTimestampLinks
     ? resolveReportTimestamps(mdText, post.sourceUrl || null)
@@ -423,11 +447,107 @@ export async function runPostDigestReport(
     ok: true,
     preset: chosenPreset,
     chars: resolvedMd.length,
+    ...(suggestedTitle ? { suggestedTitle } : {}),
   }
 }
 
 /**
- * Stage 4a: Pushes reciprocal summary & timestamped chapters back to YouTube `snippet.description`.
+ * Flattens a Payload Lexical richText tree (e.g. `chronicle-report`) into clean
+ * YouTube-description plain text (uppercase section headers, bullet lists, paragraphs).
+ */
+export function extractPlainTextFromLexical(richText: unknown): string {
+  const root = (richText as { root?: { children?: unknown[] } } | null)?.root
+  if (!root || !Array.isArray(root.children)) return ''
+
+  const collectInline = (node: unknown): string => {
+    if (!node || typeof node !== 'object') return ''
+    const n = node as { type?: string; text?: string; children?: unknown[] }
+    if (typeof n.text === 'string') return n.text
+    if (Array.isArray(n.children)) return n.children.map(collectInline).join('')
+    return ''
+  }
+
+  const lines: string[] = []
+  for (const child of root.children) {
+    if (!child || typeof child !== 'object') continue
+    const c = child as { type?: string; children?: unknown[] }
+    if (c.type === 'heading') {
+      const txt = collectInline(c).trim()
+      if (txt) lines.push(`\n— ${txt.toUpperCase()} —`)
+    } else if (c.type === 'list' && Array.isArray(c.children)) {
+      for (const li of c.children) {
+        const txt = collectInline(li).trim()
+        if (txt) lines.push(`• ${txt}`)
+      }
+    } else {
+      const txt = collectInline(c).trim()
+      if (txt) lines.push(txt)
+    }
+  }
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/**
+ * Updates BOTH the Angel OS Post's `title` AND the live YouTube video's `snippet.title`.
+ */
+export async function updatePostAndYouTubeTitle(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    postId?: number | string
+    videoId?: string
+    title: string
+    syncYouTube?: boolean
+  },
+): Promise<{
+  ok: boolean
+  title?: string
+  youtubeUpdated?: boolean
+  reason?: string
+}> {
+  const cleanTitle = (params.title || '').trim().slice(0, 100)
+  if (!cleanTitle) return { ok: false, reason: 'title_required' }
+
+  const post = await loadPostForVideo(payload, params.tenantId, params.postId, params.videoId)
+  const videoId = extractYouTubeVideoId(params.videoId || post?.sourceUrl)
+
+  let youtubeUpdated = false
+  if (params.syncYouTube !== false && videoId) {
+    const ytRes = await pushYouTubeVideoTitle(payload, {
+      tenantId: params.tenantId,
+      videoId,
+      title: cleanTitle,
+    })
+    if (!ytRes.ok && !ytRes.skipped) {
+      return { ok: false, reason: ytRes.reason || 'youtube_title_update_failed' }
+    }
+    youtubeUpdated = Boolean(ytRes.ok && !ytRes.skipped)
+  }
+
+  if (post?.id) {
+    await (payload as any).update({
+      collection: 'posts',
+      id: post.id,
+      data: { title: cleanTitle },
+      overrideAccess: true,
+      context: { disableTranscriptIndex: true },
+    })
+    try {
+      const { revalidatePath } = await import('next/cache')
+      revalidatePath('/videos')
+      revalidatePath('/posts')
+      if (post.slug) revalidatePath(`/posts/${post.slug}`)
+    } catch {
+      // Non-fatal outside Next request context
+    }
+  }
+
+  return { ok: true, title: cleanTitle, youtubeUpdated }
+}
+
+/**
+ * Stage 4a: Pushes reciprocal summary & timestamped chapters (or full Digest / Deep Analysis
+ * + chapters when `includeDigest: true`) back to YouTube `snippet.description`.
  */
 export async function pushPostDescriptionToYouTube(
   payload: Payload,
@@ -436,15 +556,16 @@ export async function pushPostDescriptionToYouTube(
     postId?: number | string
     videoId?: string
     descriptionOverride?: string
+    includeDigest?: boolean
     force?: boolean
   },
-): Promise<{ ok: boolean; skipped?: boolean; reason?: string }> {
+): Promise<{ ok: boolean; skipped?: boolean; includedDigest?: boolean; reason?: string }> {
   const post = await loadPostForVideo(payload, params.tenantId, params.postId, params.videoId)
   const videoId = extractYouTubeVideoId(params.videoId || post?.sourceUrl)
   if (!videoId) return { ok: false, reason: 'missing_video_id' }
 
-  let description = (params.descriptionOverride || '').trim()
-  if (!description && post) {
+  let chaptersAndOverview = (params.descriptionOverride || '').trim()
+  if (!chaptersAndOverview && post) {
     const tx = findTranscriptBlock(post.layout)
     if (tx) {
       const segments = Array.isArray(tx.segments) ? tx.segments : []
@@ -456,22 +577,47 @@ export async function pushPostDescriptionToYouTube(
         fullText,
       }).catch(() => null)
       if (reciprocal?.youtubeDescription) {
-        description = reciprocal.youtubeDescription
+        chaptersAndOverview = reciprocal.youtubeDescription
       }
     }
-    if (!description && post.meta?.description) {
-      description = post.meta.description
+    if (!chaptersAndOverview && post.meta?.description) {
+      chaptersAndOverview = post.meta.description
     }
   }
 
-  if (!description) {
+  let finalDescription = chaptersAndOverview
+  let includedDigest = false
+
+  if (params.includeDigest && post && Array.isArray(post.layout)) {
+    const reportBlock = post.layout.find((b) => b?.blockName === 'chronicle-report') as
+      | { columns?: Array<{ richText?: unknown }> }
+      | undefined
+    const digestText = extractPlainTextFromLexical(reportBlock?.columns?.[0]?.richText)
+    if (digestText) {
+      includedDigest = true
+      // Keep chapters at the top/bottom cleanly within YouTube's 4,950-char limit
+      if (chaptersAndOverview) {
+        const budgetForDigest = Math.max(800, 4880 - chaptersAndOverview.length)
+        const trimmedDigest =
+          digestText.length > budgetForDigest
+            ? `${digestText.slice(0, budgetForDigest - 3).trim()}…`
+            : digestText
+        finalDescription = `${chaptersAndOverview}\n\n${trimmedDigest}`.slice(0, 4950)
+      } else {
+        finalDescription = digestText.slice(0, 4950)
+      }
+    }
+  }
+
+  if (!finalDescription) {
     return { ok: false, reason: 'no_description_or_transcript_available' }
   }
 
-  return pushYouTubeVideoDescription(payload, {
+  const pushRes = await pushYouTubeVideoDescription(payload, {
     tenantId: params.tenantId,
     videoId,
-    description,
-    force: Boolean(params.force),
+    description: finalDescription,
+    force: Boolean(params.force || params.includeDigest),
   })
+  return { ...pushRes, includedDigest }
 }

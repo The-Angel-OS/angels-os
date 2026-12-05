@@ -93,6 +93,7 @@ export default async function PostPage({ params }: Args) {
     tenantId: number
     postId: number | string
     videoId: string
+    initialVideoTitle: string
     initialHeadline: string
     initialDateBadge: string
     initialVibeTag?: string
@@ -122,6 +123,7 @@ export default async function PostPage({ params }: Args) {
           tenantId: Number(tenantId),
           postId: id,
           videoId: video.videoId,
+          initialVideoTitle: String(title || ''),
           initialHeadline: parsed.headline,
           initialDateBadge: parsed.dateBadge,
           initialVibeTag: parsed.vibeTag,
