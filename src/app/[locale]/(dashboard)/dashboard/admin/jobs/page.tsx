@@ -6,6 +6,8 @@ import configPromise from '@payload-config'
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
 import { getSettings } from '@/services/SettingService'
 import { mergeJobStates } from '@/utilities/scheduledJobs'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { JobsConsoleClient } from './JobsConsoleClient'
 
 export const dynamic = 'force-dynamic'
@@ -46,11 +48,18 @@ export default async function ScheduledJobsPage({
     /* non-fatal if payload-jobs table is unavailable */
   }
 
+  const { tenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
+  const youtubeStatus = await getYouTubeConnectionStatus(payload, tenantId || 1).catch(() => ({
+    connected: false,
+  }))
+
   return (
     <JobsConsoleClient
       initialJobs={initialJobs}
       failedQueueCount={failedQueueCount}
       autoRunEnabled={process.env.JOBS_AUTORUN === 'true'}
+      youtubeStatus={youtubeStatus}
+      tenantId={tenantId || 1}
     />
   )
 }

@@ -1,7 +1,8 @@
 'use client'
 
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import type { YouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import {
   formatDurationMs,
   SCHEDULE_PRESETS,
@@ -41,6 +42,8 @@ interface JobsConsoleClientProps {
   initialJobs: ScheduledJobView[]
   failedQueueCount?: number
   autoRunEnabled?: boolean
+  youtubeStatus?: YouTubeConnectionStatus
+  tenantId?: number | string
 }
 
 const CATEGORY_META: Record<JobCategory, { label: string; pill: string }> = {
@@ -54,6 +57,8 @@ export function JobsConsoleClient({
   initialJobs,
   failedQueueCount = 0,
   autoRunEnabled = false,
+  youtubeStatus,
+  tenantId,
 }: JobsConsoleClientProps) {
   const [jobs, setJobs] = useState<ScheduledJobView[]>(initialJobs)
   const [categoryFilter, setCategoryFilter] = useState<'all' | JobCategory>('all')
@@ -61,6 +66,34 @@ export function JobsConsoleClient({
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
   const [schedulingIds, setSchedulingIds] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  const youtubeOAuthHref = `/api/auth/google?youtube=1&redirect=${encodeURIComponent('/dashboard/admin/jobs')}${tenantId ? `&tenantId=${encodeURIComponent(String(tenantId))}` : ''}`
+
+  // Surface confirmation banner when returning from Google YouTube OAuth (?youtubeConnect=ok)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const ytConnect = params.get('youtubeConnect')
+    const ytChannel = params.get('channel')
+    if (ytConnect === 'ok') {
+      setToast({
+        kind: 'ok',
+        text: ytChannel
+          ? `YouTube OAuth connected to "${ytChannel}" (2-way description & chapter sync active).`
+          : 'YouTube OAuth connected (2-way description & chapter sync active).',
+      })
+    } else if (ytConnect === 'missing_refresh_token') {
+      setToast({
+        kind: 'err',
+        text: 'Google did not return a refresh token. Click Reauthorize YouTube and approve offline access.',
+      })
+    } else if (ytConnect === 'error') {
+      setToast({
+        kind: 'err',
+        text: 'YouTube OAuth connection failed. Check Error Logs for details.',
+      })
+    }
+  }, [])
 
   // Detail Drawer state
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
@@ -521,6 +554,42 @@ export function JobsConsoleClient({
                   {historyLoading ? 'Refreshing…' : '↻ Refresh Logs'}
                 </button>
               </div>
+
+              {/* YouTube Studio OAuth Connection & Reauthorize Panel */}
+              {selectedJob.id === 'youtube-poll' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2.5 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 font-medium">
+                      <span
+                        className={`inline-block h-2 w-2 rounded-full ${
+                          youtubeStatus?.connected ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      <span>
+                        YouTube OAuth:{' '}
+                        {youtubeStatus?.connected
+                          ? youtubeStatus.channelTitle || 'Connected'
+                          : 'Not connected'}
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {youtubeStatus?.connected
+                        ? `${youtubeStatus.connectedEmail || 'Authorized'}${youtubeStatus.channelId ? ` · ${youtubeStatus.channelId}` : ''}`
+                        : 'Authorize Google YouTube access to enable 2-way chapter & description sync.'}
+                    </div>
+                  </div>
+                  <a
+                    href={youtubeOAuthHref}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      youtubeStatus?.connected
+                        ? 'border border-border bg-muted/60 text-foreground hover:bg-muted'
+                        : 'bg-red-600 text-white hover:bg-red-500'
+                    }`}
+                  >
+                    {youtubeStatus?.connected ? '↻ Reauthorize / Switch YouTube' : '▶ Connect YouTube'}
+                  </a>
+                </div>
+              )}
 
               {/* Custom Cadence Editor */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
