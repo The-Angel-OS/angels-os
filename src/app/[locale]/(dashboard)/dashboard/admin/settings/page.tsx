@@ -13,6 +13,7 @@ import { getPlatformFeeBps } from '@/utilities/platformFee'
 import { getJusticeFundGrowth, getRevenueTimeSeries } from '@/utilities/chartData'
 import { planOf } from '@/utilities/portalPlan'
 import { leoSystemUserEmail, leoLegacyEmail } from '@/utilities/leoEmail'
+import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 
 export const dynamic = 'force-dynamic'
 
@@ -165,6 +166,12 @@ export default async function DashboardSettingsPage({
     .filter((d) => Boolean(d?.domain))
     .map((d) => ({ domain: d.domain as string, isPrimary: Boolean(d.isPrimary) }))
 
+  const youtubeStatus = tenantId
+    ? await getYouTubeConnectionStatus(payload, tenantId).catch(() => ({ connected: false }))
+    : { connected: false }
+  const gc = (user as { googleCalendar?: { connected?: boolean; calendarId?: string } } | null)
+    ?.googleCalendar
+
   return (
     <Suspense fallback={null}>
       <SettingsHub
@@ -225,6 +232,11 @@ export default async function DashboardSettingsPage({
             (aiConfig as { preferredImageProvider?: string }).preferredImageProvider || 'auto',
         }}
         connectors={connectors}
+        googleIntegrations={{
+          calendarConnected: Boolean(gc?.connected),
+          calendarId: gc?.calendarId || 'primary',
+          youtube: youtubeStatus,
+        }}
         paymentsData={{
           platformFeePercent,
           tenantName: branding.siteName || tenant?.name || 'Your Site',

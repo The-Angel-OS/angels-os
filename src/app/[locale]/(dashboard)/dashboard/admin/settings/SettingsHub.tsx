@@ -10,6 +10,7 @@ import { PaymentsAdmin } from '@/app/[locale]/(dashboard)/dashboard/admin/paymen
 import { PayoutsAdmin } from '@/app/[locale]/(dashboard)/dashboard/admin/payouts/PayoutsAdmin'
 import { ConnectorsAdmin } from '@/app/[locale]/(dashboard)/dashboard/account/integrations/ConnectorsAdmin'
 import { PODFulfillmentPanel } from '@/components/fulfillment/PODFulfillmentPanel'
+import type { YouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { SovereignMcpPanel } from '@/components/settings/SovereignMcpPanel'
 import { PlanPanel } from '@/app/[locale]/(dashboard)/dashboard/plan/PlanPanel'
 import {
@@ -152,6 +153,12 @@ export interface PaymentsTabPayload {
   platformFeeData: TimeSeriesPoint[]
 }
 
+export interface GoogleIntegrationsData {
+  calendarConnected: boolean
+  calendarId?: string
+  youtube: YouTubeConnectionStatus
+}
+
 export interface SettingsHubProps {
   tenantId: number
   isSuperAdmin: boolean
@@ -163,6 +170,7 @@ export interface SettingsHubProps {
   features?: { works?: boolean | null; pageComments?: boolean | null } | null
   leoProfile: LeoProfileData
   connectors: ConnectorSummary[]
+  googleIntegrations?: GoogleIntegrationsData
   paymentsData: PaymentsTabPayload
 }
 
@@ -954,13 +962,21 @@ function LeoAndIntegrationsTab({
   tenantName,
   leoProfile,
   connectors,
+  googleIntegrations,
 }: {
   tenantId: number
   tenantName: string
   leoProfile: LeoProfileData
   connectors: ConnectorSummary[]
+  googleIntegrations?: GoogleIntegrationsData
 }) {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const calendarBanner = searchParams?.get('calendarConnect')
+  const youtubeBanner = searchParams?.get('youtubeConnect')
+  const youtubeBannerChannel = searchParams?.get('channel')
+  const calendarOAuthHref = `/api/auth/google?calendar=1&redirect=${encodeURIComponent('/dashboard/admin/settings?tab=integrations')}`
+  const youtubeOAuthHref = `/api/auth/google?youtube=1&redirect=${encodeURIComponent('/dashboard/admin/settings?tab=integrations')}&tenantId=${encodeURIComponent(String(tenantId))}`
   const [angelName, setAngelName] = useState(leoProfile.angelName || 'LEO')
   const [displayName, setDisplayName] = useState(leoProfile.displayName || '')
   const [personality, setPersonality] = useState(leoProfile.personality || '')
@@ -1128,6 +1144,96 @@ function LeoAndIntegrationsTab({
           </button>
         </div>
       </form>
+
+      {/* Section 1b: Unified Google Integrations (Calendar + YouTube Studio OAuth) */}
+      <section className="rounded-lg border border-border bg-card p-6 space-y-4">
+        <div>
+          <h3 className="text-base font-semibold">Google Integrations</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Connect Google services on demand for live booking availability and 2-way YouTube sync.
+          </p>
+        </div>
+
+        {(calendarBanner === 'ok' || youtubeBanner === 'ok') && (
+          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            {calendarBanner === 'ok'
+              ? 'Google Calendar connected — live busy times and confirmed bookings are now synced.'
+              : youtubeBannerChannel
+                ? `YouTube Studio connected to "${youtubeBannerChannel}".`
+                : 'YouTube Studio OAuth connected.'}
+          </div>
+        )}
+
+        <div className="divide-y divide-border rounded-md border border-border bg-background">
+          {/* Google Calendar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    googleIntegrations?.calendarConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                <span>Google Calendar</span>
+                <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
+                  {googleIntegrations?.calendarConnected ? 'Connected' : 'Not connected'}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Reads real-time busy blocks on /book and writes confirmed appointments to your calendar.
+              </p>
+            </div>
+            <a
+              href={calendarOAuthHref}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                googleIntegrations?.calendarConnected
+                  ? 'border border-border bg-muted/60 text-foreground hover:bg-muted'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/90'
+              }`}
+            >
+              {googleIntegrations?.calendarConnected
+                ? '↻ Reauthorize Google Calendar'
+                : '▶ Connect Google Calendar'}
+            </a>
+          </div>
+
+          {/* YouTube Studio */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    googleIntegrations?.youtube?.connected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                <span>YouTube Studio</span>
+                <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
+                  {googleIntegrations?.youtube?.connected
+                    ? googleIntegrations.youtube.channelTitle || 'Connected'
+                    : 'Not connected'}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {googleIntegrations?.youtube?.connected
+                  ? `Authorized as ${googleIntegrations.youtube.connectedEmail || 'channel owner'} · 2-way transcript & chapter sync active.`
+                  : 'Connect your YouTube channel to import transcripts and sync timestamped chapters.'}
+              </p>
+            </div>
+            <a
+              href={youtubeOAuthHref}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                googleIntegrations?.youtube?.connected
+                  ? 'border border-border bg-muted/60 text-foreground hover:bg-muted'
+                  : 'bg-red-600 text-white hover:bg-red-500'
+              }`}
+            >
+              {googleIntegrations?.youtube?.connected
+                ? '↻ Reauthorize / Switch YouTube'
+                : '▶ Connect YouTube'}
+            </a>
+          </div>
+        </div>
+      </section>
 
       {/* Section 2: Connected Channels & Integrations */}
       <ConnectorsAdmin
@@ -1457,6 +1563,7 @@ export function SettingsHub({
   features,
   leoProfile,
   connectors,
+  googleIntegrations,
   paymentsData,
 }: SettingsHubProps) {
   const router = useRouter()
@@ -1600,6 +1707,7 @@ export function SettingsHub({
             tenantName={branding.siteName || paymentsData.tenantName}
             leoProfile={leoProfile}
             connectors={connectors}
+            googleIntegrations={googleIntegrations}
           />
         )}
 
