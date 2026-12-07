@@ -200,7 +200,9 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   }
 
   const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
-  const tenantId = body.tenantId ?? headerTenantId ?? 1
+  const rawTenantId = body.tenantId ?? headerTenantId ?? 1
+  const tenantId: number | string =
+    typeof rawTenantId === 'number' || typeof rawTenantId === 'string' ? rawTenantId : 1
 
   const allowed = await canManagePortal(payload, user, tenantId)
   if (!allowed) {
