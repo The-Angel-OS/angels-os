@@ -121,13 +121,15 @@ Rules:
 
 async function ensureTargetChannel(
   payload: Payload,
-  opts: { tenantId: number | string; spaceId: number | string; slug: string; name: string; description: string },
-): Promise<string> {
+  opts: { tenantId: number | string; fallbackSpaceId: number | string; slug: string; name: string; description: string },
+): Promise<{ spaceId: number | string; slug: string }> {
+  // 1. Look across ALL Spaces in this tenant first so we reuse existing channels
+  //    (e.g. #media in AI Bus, #receipts in Community) instead of creating duplicates.
   const existing = await payload.find({
     collection: 'channels' as any,
     where: {
       and: [
-        { space: { equals: opts.spaceId } },
+        { tenant: { equals: Number(opts.tenantId) } },
         { slug: { equals: opts.slug } },
       ],
     },
@@ -135,7 +137,12 @@ async function ensureTargetChannel(
     depth: 0,
     overrideAccess: true,
   })
-  if (existing.docs?.length) return opts.slug
+  const found = existing.docs?.[0] as { space?: number | string | { id: number | string } } | undefined
+  if (found?.space != null) {
+    const resolvedSpaceId =
+      typeof found.space === 'object' ? found.space.id : found.space
+    return { spaceId: resolvedSpaceId, slug: opts.slug }
+  }
 
   await payload.create({
     collection: 'channels' as any,
@@ -144,12 +151,12 @@ async function ensureTargetChannel(
       slug: opts.slug,
       description: opts.description,
       type: 'general',
-      space: Number(opts.spaceId),
+      space: Number(opts.fallbackSpaceId),
       tenant: Number(opts.tenantId),
     } as never,
     overrideAccess: true,
   })
-  return opts.slug
+  return { spaceId: opts.fallbackSpaceId, slug: opts.slug }
 }
 
 function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): string {
@@ -259,15 +266,16 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   const isReceiptLike = RECEIPT_KINDS.has(triage.kind)
   const targetSlug = isReceiptLike ? receiptsChannelSlug : mediaChannelSlug
 
-  await ensureTargetChannel(payload, {
+  const resolved = await ensureTargetChannel(payload, {
     tenantId,
-    spaceId,
+    fallbackSpaceId: spaceId,
     slug: targetSlug,
     name: isReceiptLike ? 'Receipts & Logs' : 'Media',
     description: isReceiptLike
       ? 'Private vault for auto-routed receipts, fuel pumps, odometer logs, and documents.'
       : 'Synced camera photos and portal media inbox.',
   })
+  const targetSpaceId = resolved.spaceId
 
   // Enrich media.alt with Gemini's human-readable title if alt was just a filename
   if (triage.title && (!mediaDoc.alt || mediaDoc.alt === mediaDoc.filename)) {
@@ -286,7 +294,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   const message = await payload.create({
     collection: 'messages' as any,
     data: {
-      space: Number(spaceId),
+      space: Number(targetSpaceId),
       channel: targetSlug,
       author: user.id,
       tenant: Number(tenantId),
@@ -311,7 +319,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     ok: true,
     kind: triage.kind,
     channel: targetSlug,
-    spaceId,
+    spaceId: targetSpaceId,
     messageId: (message as { id: number | string }).id,
     title: triage.title,
     extracted: triage.extracted ?? null,
