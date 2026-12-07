@@ -226,3 +226,78 @@ export async function checkPhotoblogCapability(
     error: 'The AI Photoblog Compiler requires the Creator plan ($10/mo) or higher.',
   }
 }
+
+export interface PortalMediaUsageSnapshot {
+  plan: PortalPlan
+  exempt: boolean
+  storage: {
+    usedBytes: number
+    limitBytes: number | null
+    maxFileBytes: number
+    fileCount: number
+  }
+  aiVision: {
+    used: number
+    limit: number | null
+    remaining: number | null
+    month: string
+  }
+  photoblogAllowed: boolean
+}
+
+export async function getPortalMediaUsage(
+  payload: Payload,
+  opts: { tenantId: number | string; user: unknown },
+): Promise<PortalMediaUsageSnapshot> {
+  const plan = await resolveTenantPlan(payload, opts.tenantId)
+  const exempt = isQuotaExemptUser(opts.user)
+  const rawLimitBytes = MEDIA_STORAGE_LIMIT_BYTES[plan]
+  const rawVisionLimit = AI_VISION_MONTHLY_LIMIT[plan]
+  const m = monthKey()
+  const mKey = `vision-${m}`
+
+  let usedBytes = 0
+  let fileCount = 0
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pool = (payload.db as any)?.pool
+    if (pool?.query) {
+      const res = await pool.query(
+        `SELECT COALESCE(SUM(filesize), 0)::bigint AS used_bytes, COUNT(*)::int AS file_count FROM media WHERE tenant_id = $1`,
+        [Number(opts.tenantId)],
+      )
+      usedBytes = Number(res?.rows?.[0]?.used_bytes || 0)
+      fileCount = Number(res?.rows?.[0]?.file_count || 0)
+    }
+  } catch {
+    /* non-fatal */
+  }
+
+  const visionSetting = await getJsonSetting<{ count: number }>(
+    payload,
+    { entityName: 'MediaUsage', entityId: 'vision', tenantId: Number(opts.tenantId) },
+    mKey,
+  ).catch(() => null)
+  const visionUsed = Number(visionSetting?.count || 0)
+
+  const limitBytes = exempt || !Number.isFinite(rawLimitBytes) ? null : rawLimitBytes
+  const visionLimit = exempt || !Number.isFinite(rawVisionLimit) ? null : rawVisionLimit
+
+  return {
+    plan,
+    exempt,
+    storage: {
+      usedBytes,
+      limitBytes,
+      maxFileBytes: MAX_UPLOAD_FILE_BYTES[plan],
+      fileCount,
+    },
+    aiVision: {
+      used: visionUsed,
+      limit: visionLimit,
+      remaining: visionLimit == null ? null : Math.max(0, visionLimit - visionUsed),
+      month: m,
+    },
+    photoblogAllowed: exempt || portalCan(plan, 'photoblogCompiler'),
+  }
+}

@@ -27,6 +27,10 @@ export interface R2StorageStats {
   tenantBytes: number
   tenantFiles: number
   freeTierBytes: number
+  plan?: string
+  planLimitBytes?: number | null
+  aiVisionUsed?: number
+  aiVisionLimit?: number | null
 }
 
 interface MediaLibraryClientProps {
@@ -218,12 +222,29 @@ export function MediaLibraryClient({
               }}
             />
           </div>
-          <div className="mt-1.5 flex flex-wrap justify-between text-[11px] text-muted-foreground">
+          <div className="mt-1.5 flex flex-wrap justify-between gap-2 text-[11px] text-muted-foreground">
             <span>
               {storageStats.imageCount.toLocaleString()} images · {storageStats.videoCount.toLocaleString()} videos across {storageStats.totalFiles.toLocaleString()} total objects
             </span>
-            <span>
-              {((storageStats.totalBytes / storageStats.freeTierBytes) * 100).toFixed(1)}% of 10 GB free tier ($0 egress)
+            <span className="flex items-center gap-2">
+              {storageStats.plan && (
+                <span>
+                  Plan: <strong className="uppercase text-foreground">{storageStats.plan}</strong>
+                  {storageStats.planLimitBytes != null && ` (${formatBytes(storageStats.planLimitBytes)} cap)`}
+                </span>
+              )}
+              {typeof storageStats.aiVisionUsed === 'number' && (
+                <span>
+                  · AI Scans: <strong className="text-foreground">{storageStats.aiVisionUsed}</strong>
+                  {storageStats.aiVisionLimit != null ? ` / ${storageStats.aiVisionLimit}` : ' / ∞'}
+                </span>
+              )}
+              <Link
+                href="/dashboard/admin/settings?tab=plan"
+                className="font-medium text-primary hover:underline"
+              >
+                Manage Plan →
+              </Link>
             </span>
           </div>
         </div>

@@ -7,6 +7,8 @@ import { requirePortalManager } from '@/utilities/requirePortalManager'
 import type { MediaTypeFilter } from '@/components/MediaBrowser/MediaFilterBar'
 import { MediaLibraryClient, type R2StorageStats, type SerializedMediaDoc } from './MediaLibraryClient'
 import { usingR2 } from '@/utilities/mediaStorage'
+import { getPortalMediaUsage } from '@/utilities/mediaQuotas'
+import { headers as nextHeaders } from 'next/headers'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,11 +30,16 @@ export default async function DashboardMediaPage({
     rawType === 'image' || rawType === 'video' || rawType === 'document' ? rawType : 'all'
 
   const payload = await getPayload({ config: configPromise })
+  const reqHeaders = await nextHeaders()
+  const { user } = await payload.auth({ headers: reqHeaders }).catch(() => ({ user: null }))
   const { tenantId, tenantFilter } = await resolveTenantFromHeaders()
 
-  // Live Cloudflare R2 storage utilization (zero extra API keys — aggregated from Postgres media)
+  // Live Cloudflare R2 storage utilization + per-plan quota snapshot
   let storageStats: R2StorageStats | undefined
   try {
+    const usage = tenantId
+      ? await getPortalMediaUsage(payload, { tenantId, user }).catch(() => null)
+      : null
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const pool = (payload.db as any)?.pool
     if (pool?.query) {
@@ -63,6 +70,10 @@ export default async function DashboardMediaPage({
         tenantBytes: Number(t.tenant_bytes || 0),
         tenantFiles: Number(t.tenant_files || 0),
         freeTierBytes: 10 * 1024 * 1024 * 1024, // Cloudflare R2 10 GB permanent free tier
+        plan: usage?.plan,
+        planLimitBytes: usage?.storage.limitBytes ?? null,
+        aiVisionUsed: usage?.aiVision.used,
+        aiVisionLimit: usage?.aiVision.limit ?? null,
       }
     }
   } catch {
