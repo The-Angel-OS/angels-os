@@ -36,7 +36,7 @@ export const ADMIN_ONLY_TOOLS = new Set<string>([
   // observability & Oqtane ops
   'query_application_logs', 'connector_health_summary',
   'manage_scheduled_jobs', 'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
-  'broadcast_to_members',
+  'broadcast_to_members', 'compile_photoblog',
 ])
 
 function isPrivileged(roles?: string[]): boolean {
@@ -115,6 +115,7 @@ export const ADMIN_CORE_TOOL_NAMES = new Set<string>([
   'manage_portal_ops',
   'query_application_logs',
   'broadcast_to_members',
+  'compile_photoblog',
 ])
 
 /**

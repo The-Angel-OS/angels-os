@@ -349,6 +349,44 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       required: ['action', 'subject', 'body'],
     },
   },
+  {
+    name: 'compile_photoblog',
+    description:
+      'Compile non-receipt photos from a portal channel (default #photos, falling back to #media) within an optional time window into a new Draft Post with a native photo gallery, OR append those photos as a gallery section onto an existing Post. Automatically excludes receipts, fuel pumps, odometer shots, and CDL documents.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        topic: {
+          type: 'string',
+          description: 'Short description/topic for the photoblog (e.g. "Going to the dog park", "Clearwater sunset cruise").',
+        },
+        title: {
+          type: 'string',
+          description: 'Optional explicit title for the post or gallery section.',
+        },
+        channelSlug: {
+          type: 'string',
+          description: 'Source channel slug containing the photos (defaults to "photos").',
+        },
+        startIso: {
+          type: 'string',
+          description: 'Optional ISO-8601 start timestamp (e.g. "2026-12-06T15:00:00-05:00"). Defaults to start of today.',
+        },
+        endIso: {
+          type: 'string',
+          description: 'Optional ISO-8601 end timestamp (e.g. "2026-12-06T16:00:00-05:00"). Defaults to now.',
+        },
+        existingPostId: {
+          type: 'string',
+          description: 'Optional existing Post ID to append the photo gallery to instead of creating a new draft post.',
+        },
+        maxPhotos: {
+          type: 'number',
+          description: 'Max number of photos to include (1-40, default 20).',
+        },
+      },
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -371,6 +409,29 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'broadcast_to_members') {
     return handleBroadcastToMembers(payload, input, ctx)
+  }
+  if (toolName === 'compile_photoblog') {
+    const { compilePhotoblog } = await import('@/utilities/photoblogCompiler')
+    const res = await compilePhotoblog(payload, {
+      tenantId: ctx.tenantId ?? 1,
+      userId: ctx.userId,
+      channelSlug: typeof input.channelSlug === 'string' ? input.channelSlug : 'photos',
+      startIso: typeof input.startIso === 'string' ? input.startIso : undefined,
+      endIso: typeof input.endIso === 'string' ? input.endIso : undefined,
+      topic: typeof input.topic === 'string' ? input.topic : undefined,
+      title: typeof input.title === 'string' ? input.title : undefined,
+      existingPostId:
+        typeof input.existingPostId === 'string' || typeof input.existingPostId === 'number'
+          ? input.existingPostId
+          : undefined,
+      maxPhotos: typeof input.maxPhotos === 'number' ? input.maxPhotos : 20,
+    })
+    if (!res.ok) {
+      return `Could not compile photoblog: ${res.error || 'No matching photos found.'}`
+    }
+    return res.mode === 'appended_to_post'
+      ? `Appended ${res.photoCount} photo(s) from #${res.channelUsed} to post "${res.title}" (ID ${res.postId}). Review & publish at ${res.editUrl}`
+      : `Created draft photoblog "${res.title}" with ${res.photoCount} photo(s) from #${res.channelUsed} (ID ${res.postId}). Review & publish at ${res.editUrl}`
   }
   return null
 }

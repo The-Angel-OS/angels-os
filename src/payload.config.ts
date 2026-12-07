@@ -369,6 +369,7 @@ import { authVerifyOtpHandler } from '@/endpoints/auth-verify-otp'
 import { mediaR2UploadUrlHandler } from '@/endpoints/media-r2-upload-url'
 import { mediaR2RegisterHandler } from '@/endpoints/media-r2-register'
 import { mediaAutoRouteHandler } from '@/endpoints/media-auto-route'
+import { mediaCompilePhotoblogHandler } from '@/endpoints/media-compile-photoblog'
 import { authSocialUnlinkHandler } from '@/endpoints/auth-social-unlink'
 import { beneficiaryClaimHandler } from '@/endpoints/beneficiary-claim'
 import { federationMigrateHandler } from '@/endpoints/federation-migrate'
@@ -2484,6 +2485,11 @@ export default buildConfig({
       path: '/media-ops/auto-route',
       method: 'post',
       handler: mediaAutoRouteHandler,
+    },
+    {
+      path: '/media-ops/compile-photoblog',
+      method: 'post',
+      handler: mediaCompilePhotoblogHandler,
     },
     {
       path: '/auth/system-token',
