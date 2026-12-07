@@ -8,6 +8,7 @@ import type { PayloadHandler } from 'payload'
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { compilePhotoblog } from '@/utilities/photoblogCompiler'
+import { checkPhotoblogCapability } from '@/utilities/mediaQuotas'
 
 export const mediaCompilePhotoblogHandler: PayloadHandler = async (req) => {
   const { payload, headers } = req
@@ -29,6 +30,20 @@ export const mediaCompilePhotoblogHandler: PayloadHandler = async (req) => {
   const allowed = await canManagePortal(payload, user, tenantId)
   if (!allowed) {
     return Response.json({ ok: false, error: 'Portal manager permission required.' }, { status: 403 })
+  }
+
+  const cap = await checkPhotoblogCapability(payload, { tenantId, user })
+  if (!cap.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        requiredPlan: 'creator',
+        plan: cap.plan,
+        error: cap.error || 'Upgrade to Creator ($10/mo) to unlock the AI Photoblog Compiler.',
+      },
+      { status: 402 },
+    )
   }
 
   try {

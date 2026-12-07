@@ -31,15 +31,23 @@ export type PortalCapabilityKey =
   | 'customerAssistant'
   /** Selling memberships / recurring billing to their own customers. */
   | 'memberships'
+  /** AI Photoblog & Gallery Compiler (compiling #photos into Draft Posts). */
+  | 'photoblogCompiler'
 
 /** $10/mo Creator — unlocks the creator monetization & AI stack. */
-const CREATOR: PortalCapabilityKey[] = ['customDomain', 'memberships', 'customerAssistant']
+const CREATOR: PortalCapabilityKey[] = [
+  'customDomain',
+  'memberships',
+  'customerAssistant',
+  'photoblogCompiler',
+]
 
 /** $29/mo Pro & $79/mo Studio — adds white-label footer removal and CRM. */
 const PRO: PortalCapabilityKey[] = [
   'customDomain',
   'memberships',
   'customerAssistant',
+  'photoblogCompiler',
   'hideFooterCredit',
   'crm',
 ]
@@ -76,6 +84,39 @@ export const PORTAL_QUOTA: Record<PortalPlan, number> = {
 /** A person's allowance: the most generous plan they hold. No portals yet = free. */
 export function portalQuotaFor(plans: PortalPlan[]): number {
   return plans.reduce((max, p) => Math.max(max, PORTAL_QUOTA[p]), PORTAL_QUOTA.free)
+}
+
+const MB = 1024 * 1024
+const GB = 1024 * MB
+
+/** Per-portal Cloudflare R2 storage cap in bytes. */
+export const MEDIA_STORAGE_LIMIT_BYTES: Record<PortalPlan, number> = {
+  free: 100 * MB, // 100 MB (~400 compressed photos)
+  creator: 5 * GB, // 5 GB (~20,000 photos; ~$0.075/mo R2 cost)
+  site: 25 * GB, // 25 GB
+  business: 100 * GB, // 100 GB
+  agency: Number.POSITIVE_INFINITY,
+  demo: Number.POSITIVE_INFINITY,
+}
+
+/** Max single direct-upload file size per plan in bytes. */
+export const MAX_UPLOAD_FILE_BYTES: Record<PortalPlan, number> = {
+  free: 5 * MB,
+  creator: 25 * MB,
+  site: 50 * MB,
+  business: 100 * MB,
+  agency: 300 * MB,
+  demo: 300 * MB,
+}
+
+/** Monthly Gemini Vision auto-routing scans allowed per portal. */
+export const AI_VISION_MONTHLY_LIMIT: Record<PortalPlan, number> = {
+  free: 5, // Teaser taste on $0 Starter
+  creator: 300, // $10/mo Creator (~$0.05/mo Gemini Flash cost)
+  site: 1500, // $29/mo Pro
+  business: 5000, // $79/mo Studio
+  agency: Number.POSITIVE_INFINITY,
+  demo: Number.POSITIVE_INFINITY,
 }
 
 /**

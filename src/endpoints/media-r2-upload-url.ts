@@ -13,6 +13,8 @@ import crypto from 'crypto'
 import { presignR2Put, r2PublicUrl } from '@/utilities/r2Client'
 import { usingR2 } from '@/utilities/mediaStorage'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { checkMediaStorageQuota } from '@/utilities/mediaQuotas'
 
 const MAX_BYTES = 300 * 1024 * 1024 // 300 MB ceiling for a direct clip upload
 
@@ -60,6 +62,29 @@ export const mediaR2UploadUrlHandler: PayloadHandler = async (req) => {
   if (filesize <= 0) return Response.json({ error: 'filesize is required' }, { status: 400 })
   if (filesize > MAX_BYTES) {
     return Response.json({ error: `Too large — the direct-upload ceiling is ${Math.round(MAX_BYTES / 1024 / 1024)} MB.` }, { status: 413 })
+  }
+
+  // Enforce per-plan R2 storage cap & single-file limit BEFORE issuing a presigned PUT URL
+  const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
+  const rawTenantId = body.tenantId ?? body.tenant ?? headerTenantId ?? 1
+  const tenantId: number | string =
+    typeof rawTenantId === 'number' || typeof rawTenantId === 'string' ? rawTenantId : 1
+  const quota = await checkMediaStorageQuota(payload, {
+    tenantId,
+    user,
+    incomingBytes: filesize,
+  })
+  if (!quota.allowed) {
+    return Response.json(
+      {
+        error: quota.error || 'Storage quota exceeded.',
+        code: quota.code || 'STORAGE_QUOTA_EXCEEDED',
+        plan: quota.plan,
+        usedBytes: quota.usedBytes,
+        limitBytes: quota.limitBytes,
+      },
+      { status: quota.code === 'FILE_TOO_LARGE' ? 413 : 402 },
+    )
   }
 
   const key = safeKey(filename, mimeType)

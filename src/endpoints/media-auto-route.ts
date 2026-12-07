@@ -15,6 +15,7 @@ import type { Payload, PayloadHandler } from 'payload'
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
+import { consumeAiVisionQuota } from '@/utilities/mediaQuotas'
 
 export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'photo'
 
@@ -254,8 +255,16 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   const smartRouting = body.smartRouting !== false
   const deviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 60) : undefined
 
+  // Enforce monthly per-plan AI Vision quota + global daily safety circuit-breaker
+  let visionQuota: Awaited<ReturnType<typeof consumeAiVisionQuota>> | null = null
+  let aiAllowed = false
+  if (smartRouting && mediaDoc?.url && mediaDoc?.mimeType) {
+    visionQuota = await consumeAiVisionQuota(payload, { tenantId, user })
+    aiAllowed = visionQuota.allowed
+  }
+
   const triage: TriageResult =
-    (smartRouting && mediaDoc?.url && mediaDoc?.mimeType
+    (aiAllowed && mediaDoc?.url && mediaDoc?.mimeType
       ? await classifyImageWithGemini(String(mediaDoc.url), String(mediaDoc.mimeType))
       : null) ?? {
       kind: 'photo',
@@ -323,5 +332,17 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     messageId: (message as { id: number | string }).id,
     title: triage.title,
     extracted: triage.extracted ?? null,
+    ...(visionQuota
+      ? {
+          quota: {
+            plan: visionQuota.plan,
+            used: visionQuota.used,
+            limit: visionQuota.limit,
+            remaining: visionQuota.remaining,
+            aiSkippedForQuota: !visionQuota.allowed,
+            quotaNotice: visionQuota.error,
+          },
+        }
+      : {}),
   })
 }
