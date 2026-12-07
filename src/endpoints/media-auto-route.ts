@@ -249,7 +249,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     return Response.json({ ok: false, error: 'No space found for target portal' }, { status: 404 })
   }
 
-  const mediaChannelSlug = String(body.mediaChannelSlug || 'media').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'media'
+  const mediaChannelSlug = String(body.mediaChannelSlug || 'photos').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'photos'
   const receiptsChannelSlug = String(body.receiptsChannelSlug || 'receipts').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'receipts'
   const smartRouting = body.smartRouting !== false
   const deviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 60) : undefined
@@ -270,10 +270,10 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     tenantId,
     fallbackSpaceId: spaceId,
     slug: targetSlug,
-    name: isReceiptLike ? 'Receipts & Logs' : 'Media',
+    name: isReceiptLike ? 'Receipts & Logs' : 'Photos',
     description: isReceiptLike
       ? 'Private vault for auto-routed receipts, fuel pumps, odometer logs, and documents.'
-      : 'Synced camera photos and portal media inbox.',
+      : 'Auto-synced camera photos ready for sharing and photoblog drafts.',
   })
   const targetSpaceId = resolved.spaceId
 
