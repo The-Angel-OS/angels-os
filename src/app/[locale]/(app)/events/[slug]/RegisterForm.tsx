@@ -47,27 +47,39 @@ export function RegisterForm({
   useEffect(() => {
     if (paymentStatus === 'success' && paymentRef) {
       setStatus('submitting')
+      setErrorMessage('')
       fetch('/api/payment-ops/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: paymentRef }),
+        credentials: 'include',
+        body: JSON.stringify({
+          ref: paymentRef,
+          orderId: searchParams.get('orderId') || searchParams.get('token') || undefined,
+          transactionId: searchParams.get('transactionId') || undefined,
+          subscriptionId: searchParams.get('subscription_id') || undefined,
+        }),
       })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.ok) {
+        .then(async (res) => ({ ok: res.ok, data: await res.json().catch(() => ({})) }))
+        .then(({ ok, data }) => {
+          if (ok && data?.ok) {
             setStatus('success')
           } else {
-            setStatus('idle')
+            setStatus('error')
+            setErrorMessage(
+              data?.error ||
+                'Payment verification is still finalizing — please refresh this page in a moment.',
+            )
           }
         })
         .catch(() => {
-          setStatus('idle')
+          setStatus('error')
+          setErrorMessage('Network error verifying ticket payment. Please refresh this page.')
         })
     } else if (paymentStatus === 'canceled') {
       setStatus('error')
       setErrorMessage('Payment was canceled. You have not been charged.')
     }
-  }, [paymentStatus, paymentRef])
+  }, [paymentStatus, paymentRef, searchParams])
 
   const showModeSelector =
     locationType === 'hybrid' || locationType === 'virtual'

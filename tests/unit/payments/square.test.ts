@@ -90,6 +90,7 @@ describe('Square Provider', () => {
     const sent = JSON.parse(init.body as string)
     expect(sent.order.location_id).toBe('CON_LOC_1')
     expect(sent.checkout_options.app_fee_money).toEqual({ amount: 125, currency: 'USD' })
+    expect(sent.payment_note).toBe('ref:ref1234567890abcdef')
   })
 
   it('creates recurring subscription plan variation and quick_pay checkout link', async () => {

@@ -205,12 +205,14 @@ async function ensureSquareSubscriptionPlanVariation(
       object: {
         type: 'SUBSCRIPTION_PLAN',
         id: `#plan_${opts.planKey}`,
+        present_at_all_locations: true,
         subscription_plan_data: {
           name: opts.title.slice(0, 250),
           subscription_plan_variations: [
             {
               type: 'SUBSCRIPTION_PLAN_VARIATION',
               id: `#var_${opts.planKey}`,
+              present_at_all_locations: true,
               subscription_plan_variation_data: {
                 name: `${opts.title} (${cadence.toLowerCase()})`.slice(0, 250),
                 phases: [
@@ -332,6 +334,7 @@ export async function createSquareCheckout(
             }
           : {}),
       },
+      payment_note: `ref:${req.ref}`,
       ...(req.customerEmail ? { pre_populated_data: { buyer_email: req.customerEmail } } : {}),
     }
   }

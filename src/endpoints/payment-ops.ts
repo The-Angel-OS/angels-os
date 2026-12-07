@@ -84,6 +84,7 @@ async function userCanManageTenant(
         { user: { equals: req.user.id } },
         { tenant: { equals: tenantId } },
         { status: { equals: 'active' } },
+        { role: { in: ['tenant_admin', 'tenant_manager'] } },
       ],
     },
     limit: 1,
@@ -556,10 +557,16 @@ export const paypalWebhookHandler: PayloadHandler = async (req) => {
 // ── 6. Square Multi-Tenant OAuth Connect / Callback / Disconnect ─────────────
 
 const SQUARE_OAUTH_SCOPES = [
+  'PAYMENTS_READ',
   'PAYMENTS_WRITE',
+  'PAYMENTS_WRITE_ADDITIONAL_RECIPIENTS',
+  'ORDERS_READ',
   'ORDERS_WRITE',
+  'ITEMS_READ',
+  'ITEMS_WRITE',
   'CUSTOMERS_READ',
   'CUSTOMERS_WRITE',
+  'SUBSCRIPTIONS_READ',
   'SUBSCRIPTIONS_WRITE',
   'MERCHANT_PROFILE_READ',
 ].join(' ')
