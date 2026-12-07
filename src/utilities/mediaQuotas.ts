@@ -217,7 +217,7 @@ export async function checkPhotoblogCapability(
   opts: { tenantId: number | string; user: unknown },
 ): Promise<{ allowed: boolean; plan: PortalPlan; error?: string }> {
   const plan = await resolveTenantPlan(payload, opts.tenantId)
-  if (isQuotaExemptUser(opts.user) || portalCan(plan, 'photoblogCompiler')) {
+  if (isQuotaExemptUser(opts.user) || portalCan({ portalPlan: plan }, 'photoblogCompiler')) {
     return { allowed: true, plan }
   }
   return {
@@ -298,6 +298,6 @@ export async function getPortalMediaUsage(
       remaining: visionLimit == null ? null : Math.max(0, visionLimit - visionUsed),
       month: m,
     },
-    photoblogAllowed: exempt || portalCan(plan, 'photoblogCompiler'),
+    photoblogAllowed: exempt || portalCan({ portalPlan: plan }, 'photoblogCompiler'),
   }
 }
