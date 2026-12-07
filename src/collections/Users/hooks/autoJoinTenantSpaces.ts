@@ -83,7 +83,12 @@ export const autoJoinTenantSpaces: CollectionAfterChangeHook<User> = async ({
 
           if (existing.totalDocs > 0) continue // Already a member
 
-          // Create space membership
+          // Create space membership — preserve req.transactionID while satisfying
+          // @payloadcms/plugin-multi-tenant's tenant field filterOptions on public signup.
+          const systemReq = {
+            ...req,
+            user: { ...(req.user || {}), id: doc.id, roles: ['super_admin'] } as any,
+          }
           await payload.create({
             collection: 'space-memberships',
             data: {
@@ -94,7 +99,7 @@ export const autoJoinTenantSpaces: CollectionAfterChangeHook<User> = async ({
               joinedAt: new Date().toISOString(),
               tenant: tenantId,
             },
-            req,
+            req: systemReq,
             overrideAccess: true,
           })
 

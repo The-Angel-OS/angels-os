@@ -63,7 +63,15 @@ export const autoJoinSpaces: CollectionAfterChangeHook = async ({ doc, operation
 
         if (existing.totalDocs > 0) continue // Already a member
 
-        // Create space membership
+        // Create space membership — preserve req.transactionID while satisfying
+        // @payloadcms/plugin-multi-tenant's tenant field filterOptions when req.user
+        // is null (e.g. public POST /api/users signup). Without this, Payload throws
+        // ValidationError on `tenant` and calls killTransaction(req), silently
+        // rolling back the entire parent user signup transaction!
+        const systemReq = {
+          ...req,
+          user: { ...(req.user || {}), id: userId, roles: ['super_admin'] } as any,
+        }
         await payload.create({
           collection: 'space-memberships',
           data: {
@@ -75,7 +83,7 @@ export const autoJoinSpaces: CollectionAfterChangeHook = async ({ doc, operation
             tenant: tenantId as number,
           },
           overrideAccess: true,
-          req,
+          req: systemReq,
         })
 
         payload.logger.info(
