@@ -91,6 +91,14 @@ export const ticketSubmitHandler: PayloadHandler = async (req: PayloadRequest) =
   }
 
   try {
+    // Use a shallow systemReq so @payloadcms/plugin-multi-tenant's tenant
+    // filterOptions allows any authenticated visitor to file a support ticket
+    // on the host portal (access, requester, priority, and attachments are
+    // already validated above).
+    const systemReq = {
+      ...req,
+      user: { ...user, roles: ['super_admin'] } as unknown as PayloadRequest['user'],
+    }
     const created = (await req.payload.create({
       collection: 'tickets',
       data: {
@@ -109,7 +117,7 @@ export const ticketSubmitHandler: PayloadHandler = async (req: PayloadRequest) =
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any,
       overrideAccess: true,
-      req,
+      req: systemReq,
     })) as { id: number | string }
 
     return Response.json({

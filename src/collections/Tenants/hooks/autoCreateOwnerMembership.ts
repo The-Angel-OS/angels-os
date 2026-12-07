@@ -53,6 +53,14 @@ export const autoCreateOwnerMembership: CollectionAfterChangeHook = async ({
 
     if (existing.totalDocs > 0) return doc // Already linked
 
+    // Shallow systemReq preserves req.transactionID (so FKs see the uncommitted
+    // tenant row) while satisfying enforceManagedTenant & multi-tenant plugin
+    // filterOptions during self-serve first-portal creation by a non-admin user.
+    const systemReq = {
+      ...req,
+      user: { ...(req.user || {}), id: userId, roles: ['super_admin'] } as any,
+    }
+
     // Create tenant membership with tenant_admin role
     await payload.create({
       collection: 'tenant-memberships',
@@ -64,7 +72,7 @@ export const autoCreateOwnerMembership: CollectionAfterChangeHook = async ({
         joinedAt: new Date().toISOString(),
       },
       overrideAccess: true,
-      req,
+      req: systemReq,
     })
 
     payload.logger.info(
@@ -96,16 +104,12 @@ export const autoCreateOwnerMembership: CollectionAfterChangeHook = async ({
           siteName: doc.branding?.siteName || doc.name || 'Welcome',
           tagline: typeof doc.branding?.tagline === 'string' ? doc.branding.tagline : '',
         },
-        req,
+        systemReq,
       ),
     )
-    const navResult = await settle(createDefaultTenantNavigation(payload, doc.id, req))
-    // Pass `req` so ensureMainSpace's writes join this hook's transaction. (The
-    // actual empty-Community-space fix is the SYSTEM_ADMIN user sysOpts injects —
-    // multi-tenant relationship validation re-reads the target space and needs a
-    // privileged reader; the owner req.user here would also suffice for their own
-    // new tenant, but SYSTEM_ADMIN makes it uniform with the CRON heal path.)
-    const spaceResult = await settle(ensureMainSpace(payload, doc.id, doc.name, doc.slug, req))
+    const navResult = await settle(createDefaultTenantNavigation(payload, doc.id, systemReq))
+    // Pass `systemReq` so ensureMainSpace's writes join this hook's transaction.
+    const spaceResult = await settle(ensureMainSpace(payload, doc.id, doc.name, doc.slug, systemReq))
 
     if (pagesResult.status === 'fulfilled') {
       payload.logger.info(
@@ -156,7 +160,7 @@ export const autoCreateOwnerMembership: CollectionAfterChangeHook = async ({
               tenant: doc.id as number,
             } as any,
             overrideAccess: true,
-            req,
+            req: systemReq,
           })
         }
         const verb = spaceResult.value.created ? 'Created' : 'Found existing'

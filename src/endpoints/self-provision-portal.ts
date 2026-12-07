@@ -263,7 +263,10 @@ export const selfProvisionPortalHandler: PayloadHandler = async (req) => {
         networkVisible: false,
       },
       {
-        req,
+        req: {
+          ...req,
+          user: { ...user, roles: ['super_admin'] } as unknown as typeof req.user,
+        },
         actingUserId: user.id,
       },
     )
