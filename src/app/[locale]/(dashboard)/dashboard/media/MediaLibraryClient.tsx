@@ -18,6 +18,17 @@ export interface SerializedMediaDoc {
   height?: number | null
 }
 
+export interface R2StorageStats {
+  usingR2: boolean
+  totalBytes: number
+  totalFiles: number
+  imageCount: number
+  videoCount: number
+  tenantBytes: number
+  tenantFiles: number
+  freeTierBytes: number
+}
+
 interface MediaLibraryClientProps {
   initialDocs: SerializedMediaDoc[]
   initialTotalDocs: number
@@ -25,6 +36,13 @@ interface MediaLibraryClientProps {
   initialQuery: string
   initialType: MediaTypeFilter
   pageSize: number
+  storageStats?: R2StorageStats
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function toBrowserItem(doc: SerializedMediaDoc): MediaBrowserItem {
@@ -53,6 +71,7 @@ export function MediaLibraryClient({
   initialQuery,
   initialType,
   pageSize,
+  storageStats,
 }: MediaLibraryClientProps) {
   const [docs, setDocs] = useState<SerializedMediaDoc[]>(initialDocs)
   const [totalDocs, setTotalDocs] = useState(initialTotalDocs)
@@ -167,6 +186,48 @@ export function MediaLibraryClient({
           Upload
         </Link>
       </div>
+
+      {/* Live Cloudflare R2 Storage Meter */}
+      {storageStats && (
+        <div className="mb-5 rounded-lg border border-border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-medium">
+              <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+              <span>{storageStats.usingR2 ? 'Cloudflare R2 Storage' : 'Media Storage'}</span>
+              <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
+                Auto-cleanup on delete ✓
+              </span>
+            </div>
+            <div className="font-mono text-muted-foreground">
+              This portal: <strong className="text-foreground">{formatBytes(storageStats.tenantBytes)}</strong> ({storageStats.tenantFiles} files)
+              {' · '}
+              Platform: <strong className="text-foreground">{formatBytes(storageStats.totalBytes)}</strong> / 10 GB free
+            </div>
+          </div>
+          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={`h-full rounded-full transition-all ${
+                storageStats.totalBytes / storageStats.freeTierBytes > 0.9
+                  ? 'bg-red-500'
+                  : storageStats.totalBytes / storageStats.freeTierBytes > 0.7
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
+              }`}
+              style={{
+                width: `${Math.min(100, Math.max(1, (storageStats.totalBytes / storageStats.freeTierBytes) * 100))}%`,
+              }}
+            />
+          </div>
+          <div className="mt-1.5 flex flex-wrap justify-between text-[11px] text-muted-foreground">
+            <span>
+              {storageStats.imageCount.toLocaleString()} images · {storageStats.videoCount.toLocaleString()} videos across {storageStats.totalFiles.toLocaleString()} total objects
+            </span>
+            <span>
+              {((storageStats.totalBytes / storageStats.freeTierBytes) * 100).toFixed(1)}% of 10 GB free tier ($0 egress)
+            </span>
+          </div>
+        </div>
+      )}
 
       <MediaFilterBar
         query={query}

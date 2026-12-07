@@ -368,6 +368,7 @@ import { authRequestOtpHandler } from '@/endpoints/auth-request-otp'
 import { authVerifyOtpHandler } from '@/endpoints/auth-verify-otp'
 import { mediaR2UploadUrlHandler } from '@/endpoints/media-r2-upload-url'
 import { mediaR2RegisterHandler } from '@/endpoints/media-r2-register'
+import { mediaAutoRouteHandler } from '@/endpoints/media-auto-route'
 import { authSocialUnlinkHandler } from '@/endpoints/auth-social-unlink'
 import { beneficiaryClaimHandler } from '@/endpoints/beneficiary-claim'
 import { federationMigrateHandler } from '@/endpoints/federation-migrate'
@@ -2478,6 +2479,11 @@ export default buildConfig({
       path: '/media-ops/r2-register',
       method: 'post',
       handler: mediaR2RegisterHandler,
+    },
+    {
+      path: '/media-ops/auto-route',
+      method: 'post',
+      handler: mediaAutoRouteHandler,
     },
     {
       path: '/auth/system-token',

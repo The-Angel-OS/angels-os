@@ -5,7 +5,8 @@ import configPromise from '@payload-config'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import type { MediaTypeFilter } from '@/components/MediaBrowser/MediaFilterBar'
-import { MediaLibraryClient, type SerializedMediaDoc } from './MediaLibraryClient'
+import { MediaLibraryClient, type R2StorageStats, type SerializedMediaDoc } from './MediaLibraryClient'
+import { usingR2 } from '@/utilities/mediaStorage'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +28,46 @@ export default async function DashboardMediaPage({
     rawType === 'image' || rawType === 'video' || rawType === 'document' ? rawType : 'all'
 
   const payload = await getPayload({ config: configPromise })
-  const { tenantFilter } = await resolveTenantFromHeaders()
+  const { tenantId, tenantFilter } = await resolveTenantFromHeaders()
+
+  // Live Cloudflare R2 storage utilization (zero extra API keys — aggregated from Postgres media)
+  let storageStats: R2StorageStats | undefined
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pool = (payload.db as any)?.pool
+    if (pool?.query) {
+      const [globalRes, tenantRes] = await Promise.all([
+        pool.query(`
+          SELECT
+            COALESCE(SUM(filesize), 0)::bigint AS total_bytes,
+            COUNT(*)::int AS total_files,
+            COUNT(*) FILTER (WHERE mime_type LIKE 'image/%')::int AS image_count,
+            COUNT(*) FILTER (WHERE mime_type LIKE 'video/%')::int AS video_count
+          FROM media
+        `),
+        tenantId
+          ? pool.query(
+              `SELECT COALESCE(SUM(filesize), 0)::bigint AS tenant_bytes, COUNT(*)::int AS tenant_files FROM media WHERE tenant_id = $1`,
+              [Number(tenantId)],
+            )
+          : Promise.resolve({ rows: [{ tenant_bytes: 0, tenant_files: 0 }] }),
+      ])
+      const g = globalRes?.rows?.[0] || {}
+      const t = tenantRes?.rows?.[0] || {}
+      storageStats = {
+        usingR2,
+        totalBytes: Number(g.total_bytes || 0),
+        totalFiles: Number(g.total_files || 0),
+        imageCount: Number(g.image_count || 0),
+        videoCount: Number(g.video_count || 0),
+        tenantBytes: Number(t.tenant_bytes || 0),
+        tenantFiles: Number(t.tenant_files || 0),
+        freeTierBytes: 10 * 1024 * 1024 * 1024, // Cloudflare R2 10 GB permanent free tier
+      }
+    }
+  } catch {
+    /* non-fatal */
+  }
 
   const and: Where[] = [tenantFilter as Where]
   if (type === 'image') and.push({ mimeType: { like: 'image/' } })
@@ -67,6 +107,7 @@ export default async function DashboardMediaPage({
       initialQuery={q}
       initialType={type}
       pageSize={PAGE_SIZE}
+      storageStats={storageStats}
     />
   )
 }

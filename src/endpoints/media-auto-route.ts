@@ -1,0 +1,317 @@
+/**
+ * POST /api/media-ops/auto-route
+ *
+ * Smart Camera Auto-Sync router for Nimue & web uploads.
+ * Given an uploaded Media doc (already stored in R2 via /api/media-ops/r2-register):
+ *   1. Verifies the caller is authenticated and authorized to post to the target portal.
+ *   2. Optionally runs Gemini Flash Vision to classify the photo:
+ *        - receipt | fuel_pump | odometer | cdl_doc → routed to `#receipts` (auto-created if missing)
+ *        - photo (everyday / scenic / travel)       → routed to `#media` (auto-created if missing)
+ *   3. Extracts structured fields (vendor, total, gallons, pricePerGallon, odometerMiles, date, state)
+ *      and posts the photo + clean summary directly into the target channel.
+ *   4. Fail-soft: if Gemini is unavailable or times out, routes safely to `#media` so no photo is lost.
+ */
+import type { Payload, PayloadHandler } from 'payload'
+import { canManagePortal } from '@/utilities/canManagePortal'
+import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { applyRateLimit } from '@/utilities/apiRateLimiter'
+
+export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'photo'
+
+export interface TriageResult {
+  kind: AutoRouteKind
+  title: string
+  caption: string
+  extracted?: {
+    vendor?: string
+    date?: string
+    total?: string
+    gallons?: string
+    pricePerGallon?: string
+    odometerMiles?: string
+    state?: string
+    category?: string
+  }
+}
+
+const RECEIPT_KINDS = new Set<AutoRouteKind>(['receipt', 'fuel_pump', 'odometer', 'cdl_doc'])
+
+async function classifyImageWithGemini(imageUrl: string, mimeType: string): Promise<TriageResult | null> {
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (!apiKey || !imageUrl || !mimeType.startsWith('image/')) return null
+
+  try {
+    const imgRes = await fetch(imageUrl, { signal: AbortSignal.timeout(12_000) })
+    if (!imgRes.ok) return null
+    const buf = Buffer.from(await imgRes.arrayBuffer())
+    // Skip huge raw files (>8 MB) to keep latency low
+    if (buf.byteLength === 0 || buf.byteLength > 8 * 1024 * 1024) return null
+    const base64 = buf.toString('base64')
+
+    const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+    const prompt = `Classify this mobile camera photo and return STRICT JSON only (no markdown fences):
+{
+  "kind": "receipt" | "fuel_pump" | "odometer" | "cdl_doc" | "photo",
+  "title": "short 3-7 word title",
+  "caption": "1 concise sentence describing what is shown",
+  "extracted": {
+    "vendor": "store or fuel station name if visible",
+    "date": "YYYY-MM-DD if visible",
+    "total": "$XX.XX if visible",
+    "gallons": "XX.XXX gal if fuel pump/receipt",
+    "pricePerGallon": "$X.XXX/gal if visible",
+    "odometerMiles": "integer mileage if dashboard odometer",
+    "state": "2-letter US state if visible",
+    "category": "Fuel | Groceries | Dining | Maintenance | Lodging | Supplies | Mileage | CDL | Travel"
+  }
+}
+Rules:
+- Use "receipt" for store/restaurant/fuel/hotel paper or screen receipts and invoices.
+- Use "fuel_pump" for gas/diesel pump displays showing gallons and dollar amount.
+- Use "odometer" for vehicle dashboard odometer / trip meter photos.
+- Use "cdl_doc" for bills of lading (BOL), scale tickets, logbooks, or DOT/CDL inspection sheets.
+- Use "photo" for all normal photography (scenery, people, pets, vehicles, travel moments).
+- Omit any keys in "extracted" that are not clearly visible.`
+
+    const geminiRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mimeType, data: base64 } },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 400,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(18_000),
+      },
+    )
+    if (!geminiRes.ok) return null
+    const json = (await geminiRes.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
+    if (!text) return null
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()
+    const parsed = JSON.parse(cleaned) as Partial<TriageResult>
+    const validKinds: AutoRouteKind[] = ['receipt', 'fuel_pump', 'odometer', 'cdl_doc', 'photo']
+    const kind: AutoRouteKind = validKinds.includes(parsed.kind as AutoRouteKind)
+      ? (parsed.kind as AutoRouteKind)
+      : 'photo'
+    return {
+      kind,
+      title: String(parsed.title || (kind === 'photo' ? 'Camera Photo' : 'Receipt / Log')).slice(0, 120),
+      caption: String(parsed.caption || '').slice(0, 300),
+      extracted: parsed.extracted && typeof parsed.extracted === 'object' ? parsed.extracted : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function ensureTargetChannel(
+  payload: Payload,
+  opts: { tenantId: number | string; spaceId: number | string; slug: string; name: string; description: string },
+): Promise<string> {
+  const existing = await payload.find({
+    collection: 'channels' as any,
+    where: {
+      and: [
+        { space: { equals: opts.spaceId } },
+        { slug: { equals: opts.slug } },
+      ],
+    },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  if (existing.docs?.length) return opts.slug
+
+  await payload.create({
+    collection: 'channels' as any,
+    data: {
+      name: opts.name,
+      slug: opts.slug,
+      description: opts.description,
+      type: 'general',
+      space: Number(opts.spaceId),
+      tenant: Number(opts.tenantId),
+    } as never,
+    overrideAccess: true,
+  })
+  return opts.slug
+}
+
+function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): string {
+  const badge: Record<AutoRouteKind, string> = {
+    receipt: '🧾 **Receipt**',
+    fuel_pump: '⛽ **Fuel Pump**',
+    odometer: '🛣️ **Odometer**',
+    cdl_doc: '🚛 **CDL / Logistics Doc**',
+    photo: '📷 **Photo**',
+  }
+  const lines: string[] = [`${badge[triage.kind]} — ${triage.title}`]
+  if (triage.caption) lines.push(triage.caption)
+  const ex = triage.extracted
+  if (ex) {
+    const kv: string[] = []
+    if (ex.vendor) kv.push(`**Vendor:** ${ex.vendor}`)
+    if (ex.total) kv.push(`**Total:** ${ex.total}`)
+    if (ex.gallons) kv.push(`**Gallons:** ${ex.gallons}`)
+    if (ex.pricePerGallon) kv.push(`**Rate:** ${ex.pricePerGallon}`)
+    if (ex.odometerMiles) kv.push(`**Odometer:** ${ex.odometerMiles} mi`)
+    if (ex.date) kv.push(`**Date:** ${ex.date}`)
+    if (ex.state) kv.push(`**State:** ${ex.state}`)
+    if (ex.category) kv.push(`**Category:** ${ex.category}`)
+    if (kv.length) lines.push(kv.join(' · '))
+  }
+  if (deviceLabel) lines.push(`_Synced from ${deviceLabel}_`)
+  return lines.join('\n')
+}
+
+export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
+  const { payload, headers } = req
+  const { user } = await payload.auth({ headers })
+  if (!user) return Response.json({ ok: false, error: 'Not authenticated' }, { status: 401 })
+
+  const rateLimited = applyRateLimit(req, 'default')
+  if (rateLimited) return rateLimited
+
+  let body: Record<string, unknown> = {}
+  try {
+    body = (req.data as Record<string, unknown>) ?? ((await (req as unknown as Request).json()) as Record<string, unknown>)
+  } catch {
+    return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
+  }
+
+  const mediaId = body.mediaId
+  if (!mediaId) {
+    return Response.json({ ok: false, error: 'mediaId is required' }, { status: 400 })
+  }
+
+  const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
+  const tenantId = body.tenantId ?? headerTenantId ?? 1
+
+  const allowed = await canManagePortal(payload, user, tenantId)
+  if (!allowed) {
+    return Response.json(
+      { ok: false, error: 'Portal owner/manager standing required for camera auto-sync.' },
+      { status: 403 },
+    )
+  }
+
+  // Load media doc
+  let mediaDoc: any = null
+  try {
+    mediaDoc = await payload.findByID({
+      collection: 'media',
+      id: mediaId as number | string,
+      depth: 0,
+      overrideAccess: true,
+    })
+  } catch {
+    return Response.json({ ok: false, error: 'Media item not found' }, { status: 404 })
+  }
+
+  // Resolve target Space (explicit spaceId or portal's main space)
+  let spaceId = body.spaceId as number | string | undefined
+  if (!spaceId) {
+    const spacesRes = await payload.find({
+      collection: 'spaces' as any,
+      where: { tenant: { equals: Number(tenantId) } },
+      sort: '-isMain,createdAt',
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    spaceId = spacesRes.docs?.[0]?.id
+  }
+  if (!spaceId) {
+    return Response.json({ ok: false, error: 'No space found for target portal' }, { status: 404 })
+  }
+
+  const mediaChannelSlug = String(body.mediaChannelSlug || 'media').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'media'
+  const receiptsChannelSlug = String(body.receiptsChannelSlug || 'receipts').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'receipts'
+  const smartRouting = body.smartRouting !== false
+  const deviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 60) : undefined
+
+  const triage: TriageResult =
+    (smartRouting && mediaDoc?.url && mediaDoc?.mimeType
+      ? await classifyImageWithGemini(String(mediaDoc.url), String(mediaDoc.mimeType))
+      : null) ?? {
+      kind: 'photo',
+      title: String(mediaDoc?.alt || mediaDoc?.filename || 'Camera Photo'),
+      caption: '',
+    }
+
+  const isReceiptLike = RECEIPT_KINDS.has(triage.kind)
+  const targetSlug = isReceiptLike ? receiptsChannelSlug : mediaChannelSlug
+
+  await ensureTargetChannel(payload, {
+    tenantId,
+    spaceId,
+    slug: targetSlug,
+    name: isReceiptLike ? 'Receipts & Logs' : 'Media',
+    description: isReceiptLike
+      ? 'Private vault for auto-routed receipts, fuel pumps, odometer logs, and documents.'
+      : 'Synced camera photos and portal media inbox.',
+  })
+
+  // Enrich media.alt with Gemini's human-readable title if alt was just a filename
+  if (triage.title && (!mediaDoc.alt || mediaDoc.alt === mediaDoc.filename)) {
+    await payload
+      .update({
+        collection: 'media',
+        id: mediaDoc.id,
+        data: { alt: triage.title } as never,
+        overrideAccess: true,
+      })
+      .catch(() => {})
+  }
+
+  const text = formatMessageMarkdown(triage, deviceLabel)
+
+  const message = await payload.create({
+    collection: 'messages' as any,
+    data: {
+      space: Number(spaceId),
+      channel: targetSlug,
+      author: user.id,
+      tenant: Number(tenantId),
+      messageType: 'user',
+      content: {
+        type: 'text',
+        text,
+        metadata: {
+          autoRouted: true,
+          kind: triage.kind,
+          extracted: triage.extracted ?? null,
+          mediaId: mediaDoc.id,
+          mediaUrl: mediaDoc.url,
+        },
+      },
+      attachments: [{ media: mediaDoc.id, caption: triage.title }],
+    } as never,
+    overrideAccess: true,
+  })
+
+  return Response.json({
+    ok: true,
+    kind: triage.kind,
+    channel: targetSlug,
+    spaceId,
+    messageId: (message as { id: number | string }).id,
+    title: triage.title,
+    extracted: triage.extracted ?? null,
+  })
+}
