@@ -9,6 +9,7 @@ import {
 } from '@/utilities/videoMeta'
 import {
   buildAiHarvesterFilter,
+  interleaveCandidatesRoundRobin,
   normalizeHarvesterConfig,
   parseDescriptionClips,
 } from '@/lib/youtube/videoHarvester'
@@ -112,5 +113,20 @@ describe('Track 1 — Video Duration, Clip Pointers & Harvester', () => {
     expect(job).toBeDefined()
     expect(job?.defaultIntervalMinutes).toBe(1440)
     expect(job?.endpointPath).toBe('/api/harvester-ops/cron')
+  })
+
+  it('interleaves candidates round-robin with maxPerChannelPerRun fair-share cap', () => {
+    const raw = [
+      { id: 'ben-1', channelId: 'UC_BEN', publishedAt: '2026-12-07T10:00:00Z' },
+      { id: 'ben-2', channelId: 'UC_BEN', publishedAt: '2026-12-07T15:00:00Z' },
+      { id: 'ben-3', channelId: 'UC_BEN', publishedAt: '2026-12-07T12:00:00Z' },
+      { id: 'barry-1', channelId: 'UC_BARRY', publishedAt: '2026-12-07T14:00:00Z' },
+      { id: 'casper-1', channelId: 'UC_CASPER', publishedAt: '2026-12-07T13:00:00Z' },
+    ]
+    const cap1 = interleaveCandidatesRoundRobin(raw, 1)
+    expect(cap1.map((c) => c.id)).toEqual(['ben-2', 'barry-1', 'casper-1'])
+
+    const cap2 = interleaveCandidatesRoundRobin(raw, 2)
+    expect(cap2.map((c) => c.id)).toEqual(['ben-2', 'barry-1', 'casper-1', 'ben-3'])
   })
 })

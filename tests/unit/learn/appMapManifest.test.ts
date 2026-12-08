@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import {
+  APP_MAP_ENTRIES,
+  APP_MAP_SECTIONS,
+  exportAppMapAsMarkdown,
+  filterAppMapEntries,
+} from '@/lib/learn/appMapManifest'
+
+describe('Dashboard 1-to-1 Application Map Manifest (/dashboard/learn)', () => {
+  it('defines unique IDs and complete anatomy metadata on every entry', () => {
+    const ids = new Set<string>()
+    for (const entry of APP_MAP_ENTRIES) {
+      expect(ids.has(entry.id)).toBe(false)
+      ids.add(entry.id)
+      expect(entry.route.startsWith('/')).toBe(true)
+      expect(entry.screenshotPath.startsWith('/docs/screenshots/')).toBe(true)
+      expect(entry.roles.length).toBeGreaterThan(0)
+      expect(entry.manages.length).toBeGreaterThan(0)
+      expect(entry.events.length).toBeGreaterThan(0)
+      expect(entry.logsTo.length).toBeGreaterThan(0)
+      expect(entry.testSuites.length).toBeGreaterThan(0)
+    }
+    expect(APP_MAP_SECTIONS.length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('hides super_admin Platform Ops entries unless includePlatformOps is true', () => {
+    const creatorView = filterAppMapEntries({ includePlatformOps: false })
+    const adminView = filterAppMapEntries({ includePlatformOps: true })
+    expect(creatorView.some((e) => e.superAdminOnly)).toBe(false)
+    expect(adminView.some((e) => e.superAdminOnly)).toBe(true)
+    expect(adminView.length).toBeGreaterThan(creatorView.length)
+  })
+
+  it('filters across title, route, events, logs, and testSuites', () => {
+    const harvesterHits = filterAppMapEntries({ query: 'harvester-log', includePlatformOps: true })
+    expect(harvesterHits.some((e) => e.id === 'content-posts')).toBe(true)
+  })
+
+  it('exports clean markdown meta-layer including Guarded By Tests', () => {
+    const md = exportAppMapAsMarkdown(APP_MAP_ENTRIES.slice(0, 2))
+    expect(md).toContain('# Angel OS — 1-to-1 Dashboard & Application Map')
+    expect(md).toContain('**Guarded By Tests:**')
+  })
+})

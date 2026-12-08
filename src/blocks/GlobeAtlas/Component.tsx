@@ -1,6 +1,7 @@
 import React from 'react'
 import { OldWorldAtlas } from '@/components/OldWorldAtlas'
 import { UAPGlobeAtlas } from '@/components/UAPGlobeAtlas'
+import { DailyPrecisBanner } from '@/components/DailyPrecisBanner'
 import { NDEGlobeAtlas } from '@/components/NDEGlobeAtlas'
 
 export interface GlobeAtlasBlockProps {
@@ -34,6 +35,7 @@ export const GlobeAtlasBlockComponent: React.FC<GlobeAtlasBlockProps> = ({
   if (mode === 'uap') {
     return (
       <section className="container my-8">
+        <DailyPrecisBanner tenantSlug="uap" />
         <UAPGlobeAtlas />
       </section>
     )

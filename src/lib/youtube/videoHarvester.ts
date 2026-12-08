@@ -64,6 +64,7 @@ export interface HarvesterConfig {
   excludeKeywords: string[]
   defaultCategory: string
   maxVideosPerRun: number
+  maxPerChannelPerRun: number
   maxDurationSeconds?: number | null
   lookbackHours: number
   publishStatus: 'draft' | 'published'
@@ -107,6 +108,7 @@ export const DEFAULT_UAP_HARVESTER_CONFIG: HarvesterConfig = {
   excludeKeywords: ['trailer', 'gameplay', 'fortnite', 'minecraft', 'prank', 'parody'],
   defaultCategory: 'UAP Clips',
   maxVideosPerRun: 6,
+  maxPerChannelPerRun: 1,
   maxDurationSeconds: 2700,
   lookbackHours: 48,
   publishStatus: 'published',
@@ -160,6 +162,7 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
         ? obj.defaultCategory.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.defaultCategory,
     maxVideosPerRun: Math.max(1, Math.min(15, Number(obj.maxVideosPerRun) || 6)),
+    maxPerChannelPerRun: Math.max(1, Math.min(5, Number(obj.maxPerChannelPerRun) || 1)),
     maxDurationSeconds:
       obj.maxDurationSeconds === null
         ? null
@@ -766,6 +769,44 @@ interface HarvestedItemSummary {
   clipCount: number
 }
 
+/**
+ * Interleaves candidate videos round-robin across channels (newest-first per channel)
+ * and enforces a per-channel fair-share cap so no single prolific channel hogs all
+ * slots in a daily harvest.
+ */
+export function interleaveCandidatesRoundRobin<
+  T extends { channelId: string; publishedAt?: string },
+>(candidates: T[], maxPerChannel: number): T[] {
+  const cap = Math.max(1, Math.floor(maxPerChannel || 1))
+  const byChannel = new Map<string, T[]>()
+  for (const item of candidates) {
+    const key = item.channelId || 'unknown'
+    const list = byChannel.get(key) || []
+    list.push(item)
+    byChannel.set(key, list)
+  }
+
+  for (const list of byChannel.values()) {
+    list.sort((a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''))
+  }
+
+  const queues = Array.from(byChannel.values()).map((list) => list.slice(0, cap))
+  const result: T[] = []
+  let round = 0
+  let added = true
+  while (added) {
+    added = false
+    for (const q of queues) {
+      if (round < q.length) {
+        result.push(q[round]!)
+        added = true
+      }
+    }
+    round++
+  }
+  return result
+}
+
 export async function runVideoHarvesterForTenant(
   payload: Payload,
   tenantId: number | string,
@@ -838,12 +879,13 @@ export async function runVideoHarvesterForTenant(
     }
   }
 
-  // Filter out negative keywords
+  // Filter out negative keywords and interleave round-robin across channels
   const excludeLower = config.excludeKeywords.map((k) => k.toLowerCase())
-  const candidates = Array.from(candidateMap.values()).filter((c) => {
+  const filteredCandidates = Array.from(candidateMap.values()).filter((c) => {
     const hay = `${c.title} ${c.channelTitle}`.toLowerCase()
     return !excludeLower.some((neg) => neg && hay.includes(neg))
   })
+  const candidates = interleaveCandidatesRoundRobin(filteredCandidates, config.maxPerChannelPerRun)
 
   // 2. Batch-fetch video details (duration + full description) in 1 quota unit
   const detailsMap = await fetchYouTubeVideosBatch(
