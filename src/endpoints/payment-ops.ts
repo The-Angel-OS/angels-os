@@ -330,6 +330,8 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
 
 export const paymentConfirmHandler: PayloadHandler = async (req) => {
   const { payload } = req
+  const denied = applyRateLimit(req, 'orders')
+  if (denied) return denied
   let body: Record<string, unknown> = {}
   try {
     body = (await (req as Request).json()) as Record<string, unknown>
@@ -435,7 +437,14 @@ export const squareWebhookHandler: PayloadHandler = async (req) => {
   }
 
   const sig = req.headers?.get?.('x-square-hmacsha256-signature')
-  const webhookKey = getPlatformSquareEnv().webhookSignatureKey
+  const sqEnv = getPlatformSquareEnv()
+  const webhookKey = sqEnv.webhookSignatureKey
+  if (!webhookKey && (process.env.NODE_ENV === 'production' || sqEnv.environment === 'production')) {
+    return Response.json(
+      { error: 'Square webhook signature verification is not configured.' },
+      { status: 503 },
+    )
+  }
   if (webhookKey) {
     const canonicalUrl = `${getServerSideURL()}/api/payment-ops/webhooks/square`
     const requestUrl = `${resolveOriginFromReq(req)}/api/payment-ops/webhooks/square`

@@ -196,15 +196,20 @@ async function fulfillPortalPlan(
   if (tenant?.portalPlan === 'demo') return
 
   const live = verified.verified || verified.status === 'active' || verified.status === 'completed'
-  const nextPlan =
+  let nextPlan: string | null = null
+  if (
     live &&
     (intent.portalPlan === 'creator' ||
       intent.portalPlan === 'site' ||
       intent.portalPlan === 'business')
-      ? intent.portalPlan
-      : 'free'
+  ) {
+    nextPlan = intent.portalPlan
+  } else if (verified.status === 'canceled') {
+    nextPlan = 'free'
+  }
 
-  if (tenant?.portalPlan === nextPlan) return
+  // Never downgrade an existing paid portal on a failed/pending upgrade attempt.
+  if (!nextPlan || tenant?.portalPlan === nextPlan) return
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (payload.update as any)({

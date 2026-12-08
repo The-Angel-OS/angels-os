@@ -18,9 +18,12 @@ import type { PayloadHandler } from 'payload'
 import { resolveEmailSender } from '@/utilities/resolveEmailSender'
 import { getServerSideURL } from '@/utilities/getURL'
 import { logError } from '@/utilities/logError'
+import { getJsonSetting, setJsonSetting } from '@/utilities/settingService'
 
-/** Per-tick cap. With the heartbeat at ~5 min this drains ~600/hour. */
+/** Per-tick cap. Bounded so each heartbeat finishes cleanly. */
 const BATCH = 50
+/** Per-tenant daily warmup cap (default 40/day for clean Gmail/domain deliverability). */
+const DAILY_CAP_DEFAULT = Math.max(1, Number(process.env.SEQUENCE_DAILY_CAP || 40) || 40)
 /** Consecutive failures before we stop rather than retry a dead address forever. */
 const MAX_FAILURES = 3
 
@@ -40,8 +43,12 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
   }
 
   const now = new Date()
+  const dayKey = `day-${now.toISOString().slice(0, 10)}`
+  const dailySentByTenant = new Map<string, number>()
   let sent = 0
   let stopped = 0
+  let skippedPaused = 0
+  let capped = 0
   let failed = 0
 
   try {
@@ -87,8 +94,13 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
         } as any)
       }
 
-      // Ran out of steps, sequence switched off, or the contact opted out.
-      if (!step || enrollment.sequence?.isActive === false) {
+      // Sequence paused — leave enrollment active so resuming starts cleanly.
+      if (enrollment.sequence?.isActive === false) {
+        skippedPaused++
+        continue
+      }
+      // Ran out of steps, or the contact opted out.
+      if (!step) {
         await finish('completed')
         stopped++
         continue
@@ -101,6 +113,23 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
 
       const tenantId =
         typeof enrollment.tenant === 'object' ? enrollment.tenant?.id : enrollment.tenant
+      const tenantKey = String(tenantId ?? 'global')
+
+      // Daily warmup pacing cap (default 40/day per tenant via SettingService)
+      let sentToday = dailySentByTenant.get(tenantKey)
+      if (sentToday === undefined) {
+        const rec = await getJsonSetting<{ count: number }>(
+          payload,
+          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : null },
+          dayKey,
+        ).catch(() => null)
+        sentToday = Number(rec?.count || 0)
+        dailySentByTenant.set(tenantKey, sentToday)
+      }
+      if (sentToday >= DAILY_CAP_DEFAULT) {
+        capped++
+        continue
+      }
 
       try {
         const sender = await resolveEmailSender(payload, tenantId as number | string)
@@ -147,6 +176,14 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
         } as any)
 
         sent++
+        const nextDailyCount = (dailySentByTenant.get(tenantKey) || 0) + 1
+        dailySentByTenant.set(tenantKey, nextDailyCount)
+        await setJsonSetting(
+          payload,
+          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : null },
+          dayKey,
+          { count: nextDailyCount, updatedAt: now.toISOString() },
+        ).catch(() => {})
       } catch (err) {
         failed++
         const failures = (enrollment.sendFailures || 0) + 1
@@ -175,7 +212,16 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
       }
     }
 
-    return Response.json({ ok: true, sent, stopped, failed, considered: due.docs.length })
+    return Response.json({
+      ok: true,
+      sent,
+      stopped,
+      skippedPaused,
+      capped,
+      dailyCap: DAILY_CAP_DEFAULT,
+      failed,
+      considered: due.docs.length,
+    })
   } catch (err) {
     void logError({
       level: 'error',

@@ -313,6 +313,7 @@ import {
   squareDisconnectHandler,
   paymentSetupDiagnosticsHandler,
 } from '@/endpoints/payment-ops'
+import { iapWebhookHandler } from '@/endpoints/iap-webhook'
 import { stripeConnectOnboardHandler } from '@/endpoints/stripe-connect-onboard'
 import { stripeConnectCallbackHandler } from '@/endpoints/stripe-connect-callback'
 import { stripeConnectDashboardHandler } from '@/endpoints/stripe-connect-dashboard'
@@ -2099,6 +2100,11 @@ export default buildConfig({
       path: '/payment-ops/setup',
       method: 'post',
       handler: paymentSetupDiagnosticsHandler,
+    },
+    {
+      path: '/payment-ops/iap-webhook',
+      method: 'post',
+      handler: iapWebhookHandler,
     },
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──
