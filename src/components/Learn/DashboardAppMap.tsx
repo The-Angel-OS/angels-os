@@ -25,6 +25,8 @@ import {
 import {
   APP_MAP_ENTRIES,
   APP_MAP_SECTIONS,
+  APP_MAP_UPDATED_AT,
+  APP_MAP_VERSION,
   exportAppMapAsMarkdown,
   filterAppMapEntries,
   type AppMapEntry,
@@ -188,7 +190,7 @@ export default function DashboardAppMap() {
               1-to-1 Application Map & Meta-Layer
             </span>
             <span className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-              {APP_MAP_ENTRIES.length} Mapped Pages · {uniqueTestSuiteCount} Guarded Test Suites
+              v{APP_MAP_VERSION} ({APP_MAP_UPDATED_AT}) · {APP_MAP_ENTRIES.length} Mapped Pages · {uniqueTestSuiteCount} Guarded Test Suites
             </span>
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">

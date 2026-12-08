@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   APP_MAP_ENTRIES,
   APP_MAP_SECTIONS,
+  APP_MAP_VERSION,
   exportAppMapAsMarkdown,
   filterAppMapEntries,
 } from '@/lib/learn/appMapManifest'
@@ -44,9 +45,13 @@ describe('Dashboard 1-to-1 Application Map Manifest (/dashboard/learn)', () => {
     expect(gapEntries.some((e) => e.id === 'monetize-bookings')).toBe(true)
   })
 
-  it('exports clean markdown meta-layer including Guarded By Tests', () => {
+  it('exports clean versioned markdown meta-layer and includes NIMUE mobile section', () => {
+    expect(APP_MAP_VERSION).toMatch(/^20\d{2}\.\d{2}\.\d{2}/)
+    const nimueEntries = filterAppMapEntries({ section: 'NIMUE', includePlatformOps: true })
+    expect(nimueEntries.length).toBeGreaterThanOrEqual(3)
+
     const md = exportAppMapAsMarkdown(APP_MAP_ENTRIES.slice(0, 2))
-    expect(md).toContain('# Angel OS — 1-to-1 Dashboard & Application Map')
+    expect(md).toContain(`v${APP_MAP_VERSION}`)
     expect(md).toContain('**Guarded By Tests:**')
   })
 })

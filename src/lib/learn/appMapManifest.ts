@@ -10,6 +10,9 @@
  * self-knowledge & gap-tracking meta-layer for LEO and engineering agents.
  */
 
+export const APP_MAP_VERSION = '2026.12.08-r3'
+export const APP_MAP_UPDATED_AT = '2026-12-08'
+
 export type AppMapSectionKey =
   | 'STUDIO'
   | 'CONTENT'
@@ -19,6 +22,7 @@ export type AppMapSectionKey =
   | 'SUPPORT'
   | 'ACCOUNT'
   | 'BROCHURE'
+  | 'NIMUE'
   | 'PLATFORM_OPS'
 
 export type AppMapRole =
@@ -63,6 +67,7 @@ export const APP_MAP_SECTIONS: ReadonlyArray<{
   { key: 'SETTINGS', label: 'SETTINGS', description: '6-Tab Settings Hub, Permissions Matrix, Site Blueprints, and URL Redirects' },
   { key: 'ACCOUNT', label: 'ACCOUNT', description: 'Personal profile, order history, shipping addresses, and /dashboard/learn' },
   { key: 'BROCHURE', label: 'BROCHURE SITE', description: 'Public Home, Daily Précis, 3D Globe Atlas, Watch Pane, Public Spaces Preview, and /start' },
+  { key: 'NIMUE', label: 'NIMUE MOBILE', description: 'Capacitor Android/iOS Companion: Switchboard, Swipe Posts, My Portals, Bible Reader, Snap & Sync & Play Billing' },
   {
     key: 'PLATFORM_OPS',
     label: 'PLATFORM OPS',
@@ -220,10 +225,12 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
     roles: ['tenant_admin', 'super_admin'],
     capabilities: [
       'YouTube Channel Poller (`youtube-poll`, Daily) for creator channel mirroring + reciprocal chapter writeback',
-      'Tenant-Isolated Video Harvester (`video-harvester`, Daily): round-robin fair-share polling across curated channels + search queries, 45m duration cap, Gemini Flash best-clip framing, nested TikTok/source pointer extraction, automatic Unlisted YouTube playlist management, and Daily Précis synthesis',
+      'Tenant-Isolated Video Harvester (`video-harvester`, Daily): round-robin fair-share polling across curated channels + YouTube Subscriptions picker, 45m duration cap, on-the-spot English auto-translation, Gemini Flash best-clip framing, nested TikTok/source pointers, optional Unlisted playlists, and Daily Précis synthesis',
+      'Automatic 16:9 R2 editorial cover-art generation on published non-video posts (`fillMetaFromContent.ts`) + `/api/harvester-ops/backfill-covers` (including Discovery Endeavors)',
+      'LEO `manage_video_harvester` tool (`list_channels`, `add_channel`, `remove_channel`, `update_settings`, `run_now`)',
       'YouTube Studio 5-stage cockpit on video posts (thumbnail enhancer, transcript import, reciprocal description, chronicle digest, localizations)',
       'First-class `durationSeconds` (`clip | segment | show | road-trip 3h+`) + `videoMeta.clips[]` surfaced in `PostCard` pills, `/api/archive-feed?length=...`, and 2-pane `YouTubeWatchPane`',
-      'Geo-Archive sidebar (`geo.latitude/longitude/locationName/category`) auto-plotted on `GlobeAtlas` via `/api/geo-posts`',
+      'Geo-Archive sidebar (`geo.latitude/longitude/locationName/category`) auto-plotted on `GlobeAtlas` via `/api/geo-posts` with Time & Location filters',
       'Automatic Postgres RAG chunking (`post_transcript_chunks` with `tsvector` GIN + `pgvector` HNSW + `chunk_kind` + `duration_seconds`)',
     ],
     manages: ['Posts collection', 'Categories', 'post_transcript_chunks RAG index', 'Tenant VideoHarvester config (SettingService)', 'Unlisted YouTube Playlists'],
@@ -653,7 +660,7 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
     roles: ['guest', 'free_member', 'paid_member', 'tenant_admin', 'super_admin'],
     capabilities: [
       'Above-the-fold `DailyPrecisBanner` with direct `/posts/[slug]?t=...` clip jump pills',
-      'Interactive 3D Globe Atlas (`old_world`, `uap`, `nde`) pulling live tenant pins via `/api/geo-posts`',
+      'Interactive 3D Globe Atlas (`old_world`, `uap`, `nde`) pulling live tenant pins via `/api/geo-posts` with Time Window (`24h/7d/30d/2020s/Historic`) & Location filters + `?t=` Watch Pane links',
       'Flagship `spacesangels.com` creator storefront, Earnings & Fee Calculator, and Archetype switcher',
     ],
     manages: ['Published Home Page layout blocks', 'Live `/api/geo-posts` pins', 'Daily Précis banner'],
@@ -726,21 +733,93 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
     gaps: [],
   },
 
+  // ── NIMUE MOBILE COMPANION (C:\Dev\nimue) ────────────────────────────────
+  {
+    id: 'nimue-home-switchboard',
+    section: 'NIMUE',
+    title: 'Nimue Home & SQLite Switchboard',
+    route: '/',
+    status: 'live_verified',
+    summary: 'Data-driven Microsoft Access/ADHB-style LCARS Switchboard backed by native SQLite (`switchboard_items`) with Full/Half width tiles, Bible Reader 2.0, pinned favorite channels, and Live Settings Editor (`/settings`).',
+    screenshotPath: '/docs/screenshots/nimue-home.png',
+    roles: ['free_member', 'paid_member', 'tenant_admin', 'super_admin'],
+    capabilities: [
+      'SQLite-backed `switchboard_items` (`home`, `settings`, `hidden`) with live reorder, Full (100%) vs Half (50%) width toggle, and custom shortcut pins in `/settings`',
+      '1-tap `📖 BIBLE READER` (`/works/read?soul=kjv`) + `⌂ HOME` on Settings + `PortalRibbon` (`‹ UP`, `⌂ HOME`, Android Back, Online Presence `● N`)',
+      '1-tap **☆ / ★ Pin Channel to Home** right from any Spaces chat header (`chat/page.tsx`)',
+    ],
+    manages: ['Local SQLite `switchboard_items` table', 'Pinned favorite channel shortcuts', 'Active enterprise binding'],
+    events: ['Switchboard edits persist to Capacitor SQLite + IndexedDB/localStorage fallback'],
+    logsTo: ['Local SQLite (`nimue_switchboard`)'],
+    endpoints: ['/api/health', '/api/users/me'],
+    testSuites: ['nimue: npx tsc --noEmit (0 errors)'],
+    gaps: ['Publish `/dashboard/learn` App Map as a native Angel OS `Work` so it can be read offline inside Nimue’s Works Viewer (planned when quota refreshes)'],
+  },
+  {
+    id: 'nimue-portals-posts',
+    section: 'NIMUE',
+    title: 'Nimue My Portals, Swipe Posts & Media',
+    route: '/portals',
+    status: 'live_verified',
+    summary: '1-tap Portal Discovery Card with direct `#general` chat entry (`/portals`), swipe left/right Posts & YouTube Viewer (`/posts` & `/posts/view`), and paginated Media Gallery (`/media`).',
+    screenshotPath: '/docs/screenshots/nimue-portals.png',
+    roles: ['free_member', 'paid_member', 'tenant_admin', 'super_admin'],
+    capabilities: [
+      'My Portals Discovery Card: tapping a portal activates it immediately with 1-tap `ENTER #GENERAL CHAT →`, `POSTS & VIDEOS`, and `ALL CHANNELS`',
+      'Posts & Videos Viewer: category filter chips, Newest/Oldest sort, duration pills (`▶ 04:12`), editorial cover fallback, and **Swipe Left/Right (`‹ PREV` / `NEXT ›`)** in `/posts/view`',
+      'Media Gallery: paginated grid with `HIDE YT` filter and swipe lightbox',
+    ],
+    manages: ['Active portal selection', 'Filtered post swipe navigation queue (`sessionStorage`)'],
+    events: ['Portal switch updates `currentEnterprise` without re-login across Angel OS subdomains'],
+    logsTo: ['localStorage / sessionStorage'],
+    endpoints: ['/api/posts', '/api/categories', '/api/media'],
+    testSuites: ['nimue: npx tsc --noEmit (0 errors)'],
+    gaps: [],
+  },
+  {
+    id: 'nimue-camera-billing',
+    section: 'NIMUE',
+    title: 'Nimue Snap & Sync, Camera Plugin & Play Billing',
+    route: '/camera-sync',
+    status: 'wired_untested',
+    summary: 'Native Android `CameraSyncPlugin.java` photo scanner & downscaler routing into `#photos`/`#receipts` + 1-tap Photoblog draft, store-compliant Plan & Usage Meter, and RevenueCat Google Play Billing (`v1.2.84`).',
+    screenshotPath: '/docs/screenshots/nimue-camera-sync.png',
+    roles: ['free_member', 'paid_member', 'tenant_admin', 'super_admin'],
+    capabilities: [
+      'Native Android `CameraSyncPlugin.java` MediaStore scanner → `/api/media-ops/auto-route` (`#photos` / `#receipts`) + 1-tap `Draft Today’s Photoblog`',
+      'Store-compliant Plan & Usage Meter backed by `GET /api/media-ops/usage` (zero external checkout links in binary)',
+      '`@revenuecat/purchases-capacitor@11.3.3` + `com.android.vending.BILLING` + verified Android App Links (`/.well-known/assetlinks.json`)',
+    ],
+    manages: ['Device camera roll sync state', 'Google Play / Apple IAP entitlements via RevenueCat'],
+    events: ['RevenueCat webhook (`POST /api/payment-ops/iap-webhook`) cross-unlocks web Memberships'],
+    logsTo: ['Spaces #photos / #receipts', 'SettingService Media Budget Shield'],
+    endpoints: ['/api/media-ops/usage', '/api/media-ops/auto-route', '/api/media-ops/compile-photoblog', '/api/payment-ops/iap-webhook'],
+    testSuites: ['nimue: app-release.aab signed & secret-scanned clean'],
+    gaps: [
+      'Upload `app-release.aab` (`v1.2.84`, `versionCode 96`) to Google Play right after Upload Key Reset activates (Dec 9, 2026 at 7:31 PM EST) and create the 3 Play Subscriptions',
+      'Install latest `4a359cc` APK onto Galaxy A20 via `scripts/build-and-install.ps1` to live-test Swipe Posts, Pin Channel to Home, and My Portals Discovery Card',
+    ],
+  },
+
   // ── PLATFORM OPS (super_admin) ────────────────────────────────────────────
   {
     id: 'ops-jobs',
     section: 'PLATFORM_OPS',
-    title: 'Scheduled Jobs Console',
+    title: 'Scheduled Jobs Console & Hybrid Configurator',
     route: '/dashboard/admin/jobs',
     status: 'live_verified',
-    summary: 'Live cron control plane for all recurring jobs (`youtube-poll`, `video-harvester`, `sequence-tick`, `spaces-digest`, `events-complete`, `log-consolidate`, etc.) with pause toggles and editable cadences.',
+    summary: 'Live cron control plane with inline **⚙ Configure** drawer (declarative field forms for `sequence-tick`, `youtube-poll`, `spaces-digest` + full `<VideoHarvesterPanel />` with YouTube Subscriptions picker for `video-harvester`).',
     screenshotPath: '/docs/screenshots/ops-jobs.png',
     roles: ['super_admin'],
-    capabilities: ['Pause/resume any cron job', 'Change cadence (`5m`..`Weekly`) with zero deploys', 'Manual 1-click Run Now + LEO `manage_scheduled_jobs` tool'],
-    manages: ['`SCHEDULED_JOBS_REGISTRY` runtime state (`ScheduledJobs / global`)', 'Payload `payload-jobs` cron queue'],
+    capabilities: [
+      'Pause/resume any cron job, edit cadence (`5m`..`Weekly`), and 1-click Run Now',
+      'Inline **⚙ Configure** tab (`GET/POST /api/jobs-ops/config` + `<VideoHarvesterPanel />` with YouTube Subscriptions picker)',
+      'LEO `manage_scheduled_jobs` & `manage_video_harvester` tools',
+    ],
+    manages: ['`SCHEDULED_JOBS_REGISTRY` runtime state (`ScheduledJobs / global`)', 'Job configuration overrides', 'Payload `payload-jobs` cron queue'],
     events: ['Every cron execution emits a completion summary to AI Bus `#scheduler`'],
     logsTo: ['payload_jobs table', 'AI Bus #scheduler', 'SettingService'],
-    endpoints: ['/api/jobs-ops/status', '/api/jobs-ops/schedule', '/api/jobs-ops/run'],
+    endpoints: ['/api/jobs-ops/status', '/api/jobs-ops/schedule', '/api/jobs-ops/run', '/api/jobs-ops/config', '/api/harvester-ops/subscriptions'],
     testSuites: ['tests/unit/youtube/video-harvester.test.ts', 'scripts/security-audit.mjs'],
     gaps: [],
     superAdminOnly: true,
@@ -803,9 +882,9 @@ export function filterAppMapEntries(opts: {
 
 export function exportAppMapAsMarkdown(entries: readonly AppMapEntry[] = APP_MAP_ENTRIES): string {
   const lines: string[] = [
-    '# Angel OS — 1-to-1 Dashboard & Application Map',
+    `# Angel OS & Nimue — 1-to-1 Application Map (v${APP_MAP_VERSION})`,
     '',
-    `Total Mapped Pages: ${entries.length} · Pages With Open Gaps/Untested Wiring: ${entries.filter((e) => e.gaps.length > 0).length}`,
+    `Updated: ${APP_MAP_UPDATED_AT} · Total Mapped Pages: ${entries.length} · Pages With Open Gaps/Untested Wiring: ${entries.filter((e) => e.gaps.length > 0).length}`,
     '',
   ]
   for (const e of entries) {
