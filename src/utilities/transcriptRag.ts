@@ -271,7 +271,7 @@ export async function indexPostTranscripts(
         ? Math.floor(doc.durationSeconds)
         : null
     const normalizedVideoMeta = normalizePostVideoMeta(doc.videoMeta, docDurationSec)
-    const fallbackVideoUrl =
+    const clipFallbackVideoUrl =
       typeof doc.sourceUrl === 'string' && doc.sourceUrl.trim() ? doc.sourceUrl.trim() : null
 
     if (normalizedVideoMeta?.isDailyPrecis && normalizedVideoMeta.hookSummary) {
@@ -280,7 +280,7 @@ export async function indexPostTranscripts(
         chunkIndex: globalChunkIndex++,
         startSec: 0,
         endSec: null,
-        videoUrl: fallbackVideoUrl,
+        videoUrl: clipFallbackVideoUrl,
         content: normalizedVideoMeta.hookSummary,
         chunkKind: 'precis',
       })
@@ -302,7 +302,7 @@ export async function indexPostTranscripts(
           chunkIndex: globalChunkIndex++,
           startSec: clip.startSec,
           endSec: clip.endSec ?? null,
-          videoUrl: fallbackVideoUrl || clip.sourceUrl || null,
+          videoUrl: clipFallbackVideoUrl || clip.sourceUrl || null,
           content: clipText,
           chunkKind: normalizedVideoMeta.isDailyPrecis ? 'precis' : 'clip_summary',
         })
