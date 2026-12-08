@@ -206,6 +206,13 @@ import { ensureGalleryBlockTablesHandler } from '@/endpoints/ensure-gallery-bloc
 import { ensureGlobeAtlasBlockTablesHandler } from '@/endpoints/ensure-globe-atlas-block-tables'
 import { ensurePostsGeoColumnsHandler } from '@/endpoints/ensure-posts-geo-columns'
 import { ensurePostsVideoColumnsHandler } from '@/endpoints/ensure-posts-video-columns'
+import {
+  harvesterAiFilterHandler,
+  harvesterConfigGetHandler,
+  harvesterConfigPostHandler,
+  harvesterCronHandler,
+  harvesterRunHandler,
+} from '@/endpoints/video-harvester-ops'
 import { ensureTranscriptBlockTablesHandler } from '@/endpoints/ensure-transcript-block-tables'
 import { ensureYouTubePostBlocksHandler } from '@/endpoints/ensure-youtube-post-blocks'
 import { ensureArchiveBlockColumnsHandler } from '@/endpoints/ensure-archive-block-columns'
@@ -1857,6 +1864,37 @@ export default buildConfig({
       path: '/provision-ops/ensure-posts-video-columns',
       method: 'post',
       handler: ensurePostsVideoColumnsHandler,
+    },
+    // Tenant-isolated Daily Video Harvester, AI Filter Builder & Daily Précis
+    {
+      path: '/harvester-ops/config',
+      method: 'get',
+      handler: harvesterConfigGetHandler,
+    },
+    {
+      path: '/harvester-ops/config',
+      method: 'post',
+      handler: harvesterConfigPostHandler,
+    },
+    {
+      path: '/harvester-ops/ai-filter',
+      method: 'post',
+      handler: harvesterAiFilterHandler,
+    },
+    {
+      path: '/harvester-ops/run',
+      method: 'post',
+      handler: harvesterRunHandler,
+    },
+    {
+      path: '/harvester-ops/cron',
+      method: 'get',
+      handler: harvesterCronHandler,
+    },
+    {
+      path: '/harvester-ops/cron',
+      method: 'post',
+      handler: harvesterCronHandler,
     },
     // Net-new Transcript block tables (live + versioned on posts & pages) + post_transcript_chunks RAG table
     {

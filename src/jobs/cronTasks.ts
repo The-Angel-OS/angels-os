@@ -33,6 +33,7 @@ import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
 import { spacesDigestCronHandler } from '@/endpoints/spaces-notifications'
 import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
+import { harvesterCronHandler } from '@/endpoints/video-harvester-ops'
 import { getSetting, setSetting } from '@/services/SettingService'
 import {
   formatDurationMs,
@@ -365,6 +366,14 @@ const SPECS: CronSpec[] = [
     path: '/api/youtube/poll',
     retries: 2,
     slug: 'youtube-poll',
+  },
+  {
+    // Ticks hourly; gated by SettingService `video-harvester` cadence (default: Daily / 1440m)
+    cron: '0 35 * * * *',
+    handler: harvesterCronHandler,
+    path: '/api/harvester-ops/cron',
+    retries: 1,
+    slug: 'video-harvester',
   },
   {
     // Ticks hourly; gated by SettingService `spaces-digest` cadence (default: Daily / 1440m)

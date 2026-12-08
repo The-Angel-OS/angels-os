@@ -785,3 +785,340 @@ export async function fetchYouTubeTranscriptViaOAuth(
         : 'YouTube Captions (OAuth API)',
   }
 }
+
+// ─── Programmatic Playlist & Batch Video Details (Harvester Support) ─────────
+
+export interface EnsurePlaylistResult {
+  ok: boolean
+  playlistId?: string
+  created?: boolean
+  reason?: string
+}
+
+/**
+ * Ensures an Unlisted (or specified privacyStatus) YouTube playlist exists on the
+ * tenant's OAuth-connected channel. If `existingPlaylistId` is provided, verifies
+ * it exists first; otherwise searches the channel's playlists by title before
+ * creating a new one via `POST youtube/v3/playlists`.
+ */
+export async function ensureYouTubePlaylist(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    title: string
+    description?: string
+    privacyStatus?: 'unlisted' | 'private' | 'public'
+    existingPlaylistId?: string | null
+  },
+): Promise<EnsurePlaylistResult> {
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, reason: 'youtube_not_connected' }
+  }
+
+  const cleanTitle = params.title.trim()
+  if (!cleanTitle) return { ok: false, reason: 'missing_title' }
+
+  if (params.existingPlaylistId?.trim()) {
+    try {
+      const checkRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/playlists?part=id,snippet&id=${encodeURIComponent(params.existingPlaylistId.trim())}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(10_000),
+        },
+      )
+      if (checkRes.ok) {
+        const checkJson = (await checkRes.json()) as { items?: Array<{ id?: string }> }
+        if (checkJson.items?.[0]?.id) {
+          return { ok: true, playlistId: checkJson.items[0].id, created: false }
+        }
+      }
+    } catch {
+      // Fall through to lookup/create
+    }
+  }
+
+  // Look up existing playlist on the connected channel with matching title
+  try {
+    const listRes = await fetch(
+      'https://www.googleapis.com/youtube/v3/playlists?part=id,snippet&mine=true&maxResults=50',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(12_000),
+      },
+    )
+    if (listRes.ok) {
+      const listJson = (await listRes.json()) as {
+        items?: Array<{ id?: string; snippet?: { title?: string } }>
+      }
+      const match = (listJson.items || []).find(
+        (it) => (it.snippet?.title || '').trim().toLowerCase() === cleanTitle.toLowerCase(),
+      )
+      if (match?.id) {
+        return { ok: true, playlistId: match.id, created: false }
+      }
+    }
+  } catch {
+    // Proceed to create
+  }
+
+  const privacyStatus = params.privacyStatus || 'unlisted'
+  const createRes = await fetch(
+    'https://www.googleapis.com/youtube/v3/playlists?part=snippet,status',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        snippet: {
+          title: cleanTitle.slice(0, 150),
+          description: (params.description || `Curated playlist managed by Angel OS`).slice(0, 4500),
+        },
+        status: { privacyStatus },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+
+  if (!createRes.ok) {
+    const txt = await createRes.text().catch(() => '')
+    return { ok: false, reason: `playlists.insert HTTP ${createRes.status}: ${txt.slice(0, 180)}` }
+  }
+
+  const created = (await createRes.json()) as { id?: string }
+  if (!created.id) {
+    return { ok: false, reason: 'playlists.insert missing id' }
+  }
+  return { ok: true, playlistId: created.id, created: true }
+}
+
+export interface AddPlaylistItemResult {
+  ok: boolean
+  added?: boolean
+  duplicate?: boolean
+  reason?: string
+}
+
+/**
+ * Adds a YouTube video to a tenant-managed playlist if it is not already present.
+ */
+export async function addVideoToYouTubePlaylist(
+  payload: Payload,
+  params: {
+    tenantId: number | string
+    playlistId: string
+    videoId: string
+  },
+): Promise<AddPlaylistItemResult> {
+  const token = await getValidYouTubeAccessToken(payload, params.tenantId)
+  if (!token) {
+    return { ok: false, reason: 'youtube_not_connected' }
+  }
+
+  // Dedupe check via videoId filter (1 quota unit)
+  try {
+    const checkRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=${encodeURIComponent(params.playlistId)}&videoId=${encodeURIComponent(params.videoId)}&maxResults=1`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    )
+    if (checkRes.ok) {
+      const checkJson = (await checkRes.json()) as { items?: Array<{ id?: string }> }
+      if ((checkJson.items || []).length > 0) {
+        return { ok: true, added: false, duplicate: true }
+      }
+    }
+  } catch {
+    // Continue to insert
+  }
+
+  const insRes = await fetch(
+    'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        snippet: {
+          playlistId: params.playlistId,
+          resourceId: {
+            kind: 'youtube#video',
+            videoId: params.videoId,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+
+  if (!insRes.ok) {
+    const txt = await insRes.text().catch(() => '')
+    return { ok: false, reason: `playlistItems.insert HTTP ${insRes.status}: ${txt.slice(0, 180)}` }
+  }
+
+  return { ok: true, added: true, duplicate: false }
+}
+
+export interface YouTubeVideoDetail {
+  videoId: string
+  title: string
+  description: string
+  channelId: string
+  channelTitle: string
+  publishedAt: string
+  isoDuration: string | null
+  thumbnailUrl: string | null
+}
+
+/**
+ * Batch-fetches snippet + contentDetails (including ISO 8601 duration) for up to
+ * 50 YouTube video IDs per call (1 quota unit per batch). Uses the tenant's OAuth
+ * token when available, falling back to `YOUTUBE_API_KEY` / `GOOGLE_API_KEY`.
+ */
+export async function fetchYouTubeVideosBatch(
+  videoIds: string[],
+  opts: { accessToken?: string | null; apiKey?: string | null } = {},
+): Promise<Map<string, YouTubeVideoDetail>> {
+  const result = new Map<string, YouTubeVideoDetail>()
+  const uniqueIds = Array.from(new Set(videoIds.map((id) => id.trim()).filter(Boolean)))
+  if (uniqueIds.length === 0) return result
+
+  const token = opts.accessToken || null
+  const apiKey = opts.apiKey || process.env.YOUTUBE_API_KEY || process.env.GOOGLE_API_KEY || null
+  if (!token && !apiKey) return result
+
+  for (let i = 0; i < uniqueIds.length; i += 50) {
+    const batch = uniqueIds.slice(i, i + 50)
+    const params = new URLSearchParams({
+      part: 'snippet,contentDetails',
+      id: batch.join(','),
+      maxResults: '50',
+    })
+    if (!token && apiKey) {
+      params.set('key', apiKey)
+    }
+
+    try {
+      const res = await fetch(
+        `https://www.googleapis.com/youtube/v3/videos?${params.toString()}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          signal: AbortSignal.timeout(12_000),
+        },
+      )
+      if (!res.ok) continue
+      const json = (await res.json()) as {
+        items?: Array<{
+          id?: string
+          snippet?: {
+            title?: string
+            description?: string
+            channelId?: string
+            channelTitle?: string
+            publishedAt?: string
+            thumbnails?: {
+              maxres?: { url?: string }
+              high?: { url?: string }
+              medium?: { url?: string }
+            }
+          }
+          contentDetails?: { duration?: string }
+        }>
+      }
+      for (const item of json.items || []) {
+        if (!item.id) continue
+        const s = item.snippet || {}
+        result.set(item.id, {
+          videoId: item.id,
+          title: s.title || '',
+          description: s.description || '',
+          channelId: s.channelId || '',
+          channelTitle: s.channelTitle || '',
+          publishedAt: s.publishedAt || '',
+          isoDuration: item.contentDetails?.duration || null,
+          thumbnailUrl:
+            s.thumbnails?.maxres?.url ||
+            s.thumbnails?.high?.url ||
+            s.thumbnails?.medium?.url ||
+            null,
+        })
+      }
+    } catch {
+      // Non-fatal: caller falls back gracefully to RSS metadata
+    }
+  }
+
+  return result
+}
+
+/**
+ * Searches YouTube Data API v3 (`search.list`, 100 quota units/call) for recent
+ * videos matching a query. Uses tenant OAuth token or `YOUTUBE_API_KEY`.
+ */
+export async function searchYouTubeVideosApi(
+  query: string,
+  opts: {
+    accessToken?: string | null
+    apiKey?: string | null
+    maxResults?: number
+    publishedAfterIso?: string
+  } = {},
+): Promise<Array<{ videoId: string; title: string; channelId: string; channelTitle: string; publishedAt: string }>> {
+  const token = opts.accessToken || null
+  const apiKey = opts.apiKey || process.env.YOUTUBE_API_KEY || process.env.GOOGLE_API_KEY || null
+  if ((!token && !apiKey) || !query.trim()) return []
+
+  const params = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    order: 'date',
+    q: query.trim(),
+    maxResults: String(Math.max(1, Math.min(25, opts.maxResults || 8))),
+  })
+  if (opts.publishedAfterIso) {
+    params.set('publishedAfter', opts.publishedAfterIso)
+  }
+  if (!token && apiKey) {
+    params.set('key', apiKey)
+  }
+
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: AbortSignal.timeout(12_000),
+      },
+    )
+    if (!res.ok) return []
+    const json = (await res.json()) as {
+      items?: Array<{
+        id?: { videoId?: string }
+        snippet?: {
+          title?: string
+          channelId?: string
+          channelTitle?: string
+          publishedAt?: string
+        }
+      }>
+    }
+    return (json.items || [])
+      .filter((it) => Boolean(it.id?.videoId))
+      .map((it) => ({
+        videoId: it.id!.videoId!,
+        title: it.snippet?.title || '',
+        channelId: it.snippet?.channelId || '',
+        channelTitle: it.snippet?.channelTitle || '',
+        publishedAt: it.snippet?.publishedAt || '',
+      }))
+  } catch {
+    return []
+  }
+}

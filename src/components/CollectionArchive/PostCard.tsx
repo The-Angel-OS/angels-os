@@ -7,6 +7,12 @@ import type { Post } from '@/payload-types'
 import { Media } from '@/components/Media'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
 import { cn } from '@/utilities/cn'
+import {
+  classifyVideoLength,
+  formatDurationLabel,
+  normalizePostVideoMeta,
+  type PostVideoMeta,
+} from '@/utilities/videoMeta'
 
 export type PostCardData = Pick<
   Post,
@@ -14,6 +20,8 @@ export type PostCardData = Pick<
 > & {
   id?: number | string
   access?: string | null
+  durationSeconds?: number | null
+  videoMeta?: PostVideoMeta | Record<string, unknown> | null
   hero?: { media?: number | Post['hero']['media'] }
 }
 
@@ -36,7 +44,30 @@ export const PostCard: React.FC<{
   isUnlockedMember = false,
   onLockedClick,
 }) => {
-  const { slug, title, categories, meta, publishedOn, hero, sourceUrl, sourceType, access } = post
+  const {
+    slug,
+    title,
+    categories,
+    meta,
+    publishedOn,
+    hero,
+    sourceUrl,
+    sourceType,
+    access,
+    durationSeconds,
+    videoMeta,
+  } = post
+  const normalizedVideoMeta = normalizePostVideoMeta(videoMeta, durationSeconds)
+  const durationLabel =
+    normalizedVideoMeta?.durationLabel || formatDurationLabel(durationSeconds)
+  const lengthBucket =
+    normalizedVideoMeta?.lengthBucket || classifyVideoLength(durationSeconds)
+  const indexedClipCount = normalizedVideoMeta?.clips?.length ?? 0
+  const featuredStartSec = normalizedVideoMeta?.featuredStartSec ?? 0
+  const cardHref =
+    basePath === '/posts' && featuredStartSec > 0
+      ? `${basePath}/${slug}?t=${featuredStartSec}`
+      : `${basePath}/${slug}`
   const metaImage = typeof meta?.image === 'object' ? meta.image : null
   const heroMedia = typeof hero?.media === 'object' ? hero.media : null
   const thumbnail = metaImage || heroMedia
@@ -73,7 +104,7 @@ export const PostCard: React.FC<{
         className,
       )}
     >
-      <Link href={`${basePath}/${slug}`} onClick={handleLinkClick} className="block">
+      <Link href={cardHref} onClick={handleLinkClick} className="block">
         <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
           {thumbnail && typeof thumbnail === 'object' ? (
             <Media fill imgClassName="object-cover" resource={thumbnail} size="33vw" />
@@ -101,6 +132,27 @@ export const PostCard: React.FC<{
               </span>
             )
           )}
+          {/* Bottom-left indexed clips or Road Trip pill */}
+          {(lengthBucket === 'road-trip' || indexedClipCount > 0) && (
+            <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1.5">
+              {lengthBucket === 'road-trip' && (
+                <span className="inline-flex items-center rounded bg-amber-500/90 px-1.5 py-0.5 text-[11px] font-bold tracking-tight text-slate-950 shadow-sm">
+                  Road Trip · 3h+
+                </span>
+              )}
+              {indexedClipCount > 0 && (
+                <span className="inline-flex items-center rounded bg-slate-950/85 px-1.5 py-0.5 text-[11px] font-medium text-sky-300 border border-sky-400/40 backdrop-blur-sm">
+                  {indexedClipCount} {indexedClipCount === 1 ? 'Clip' : 'Clips'}
+                </span>
+              )}
+            </div>
+          )}
+          {/* Classic YouTube bottom-right duration pill */}
+          {durationLabel && (
+            <span className="absolute bottom-2 right-2 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white shadow-sm">
+              {durationLabel}
+            </span>
+          )}
         </div>
       </Link>
       <div className="p-4">
@@ -115,7 +167,7 @@ export const PostCard: React.FC<{
           </div>
         )}
         <h3 className="text-lg font-semibold">
-          <Link href={`${basePath}/${slug}`} onClick={handleLinkClick} className="hover:underline">
+          <Link href={cardHref} onClick={handleLinkClick} className="hover:underline">
             {title}
           </Link>
         </h3>

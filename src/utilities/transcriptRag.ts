@@ -16,6 +16,7 @@ import {
   chunkTranscriptSegments,
   normalizeTranscriptSegments,
 } from '@/utilities/transcriptUtils'
+import { normalizePostVideoMeta } from '@/utilities/videoMeta'
 
 export interface TranscriptBlockData {
   id?: string | null
@@ -29,12 +30,16 @@ export interface TranscriptBlockData {
   segments?: unknown
 }
 
+export type RagChunkKind = 'transcript' | 'clip_summary' | 'precis'
+
 export interface TranscriptSearchMatch {
   postId: number
   postSlug: string
   postTitle: string
   startSec: number | null
   endSec: number | null
+  durationSeconds?: number | null
+  chunkKind?: RagChunkKind
   timestampUrl: string | null
   snippet: string
   rank: number
@@ -47,6 +52,7 @@ interface PreparedChunkRow {
   endSec: number | null
   videoUrl: string | null
   content: string
+  chunkKind: RagChunkKind
 }
 
 let cachedHasVectorColumn: boolean | null = null
@@ -99,6 +105,8 @@ export function computeTranscriptSignature(doc: Record<string, unknown> | null |
     tenant: resolveTenantId(doc.tenant),
     _status: doc._status ?? '',
     sourceUrl: doc.sourceUrl ?? '',
+    durationSeconds: doc.durationSeconds ?? null,
+    videoMeta: doc.videoMeta ?? null,
     blocks,
   })
   return crypto.createHash('sha256').update(payload).digest('hex')
@@ -252,6 +260,51 @@ export async function indexPostTranscripts(
           endSec: ch.endSec,
           videoUrl: blockVideoUrl,
           content: ch.content,
+          chunkKind: 'transcript',
+        })
+      }
+    }
+
+    // Index framed clip pointers (`clip_summary`) & Daily Précis briefings (`precis`)
+    const docDurationSec =
+      typeof doc.durationSeconds === 'number' && Number.isFinite(doc.durationSeconds)
+        ? Math.floor(doc.durationSeconds)
+        : null
+    const normalizedVideoMeta = normalizePostVideoMeta(doc.videoMeta, docDurationSec)
+    const fallbackVideoUrl =
+      typeof doc.sourceUrl === 'string' && doc.sourceUrl.trim() ? doc.sourceUrl.trim() : null
+
+    if (normalizedVideoMeta?.isDailyPrecis && normalizedVideoMeta.hookSummary) {
+      prepared.push({
+        blockId: 'daily-precis',
+        chunkIndex: globalChunkIndex++,
+        startSec: 0,
+        endSec: null,
+        videoUrl: fallbackVideoUrl,
+        content: normalizedVideoMeta.hookSummary,
+        chunkKind: 'precis',
+      })
+    }
+
+    if (normalizedVideoMeta?.clips && normalizedVideoMeta.clips.length > 0) {
+      for (const clip of normalizedVideoMeta.clips) {
+        const clipText = [
+          clip.title,
+          clip.summary || '',
+          clip.creatorHandle ? `Creator: ${clip.creatorHandle}` : '',
+          clip.platform ? `Platform: ${clip.platform}` : '',
+        ]
+          .filter(Boolean)
+          .join(' — ')
+        if (!clipText.trim()) continue
+        prepared.push({
+          blockId: 'video-meta-clips',
+          chunkIndex: globalChunkIndex++,
+          startSec: clip.startSec,
+          endSec: clip.endSec ?? null,
+          videoUrl: fallbackVideoUrl || clip.sourceUrl || null,
+          content: clipText,
+          chunkKind: normalizedVideoMeta.isDailyPrecis ? 'precis' : 'clip_summary',
         })
       }
     }
@@ -285,8 +338,8 @@ export async function indexPostTranscripts(
         const vectorLiteral = `[${vec.join(',')}]`
         await pool.query(
           `INSERT INTO "post_transcript_chunks"
-             ("post_id", "tenant_id", "post_slug", "post_title", "block_id", "chunk_index", "start_sec", "end_sec", "video_url", "content", "embedding_json", "embedding", "updated_at")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::vector, now())`,
+             ("post_id", "tenant_id", "post_slug", "post_title", "block_id", "chunk_index", "start_sec", "end_sec", "video_url", "content", "chunk_kind", "duration_seconds", "embedding_json", "embedding", "updated_at")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::vector, now())`,
           [
             postId,
             tenantId,
@@ -298,6 +351,8 @@ export async function indexPostTranscripts(
             row.endSec,
             row.videoUrl,
             row.content,
+            row.chunkKind,
+            docDurationSec,
             vecJson,
             vectorLiteral,
           ],
@@ -305,8 +360,8 @@ export async function indexPostTranscripts(
       } else {
         await pool.query(
           `INSERT INTO "post_transcript_chunks"
-             ("post_id", "tenant_id", "post_slug", "post_title", "block_id", "chunk_index", "start_sec", "end_sec", "video_url", "content", "embedding_json", "updated_at")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, now())`,
+             ("post_id", "tenant_id", "post_slug", "post_title", "block_id", "chunk_index", "start_sec", "end_sec", "video_url", "content", "chunk_kind", "duration_seconds", "embedding_json", "updated_at")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, now())`,
           [
             postId,
             tenantId,
@@ -318,6 +373,8 @@ export async function indexPostTranscripts(
             row.endSec,
             row.videoUrl,
             row.content,
+            row.chunkKind,
+            docDurationSec,
             vecJson,
           ],
         )
@@ -358,7 +415,14 @@ export async function deletePostTranscriptIndex(
  */
 export async function searchTranscriptChunks(
   payload: Payload,
-  opts: { query: string; tenantId?: number | null; limit?: number },
+  opts: {
+    query: string
+    tenantId?: number | null
+    limit?: number
+    maxDurationSec?: number | null
+    minDurationSec?: number | null
+    chunkKinds?: RagChunkKind[]
+  },
 ): Promise<TranscriptSearchMatch[]> {
   const query = (opts.query || '').trim()
   if (!query) return []
@@ -371,10 +435,22 @@ export async function searchTranscriptChunks(
 
   try {
     const params: unknown[] = [query]
-    let tenantSql = ''
+    const filters: string[] = []
     if (tenantId !== null) {
       params.push(tenantId)
-      tenantSql = `AND c."tenant_id" = $${params.length}`
+      filters.push(`AND c."tenant_id" = $${params.length}`)
+    }
+    if (typeof opts.maxDurationSec === 'number' && Number.isFinite(opts.maxDurationSec)) {
+      params.push(Math.floor(opts.maxDurationSec))
+      filters.push(`AND c."duration_seconds" IS NOT NULL AND c."duration_seconds" <= $${params.length}`)
+    }
+    if (typeof opts.minDurationSec === 'number' && Number.isFinite(opts.minDurationSec)) {
+      params.push(Math.floor(opts.minDurationSec))
+      filters.push(`AND c."duration_seconds" IS NOT NULL AND c."duration_seconds" >= $${params.length}`)
+    }
+    if (Array.isArray(opts.chunkKinds) && opts.chunkKinds.length > 0) {
+      params.push(opts.chunkKinds)
+      filters.push(`AND c."chunk_kind" = ANY($${params.length}::varchar[])`)
     }
     params.push(limit)
 
@@ -386,6 +462,8 @@ export async function searchTranscriptChunks(
         c."post_title",
         c."start_sec",
         c."end_sec",
+        c."duration_seconds",
+        c."chunk_kind",
         c."video_url",
         ts_rank_cd(c."search_tsv", q.tsq) AS rank,
         ts_headline(
@@ -396,7 +474,7 @@ export async function searchTranscriptChunks(
         ) AS snippet
       FROM "post_transcript_chunks" c, q
       WHERE c."search_tsv" @@ q.tsq
-        ${tenantSql}
+        ${filters.join('\n        ')}
       ORDER BY rank DESC, c."chunk_index" ASC
       LIMIT $${params.length};
     `
@@ -409,6 +487,11 @@ export async function searchTranscriptChunks(
       postTitle: String(row.post_title || ''),
       startSec: row.start_sec !== null && row.start_sec !== undefined ? Number(row.start_sec) : null,
       endSec: row.end_sec !== null && row.end_sec !== undefined ? Number(row.end_sec) : null,
+      durationSeconds:
+        row.duration_seconds !== null && row.duration_seconds !== undefined
+          ? Number(row.duration_seconds)
+          : null,
+      chunkKind: (row.chunk_kind || 'transcript') as RagChunkKind,
       timestampUrl:
         row.video_url && row.start_sec !== null && row.start_sec !== undefined
           ? buildTimestampUrl(String(row.video_url), Number(row.start_sec))

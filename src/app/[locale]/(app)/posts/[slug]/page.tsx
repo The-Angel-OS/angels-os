@@ -16,6 +16,8 @@ import { notFound } from 'next/navigation'
 import { CollectionArchive } from '@/components/CollectionArchive'
 import { EpisodeNavigatorBlockComponent } from '@/blocks/EpisodeNavigatorBlock/Component'
 import { VideoEmbed } from '@/components/VideoEmbed'
+import { YouTubeWatchPane } from '@/components/YouTubeWatchPane'
+import { normalizeTranscriptSegments } from '@/utilities/transcriptUtils'
 import { YouTubeThumbnailUpdater } from '@/components/YouTubeThumbnailUpdater'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
 import { canManagePortal } from '@/utilities/canManagePortal'
@@ -153,13 +155,19 @@ export default async function PostPage({ params }: Args) {
   const path = `/posts/${slug}`
 
   const layoutBlocks = Array.isArray(layout)
-    ? (layout as Array<{ blockType?: string; blockName?: string }>)
+    ? (layout as Array<{ blockType?: string; blockName?: string; segments?: unknown; fullText?: string | null }>)
     : []
   const hasExplicitNavigatorBlock = layoutBlocks.some((b) => b?.blockType === 'episodeNavigator')
   const hasExplicitYouTubeControlsBlock = layoutBlocks.some(
     (b) => b?.blockType === 'youtubeControls',
   )
-  const hasTranscriptBlock = layoutBlocks.some((b) => b?.blockType === 'transcript')
+  const firstTranscriptBlock = layoutBlocks.find((b) => b?.blockType === 'transcript')
+  const hasTranscriptBlock = Boolean(firstTranscriptBlock)
+  const watchPaneTranscriptSegments = firstTranscriptBlock
+    ? normalizeTranscriptSegments(firstTranscriptBlock.segments, firstTranscriptBlock.fullText)
+    : []
+  const postDurationSeconds = (post as { durationSeconds?: number | null }).durationSeconds ?? null
+  const postVideoMeta = (post as { videoMeta?: Record<string, unknown> | null }).videoMeta ?? null
   const hasDescriptionBlock = layoutBlocks.some(
     (b) => b?.blockName === 'youtube-reciprocal-description',
   )
@@ -218,11 +226,22 @@ export default async function PostPage({ params }: Args) {
         )}
       </div>
       <RenderHero {...hero} />
-      {video?.embedUrl && (
+      {video?.provider === 'youtube' && video.videoId ? (
+        <div className="container my-8">
+          <YouTubeWatchPane
+            videoId={video.videoId}
+            title={String(title || '')}
+            sourceUrl={sourceUrl}
+            durationSeconds={postDurationSeconds}
+            videoMeta={postVideoMeta}
+            transcriptSegments={watchPaneTranscriptSegments}
+          />
+        </div>
+      ) : video?.embedUrl ? (
         <div className="container my-8">
           <VideoEmbed embedUrl={video.embedUrl} provider={video.provider} title={title} />
         </div>
-      )}
+      ) : null}
       {ytUpdaterProps && !hasExplicitYouTubeControlsBlock && (
         <YouTubeThumbnailUpdater {...ytUpdaterProps} />
       )}

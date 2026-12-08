@@ -156,6 +156,19 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     defaultEnabled: true,
   },
   {
+    id: 'video-harvester',
+    name: 'Daily Video Harvester & Précis',
+    description:
+      'Polls per-tenant YouTube channels & search filters, frames best clips, syncs Unlisted playlists, and publishes the Daily Précis.',
+    category: 'content',
+    scheduleLabel: 'Daily',
+    defaultIntervalMinutes: 1440,
+    endpointPath: '/api/harvester-ops/cron',
+    method: 'POST',
+    defaultEnabled: true,
+    quietOnNoop: true,
+  },
+  {
     id: 'spaces-digest',
     name: 'Spaces Guardian Digest',
     description: 'Sends daily or weekly email rollups of Spaces activity and unread mentions to opted-in members.',

@@ -226,6 +226,24 @@ export const Posts: CollectionConfig = {
       },
     },
     {
+      name: 'durationSeconds',
+      type: 'number',
+      index: true,
+      admin: {
+        position: 'sidebar',
+        description: 'Video duration in seconds (3h+ = 10800s+ Road Trip)',
+      },
+    },
+    {
+      name: 'videoMeta',
+      type: 'json',
+      admin: {
+        position: 'sidebar',
+        description:
+          'Structured video framing metadata: featuredStartSec, lengthBucket, playlistId, and indexed clips[] pointers',
+      },
+    },
+    {
       name: 'geo',
       type: 'group',
       label: 'Geo-Archive Coordinates & Metadata',

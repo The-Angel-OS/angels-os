@@ -12,6 +12,7 @@
  *   - `limit`: items per page (1..36, default 12)
  */
 import type { Payload, PayloadHandler, Where } from 'payload'
+import { getLengthBucketRange } from '@/utilities/videoMeta'
 
 interface RawMedia {
   id?: number | string
@@ -107,6 +108,7 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
 
   const tenantParam = (url.searchParams.get('tenant') || '').trim()
   const categoriesRaw = (url.searchParams.get('categories') || '').trim()
+  const lengthParam = (url.searchParams.get('length') || '').trim().toLowerCase()
   const q = (url.searchParams.get('q') || '').trim()
   const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1)
   const limit = Math.max(
@@ -147,10 +149,17 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
       /^\d+$/.test(t) ? Number(t) : t,
     )
 
+    const lengthRange = getLengthBucketRange(lengthParam)
     const whereConditions: Where[] = [
       { tenant: { equals: tenantId } },
       { _status: { equals: 'published' } },
       ...(categoryIds.length > 0 ? ([{ categories: { in: categoryIds } }] as Where[]) : []),
+      ...(lengthRange?.minSec != null
+        ? ([{ durationSeconds: { greater_than_equal: lengthRange.minSec } }] as Where[])
+        : []),
+      ...(lengthRange?.maxSec != null
+        ? ([{ durationSeconds: { less_than_equal: lengthRange.maxSec } }] as Where[])
+        : []),
       ...(q
         ? ([
             {
@@ -181,6 +190,8 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
         publishedOn: true,
         sourceUrl: true,
         sourceType: true,
+        durationSeconds: true,
+        videoMeta: true,
         access: true,
         categories: true,
         meta: true,
@@ -207,6 +218,8 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
         publishedOn: doc.publishedOn ?? null,
         sourceUrl: doc.sourceUrl ?? null,
         sourceType: doc.sourceType ?? null,
+        durationSeconds: doc.durationSeconds ?? null,
+        videoMeta: doc.videoMeta ?? null,
         access: doc.access ?? 'public',
         categories: cats,
         meta: {

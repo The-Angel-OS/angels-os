@@ -1,0 +1,1239 @@
+/**
+ * Tenant-Isolated YouTube Video Harvester, AI Filter Builder & Daily Précis Engine
+ *
+ * Powers daily curation for portals like `uap.spacesangels.com` (and any future
+ * Angel OS creator/research portal) with zero hardcoded global credentials:
+ *
+ *   1. Per-tenant config stored in `SettingService` (`VideoHarvester / config`).
+ *   2. Per-tenant YouTube OAuth (`YouTubeOAuth / channel / tokens`) manages
+ *      Unlisted category playlists automatically (`playlists.insert` + `playlistItems.insert`).
+ *   3. AI Filter Builder (`buildAiHarvesterFilter`) turns a plain-English editorial
+ *      brief into recommended channels, search queries, negative keywords, and categories.
+ *   4. Daily Harvest (`runVideoHarvesterForTenant`):
+ *      - Polls configured channels (cheap RSS + batch `videos.list` for ISO duration)
+ *        plus optional keyword search queries (`search.list`).
+ *      - Deduplicates by YouTube videoId (`sourceUrl` contains `videoId`).
+ *      - Extracts transcript + uses Gemini Flash to identify the **featured best part**
+ *        (`featuredStartSec`..`featuredEndSec`), nested TikTok/clip pointers (`clips[]`),
+ *        and optional WGS-84 sighting coordinates (`geo`).
+ *      - Saves directly into `Posts` (`durationSeconds`, `videoMeta`, `Transcript` block, `geo`).
+ *      - Synthesizes a single above-the-fold **Daily Précis** post (`daily-precis` category)
+ *        with direct `/posts/[slug]?t=...` jump links into today's harvested clips.
+ *      - Posts **1 clean Daily Précis card** to the community channel (`#uap-wire`) and
+ *        **1 compact Audit Receipt** to the private ops channel (`#harvester-log`).
+ */
+import type { Payload } from 'payload'
+
+import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
+import {
+  addVideoToYouTubePlaylist,
+  ensureYouTubePlaylist,
+  fetchYouTubeVideosBatch,
+  getValidYouTubeAccessToken,
+  searchYouTubeVideosApi,
+} from '@/lib/youtube/youtubeOAuth'
+import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
+import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
+import {
+  classifyVideoLength,
+  formatDurationLabel,
+  parseIsoDurationToSeconds,
+  type PostVideoMeta,
+  type VideoClipPointer,
+} from '@/utilities/videoMeta'
+import { formatTimestamp, type TranscriptSegment } from '@/utilities/transcriptUtils'
+import { createSystemActionContent } from '@/utilities/messageContent'
+import { logCaughtError } from '@/utilities/logError'
+
+const ENTITY_HARVESTER = 'VideoHarvester'
+const ENTITY_CONFIG_ID = 'config'
+const SETTING_CONFIG = 'profile'
+const SETTING_LAST_RECEIPT = 'last_receipt'
+
+export interface HarvesterChannelSource {
+  channelId: string
+  title?: string
+  category?: string
+}
+
+export interface HarvesterConfig {
+  enabled: boolean
+  editorialBrief: string
+  channels: HarvesterChannelSource[]
+  searchQueries: string[]
+  excludeKeywords: string[]
+  defaultCategory: string
+  maxVideosPerRun: number
+  lookbackHours: number
+  publishStatus: 'draft' | 'published'
+  autoManagePlaylists: boolean
+  playlistPrivacy: 'unlisted' | 'private' | 'public'
+  categoryPlaylists: Record<string, string>
+  generateDailyPrecis: boolean
+  precisCategoryName: string
+  communityChannelSlug: string
+  auditChannelSlug: string
+  updatedAt?: string
+}
+
+export interface HarvesterAuditReceipt {
+  runAt: string
+  tenantId: number
+  status: 'SUCCESS' | 'PARTIAL' | 'FAILED'
+  action: 'daily-harvest' | 'manual-harvest' | 'filter-updated'
+  summary: string
+  polledCandidates: number
+  createdPosts: number
+  skippedDuplicates: number
+  playlistAdded: number
+  roadTripsFlagged: number
+  precisPostId?: number | string | null
+  precisPostSlug?: string | null
+  createdPostSlugs: string[]
+  errors: string[]
+}
+
+export const DEFAULT_UAP_HARVESTER_CONFIG: HarvesterConfig = {
+  enabled: false,
+  editorialBrief:
+    'Credible UAP sighting clips, military pilot briefings, strange anomaly compilations (including YouTube videos aggregating TikTok sightings), and disclosure analysis. Exclude obvious CGI trailers, video games, and pranks. Frame the single highest-signal sighting moment and index individual clips with timestamps.',
+  channels: [],
+  searchQueries: [
+    'UAP sighting clip',
+    'UFO anomaly compilation',
+    'UAP disclosure briefing',
+  ],
+  excludeKeywords: ['trailer', 'gameplay', 'fortnite', 'minecraft', 'prank', 'parody'],
+  defaultCategory: 'UAP Clips',
+  maxVideosPerRun: 6,
+  lookbackHours: 48,
+  publishStatus: 'published',
+  autoManagePlaylists: true,
+  playlistPrivacy: 'unlisted',
+  categoryPlaylists: {},
+  generateDailyPrecis: true,
+  precisCategoryName: 'Daily Précis',
+  communityChannelSlug: 'uap-wire',
+  auditChannelSlug: 'harvester-log',
+}
+
+export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const channels: HarvesterChannelSource[] = Array.isArray(obj.channels)
+    ? obj.channels
+        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+        .map((c) => ({
+          channelId: String(c.channelId || '').trim(),
+          ...(typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim() } : {}),
+          ...(typeof c.category === 'string' && c.category.trim() ? { category: c.category.trim() } : {}),
+        }))
+        .filter((c) => Boolean(c.channelId))
+    : []
+
+  const toStringArray = (val: unknown, fallback: string[]): string[] =>
+    Array.isArray(val)
+      ? val.map((v) => String(v || '').trim()).filter(Boolean)
+      : fallback
+
+  const categoryPlaylists: Record<string, string> = {}
+  if (obj.categoryPlaylists && typeof obj.categoryPlaylists === 'object') {
+    for (const [k, v] of Object.entries(obj.categoryPlaylists as Record<string, unknown>)) {
+      if (k.trim() && typeof v === 'string' && v.trim()) {
+        categoryPlaylists[k.trim()] = v.trim()
+      }
+    }
+  }
+
+  return {
+    enabled: Boolean(obj.enabled),
+    editorialBrief:
+      typeof obj.editorialBrief === 'string' && obj.editorialBrief.trim()
+        ? obj.editorialBrief.trim()
+        : DEFAULT_UAP_HARVESTER_CONFIG.editorialBrief,
+    channels,
+    searchQueries: toStringArray(obj.searchQueries, DEFAULT_UAP_HARVESTER_CONFIG.searchQueries),
+    excludeKeywords: toStringArray(obj.excludeKeywords, DEFAULT_UAP_HARVESTER_CONFIG.excludeKeywords),
+    defaultCategory:
+      typeof obj.defaultCategory === 'string' && obj.defaultCategory.trim()
+        ? obj.defaultCategory.trim()
+        : DEFAULT_UAP_HARVESTER_CONFIG.defaultCategory,
+    maxVideosPerRun: Math.max(1, Math.min(15, Number(obj.maxVideosPerRun) || 6)),
+    lookbackHours: Math.max(6, Math.min(168, Number(obj.lookbackHours) || 48)),
+    publishStatus: obj.publishStatus === 'draft' ? 'draft' : 'published',
+    autoManagePlaylists: obj.autoManagePlaylists !== false,
+    playlistPrivacy:
+      obj.playlistPrivacy === 'private' || obj.playlistPrivacy === 'public'
+        ? obj.playlistPrivacy
+        : 'unlisted',
+    categoryPlaylists,
+    generateDailyPrecis: obj.generateDailyPrecis !== false,
+    precisCategoryName:
+      typeof obj.precisCategoryName === 'string' && obj.precisCategoryName.trim()
+        ? obj.precisCategoryName.trim()
+        : DEFAULT_UAP_HARVESTER_CONFIG.precisCategoryName,
+    communityChannelSlug:
+      typeof obj.communityChannelSlug === 'string' && obj.communityChannelSlug.trim()
+        ? obj.communityChannelSlug.trim()
+        : DEFAULT_UAP_HARVESTER_CONFIG.communityChannelSlug,
+    auditChannelSlug:
+      typeof obj.auditChannelSlug === 'string' && obj.auditChannelSlug.trim()
+        ? obj.auditChannelSlug.trim()
+        : DEFAULT_UAP_HARVESTER_CONFIG.auditChannelSlug,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
+  }
+}
+
+export async function getHarvesterConfig(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<HarvesterConfig> {
+  try {
+    const raw = await getJsonSetting<HarvesterConfig>(
+      payload,
+      { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+      SETTING_CONFIG,
+    )
+    if (!raw) return { ...DEFAULT_UAP_HARVESTER_CONFIG }
+    return normalizeHarvesterConfig(raw)
+  } catch {
+    return { ...DEFAULT_UAP_HARVESTER_CONFIG }
+  }
+}
+
+export async function saveHarvesterConfig(
+  payload: Payload,
+  tenantId: number | string,
+  config: Partial<HarvesterConfig>,
+): Promise<HarvesterConfig> {
+  const existing = await getHarvesterConfig(payload, tenantId)
+  const merged = normalizeHarvesterConfig({
+    ...existing,
+    ...config,
+    updatedAt: new Date().toISOString(),
+  })
+  await setJsonSetting(
+    payload,
+    { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+    SETTING_CONFIG,
+    merged,
+    { isPrivate: false },
+  )
+  return merged
+}
+
+export async function getLastHarvesterReceipt(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<HarvesterAuditReceipt | null> {
+  try {
+    return await getJsonSetting<HarvesterAuditReceipt>(
+      payload,
+      { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+      SETTING_LAST_RECEIPT,
+    )
+  } catch {
+    return null
+  }
+}
+
+// ─── AI Filter Builder ───────────────────────────────────────────────────────
+
+export interface AiFilterSuggestion {
+  searchQueries: string[]
+  excludeKeywords: string[]
+  recommendedChannels: Array<{ handleOrName: string; category: string; rationale: string }>
+  categories: string[]
+  rationale: string
+  generator: 'gemini' | 'deterministic'
+}
+
+export async function buildAiHarvesterFilter(brief: string): Promise<AiFilterSuggestion> {
+  const cleanBrief = brief.trim() || DEFAULT_UAP_HARVESTER_CONFIG.editorialBrief
+  const fallback: AiFilterSuggestion = {
+    searchQueries: ['UAP sighting footage', 'UFO anomaly breakdown', 'UAP clips compilation'],
+    excludeKeywords: ['trailer', 'gameplay', 'fortnite', 'minecraft', 'prank', 'parody'],
+    recommendedChannels: [
+      {
+        handleOrName: '@TheBlackVaultOriginals',
+        category: 'Disclosure & FOIA',
+        rationale: 'Primary FOIA document breakdowns and military UAP briefings.',
+      },
+      {
+        handleOrName: '@EyesOnCinema',
+        category: 'Historic Cases',
+        rationale: 'Archival witness interviews and rare sighting footage.',
+      },
+      {
+        handleOrName: '@NewsNation',
+        category: 'UAP News',
+        rationale: 'Whistleblower interviews and congressional hearing clips.',
+      },
+    ],
+    categories: ['UAP Clips', 'TikTok Compilations', 'Disclosure & FOIA', 'Road Trips'],
+    rationale: 'Deterministic UAP baseline filter balancing sighting clips, compilations, and disclosure briefings.',
+    generator: 'deterministic',
+  }
+
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (!apiKey) return fallback
+
+  const prompt = [
+    'You are LEO, an editorial curator helping configure an automated YouTube video harvester.',
+    'Given the user brief below, return STRICT JSON only (no markdown fences) with:',
+    '- "searchQueries": 3 to 6 focused YouTube search queries',
+    '- "excludeKeywords": 4 to 8 negative keywords to filter out noise/clickbait/gaming',
+    '- "recommendedChannels": 3 to 6 objects [{"handleOrName": "@Handle or Name", "category": "Category", "rationale": "1 sentence"}]',
+    '- "categories": 3 to 5 clean category names (each maps to an Unlisted YouTube playlist)',
+    '- "rationale": 1-2 sentence explanation of this filter strategy',
+    '',
+    `Brief: ${cleanBrief}`,
+  ].join('\n')
+
+  try {
+    const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    )
+    if (!res.ok) return fallback
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || ''
+    const parsed = JSON.parse(rawText.replace(/^```json\s*|\s*```$/g, '').trim()) as Partial<AiFilterSuggestion>
+    if (!Array.isArray(parsed.searchQueries) || parsed.searchQueries.length === 0) {
+      return fallback
+    }
+    return {
+      searchQueries: parsed.searchQueries.map((s) => String(s).trim()).filter(Boolean).slice(0, 8),
+      excludeKeywords: Array.isArray(parsed.excludeKeywords)
+        ? parsed.excludeKeywords.map((s) => String(s).trim()).filter(Boolean).slice(0, 12)
+        : fallback.excludeKeywords,
+      recommendedChannels: Array.isArray(parsed.recommendedChannels)
+        ? parsed.recommendedChannels
+            .filter((c) => c && typeof c === 'object')
+            .map((c) => ({
+              handleOrName: String(c.handleOrName || '').trim(),
+              category: String(c.category || 'UAP Clips').trim(),
+              rationale: String(c.rationale || '').trim(),
+            }))
+            .filter((c) => Boolean(c.handleOrName))
+            .slice(0, 8)
+        : fallback.recommendedChannels,
+      categories: Array.isArray(parsed.categories) && parsed.categories.length > 0
+        ? parsed.categories.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+        : fallback.categories,
+      rationale: typeof parsed.rationale === 'string' && parsed.rationale.trim()
+        ? parsed.rationale.trim()
+        : fallback.rationale,
+      generator: 'gemini',
+    }
+  } catch {
+    return fallback
+  }
+}
+
+// ─── Description Chapter & TikTok Link Extraction (Deterministic) ────────────
+
+/**
+ * Parses `MM:SS` or `H:MM:SS` timestamp lines from a YouTube description into clip pointers.
+ */
+export function parseDescriptionClips(description: string): VideoClipPointer[] {
+  if (!description) return []
+  const lines = description.split(/\r?\n/)
+  const clips: VideoClipPointer[] = []
+  const seen = new Set<number>()
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    const match = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–—|]?\s*(.+)$/)
+    if (!match) continue
+    const tsParts = match[1]!.split(':').map(Number)
+    let sec = 0
+    if (tsParts.length === 3) {
+      sec = tsParts[0]! * 3600 + tsParts[1]! * 60 + tsParts[2]!
+    } else if (tsParts.length === 2) {
+      sec = tsParts[0]! * 60 + tsParts[1]!
+    }
+    if (!Number.isFinite(sec) || seen.has(sec)) continue
+    seen.add(sec)
+
+    const label = match[2]!.trim().slice(0, 90)
+    if (!label) continue
+
+    const tiktokMatch = label.match(/https?:\/\/(?:www\.|vm\.)?tiktok\.com\/\S+/i)
+    const handleMatch = label.match(/@([a-zA-Z0-9._-]{2,30})/)
+
+    clips.push({
+      title: label.replace(/https?:\/\/\S+/g, '').trim() || `Clip at ${match[1]}`,
+      startSec: sec,
+      sourceUrl: tiktokMatch ? tiktokMatch[0] : null,
+      creatorHandle: handleMatch ? `@${handleMatch[1]}` : null,
+      platform: tiktokMatch || /tiktok/i.test(label) ? 'tiktok' : 'youtube',
+    })
+  }
+
+  return clips.sort((a, b) => a.startSec - b.startSec).slice(0, 20)
+}
+
+// ─── AI Clip Framing & Sighting Analysis ─────────────────────────────────────
+
+export interface AnalyzedVideoFrame {
+  hookSummary: string
+  featuredStartSec: number
+  featuredEndSec: number | null
+  clips: VideoClipPointer[]
+  geo?: {
+    latitude: number
+    longitude: number
+    locationName: string
+    eventDate?: string
+    category?: string
+  } | null
+}
+
+export async function analyzeVideoForClips(params: {
+  title: string
+  description: string
+  durationSeconds: number | null
+  segments: TranscriptSegment[]
+  editorialBrief: string
+}): Promise<AnalyzedVideoFrame> {
+  const descClips = parseDescriptionClips(params.description)
+  const fallback: AnalyzedVideoFrame = {
+    hookSummary:
+      params.description.replace(/\s+/g, ' ').trim().slice(0, 240) ||
+      `Curated video: ${params.title}`,
+    featuredStartSec: descClips.find((c) => c.startSec > 0)?.startSec ?? 0,
+    featuredEndSec: null,
+    clips: descClips,
+    geo: null,
+  }
+
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (!apiKey) return fallback
+
+  const transcriptLines: string[] = []
+  let charBudget = 0
+  for (const seg of params.segments) {
+    const ts = formatTimestamp(seg.startSec) || '00:00'
+    const line = `[${ts}] ${seg.text.replace(/\s+/g, ' ').trim()}`
+    if (charBudget + line.length > 16_000) break
+    transcriptLines.push(line)
+    charBudget += line.length + 1
+  }
+
+  const prompt = [
+    'You are LEO, an editorial curator framing a YouTube video for a UAP/anomaly archive portal.',
+    `Editorial Brief: ${params.editorialBrief}`,
+    'Return STRICT JSON only (no markdown fences):',
+    '{',
+    '  "hookSummary": "2-sentence editorial framing of the most compelling moment (max 280 chars)",',
+    '  "featuredStartSec": number (seconds where the best sighting/clip begins; 0 if right away),',
+    '  "featuredEndSec": number or null,',
+    '  "clips": [{"title": "short label (max 70 chars)", "startSec": number, "endSec": number|null, "summary": "1 sentence", "creatorHandle": "@handle or null", "sourceUrl": "original TikTok/X URL if in description, else null", "platform": "tiktok"|"youtube"|"x"|"other"}],',
+    '  "geo": null OR {"latitude": number, "longitude": number, "locationName": "City, Region", "eventDate": "YYYY-MM-DD or YYYY", "category": "sighting"|"military"|"craft"|"anomaly"} (ONLY if a specific real-world sighting location is clearly identified)',
+    '}',
+    '',
+    `Title: ${params.title}`,
+    `Duration: ${formatDurationLabel(params.durationSeconds) || 'unknown'}`,
+    `Description:\n${params.description.slice(0, 2500)}`,
+    transcriptLines.length > 0 ? `Transcript:\n${transcriptLines.join('\n')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  try {
+    const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(18_000),
+      },
+    )
+    if (!res.ok) return fallback
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const raw = json.candidates?.[0]?.content?.parts?.[0]?.text || ''
+    const parsed = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, '').trim()) as Record<string, unknown>
+
+    const aiClips: VideoClipPointer[] = Array.isArray(parsed.clips)
+      ? parsed.clips
+          .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+          .map((c) => ({
+            title: String(c.title || '').trim().slice(0, 80),
+            startSec: Math.max(0, Math.floor(Number(c.startSec) || 0)),
+            endSec:
+              typeof c.endSec === 'number' && Number.isFinite(c.endSec) && c.endSec > Number(c.startSec || 0)
+                ? Math.floor(c.endSec)
+                : null,
+            summary: typeof c.summary === 'string' && c.summary.trim() ? c.summary.trim().slice(0, 200) : null,
+            sourceUrl: typeof c.sourceUrl === 'string' && /^https?:\/\//i.test(c.sourceUrl.trim()) ? c.sourceUrl.trim() : null,
+            creatorHandle: typeof c.creatorHandle === 'string' && c.creatorHandle.trim() ? c.creatorHandle.trim() : null,
+            platform:
+              c.platform === 'tiktok' || c.platform === 'youtube' || c.platform === 'x' || c.platform === 'other'
+                ? c.platform
+                : 'youtube',
+          }))
+          .filter((c) => Boolean(c.title))
+          .slice(0, 15)
+      : []
+
+    const rawGeo = parsed.geo && typeof parsed.geo === 'object' ? (parsed.geo as Record<string, unknown>) : null
+    const geo =
+      rawGeo &&
+      typeof rawGeo.latitude === 'number' &&
+      typeof rawGeo.longitude === 'number' &&
+      Math.abs(rawGeo.latitude) <= 90 &&
+      Math.abs(rawGeo.longitude) <= 180 &&
+      typeof rawGeo.locationName === 'string' &&
+      rawGeo.locationName.trim()
+        ? {
+            latitude: rawGeo.latitude,
+            longitude: rawGeo.longitude,
+            locationName: rawGeo.locationName.trim(),
+            eventDate: typeof rawGeo.eventDate === 'string' ? rawGeo.eventDate.trim() : undefined,
+            category: typeof rawGeo.category === 'string' ? rawGeo.category.trim() : 'sighting',
+          }
+        : null
+
+    return {
+      hookSummary:
+        typeof parsed.hookSummary === 'string' && parsed.hookSummary.trim()
+          ? parsed.hookSummary.trim().slice(0, 320)
+          : fallback.hookSummary,
+      featuredStartSec:
+        typeof parsed.featuredStartSec === 'number' && Number.isFinite(parsed.featuredStartSec)
+          ? Math.max(0, Math.floor(parsed.featuredStartSec))
+          : fallback.featuredStartSec,
+      featuredEndSec:
+        typeof parsed.featuredEndSec === 'number' && Number.isFinite(parsed.featuredEndSec)
+          ? Math.max(0, Math.floor(parsed.featuredEndSec))
+          : null,
+      clips: aiClips.length > 0 ? aiClips : descClips,
+      geo,
+    }
+  } catch {
+    return fallback
+  }
+}
+
+// ─── Lexical Content Helpers (Strictly h2/h3 — NEVER h1 per Rule 2C) ─────────
+
+function lexicalTextNode(text: string, format = 0) {
+  return {
+    type: 'text',
+    version: 1,
+    text,
+    format,
+    mode: 'normal',
+    style: '',
+    detail: 0,
+  }
+}
+
+function lexicalLinkNode(text: string, url: string) {
+  return {
+    type: 'link',
+    version: 3,
+    fields: {
+      linkType: 'custom',
+      url,
+      newTab: url.startsWith('http'),
+    },
+    children: [lexicalTextNode(text, 1)],
+    direction: 'ltr',
+    format: '',
+    indent: 0,
+  }
+}
+
+function lexicalParagraph(children: unknown[]) {
+  return {
+    type: 'paragraph',
+    version: 1,
+    children,
+    direction: 'ltr',
+    format: '',
+    indent: 0,
+    textFormat: 0,
+  }
+}
+
+function lexicalHeading(tag: 'h2' | 'h3', text: string) {
+  return {
+    type: 'heading',
+    version: 1,
+    tag,
+    children: [lexicalTextNode(text)],
+    direction: 'ltr',
+    format: '',
+    indent: 0,
+  }
+}
+
+function buildContentBlock(children: unknown[], blockName?: string) {
+  return {
+    blockType: 'content',
+    ...(blockName ? { blockName } : {}),
+    columns: [
+      {
+        size: 'full',
+        richText: {
+          root: {
+            type: 'root',
+            version: 1,
+            direction: 'ltr',
+            format: '',
+            indent: 0,
+            children,
+          },
+        },
+      },
+    ],
+  }
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72)
+}
+
+async function ensureCategoryId(
+  payload: Payload,
+  tenantId: number,
+  name: string,
+): Promise<number | string | null> {
+  const clean = name.trim()
+  if (!clean) return null
+  const slug = slugify(clean)
+  try {
+    const existing = await payload.find({
+      collection: 'categories',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { or: [{ slug: { equals: slug } }, { title: { equals: clean } }] },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (existing.docs?.[0]?.id != null) return existing.docs[0].id
+    const created = await payload.create({
+      collection: 'categories',
+      data: {
+        title: clean,
+        slug,
+        tenant: tenantId,
+      } as never,
+      overrideAccess: true,
+    })
+    return created.id
+  } catch {
+    return null
+  }
+}
+
+// ─── Spaces Audit & Community Broadcast Helpers ──────────────────────────────
+
+async function postToTenantSpaceChannel(
+  payload: Payload,
+  params: {
+    tenantId: number
+    channelSlug: string
+    channelName: string
+    channelDescription: string
+    markdownText: string
+    actionData: Record<string, unknown>
+    messageType?: 'system' | 'announcement'
+  },
+): Promise<void> {
+  try {
+    const spacesRes = await payload.find({
+      collection: 'spaces',
+      where: { tenant: { equals: params.tenantId } },
+      limit: 5,
+      depth: 0,
+      overrideAccess: true,
+    })
+    // Prefer a community/main space (non-dm)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const targetSpace = (spacesRes.docs || []).find((s: any) => !String(s.slug || '').startsWith('dm-')) || spacesRes.docs?.[0]
+    if (!targetSpace?.id) return
+
+    const existingCh = await payload.find({
+      collection: 'channels',
+      where: {
+        and: [
+          { space: { equals: targetSpace.id } },
+          { slug: { equals: params.channelSlug } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    let channelId: number | string | undefined = existingCh.docs?.[0]?.id
+    if (!channelId) {
+      const created = await payload.create({
+        collection: 'channels',
+        data: {
+          name: params.channelName,
+          slug: params.channelSlug,
+          description: params.channelDescription,
+          type: 'general',
+          isDefault: false,
+          space: targetSpace.id,
+          tenant: params.tenantId,
+        } as never,
+        overrideAccess: true,
+      })
+      channelId = created.id
+    }
+
+    const content = createSystemActionContent(params.markdownText, params.actionData)
+    await payload.create({
+      collection: 'messages',
+      data: {
+        content,
+        space: targetSpace.id,
+        channel: params.channelSlug,
+        channelRef: channelId,
+        messageType: params.messageType || 'system',
+        visibility: 'tenant',
+        priority: 'normal',
+        metadata: { source: 'video-harvester', ...params.actionData },
+        tenant: params.tenantId,
+      } as never,
+      overrideAccess: true,
+    })
+  } catch (err) {
+    logCaughtError('video-harvester/post-space', err)
+  }
+}
+
+// ─── Main Orchestrator ───────────────────────────────────────────────────────
+
+interface HarvestedItemSummary {
+  postId: number | string
+  slug: string
+  title: string
+  videoId: string
+  channelTitle: string
+  durationSeconds: number | null
+  durationLabel: string | null
+  lengthBucket: string | null
+  featuredStartSec: number
+  hookSummary: string
+  clipCount: number
+}
+
+export async function runVideoHarvesterForTenant(
+  payload: Payload,
+  tenantId: number | string,
+  opts: { manual?: boolean; dryRun?: boolean } = {},
+): Promise<HarvesterAuditReceipt> {
+  const numTenantId = Number(tenantId)
+  const runAt = new Date().toISOString()
+  const config = await getHarvesterConfig(payload, numTenantId)
+
+  const errors: string[] = []
+  const createdItems: HarvestedItemSummary[] = []
+  let skippedDuplicates = 0
+  let playlistAdded = 0
+  let roadTripsFlagged = 0
+
+  const accessToken = await getValidYouTubeAccessToken(payload, numTenantId)
+  const cutoffMs = Date.now() - config.lookbackHours * 3600_000
+
+  // 1. Gather candidate video IDs from configured channels (cheap RSS) + search queries
+  const candidateMap = new Map<
+    string,
+    { videoId: string; title: string; channelId: string; channelTitle: string; publishedAt: string; category: string }
+  >()
+
+  for (const ch of config.channels) {
+    try {
+      const feed = await fetchYouTubeChannelFeed(ch.channelId, 8)
+      for (const item of feed) {
+        if (!item.videoId) continue
+        const pubMs = item.publishedAt ? Date.parse(item.publishedAt) : Date.now()
+        if (Number.isFinite(pubMs) && pubMs < cutoffMs) continue
+        if (!candidateMap.has(item.videoId)) {
+          candidateMap.set(item.videoId, {
+            videoId: item.videoId,
+            title: item.title,
+            channelId: ch.channelId,
+            channelTitle: ch.title || item.channelName || '',
+            publishedAt: item.publishedAt || runAt,
+            category: ch.category || config.defaultCategory,
+          })
+        }
+      }
+    } catch (err) {
+      errors.push(`channel ${ch.channelId}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  const publishedAfterIso = new Date(cutoffMs).toISOString()
+  for (const q of config.searchQueries.slice(0, 4)) {
+    try {
+      const hits = await searchYouTubeVideosApi(q, {
+        accessToken,
+        maxResults: 6,
+        publishedAfterIso,
+      })
+      for (const hit of hits) {
+        if (!candidateMap.has(hit.videoId)) {
+          candidateMap.set(hit.videoId, {
+            videoId: hit.videoId,
+            title: hit.title,
+            channelId: hit.channelId,
+            channelTitle: hit.channelTitle,
+            publishedAt: hit.publishedAt || runAt,
+            category: config.defaultCategory,
+          })
+        }
+      }
+    } catch (err) {
+      errors.push(`search "${q}": ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // Filter out negative keywords
+  const excludeLower = config.excludeKeywords.map((k) => k.toLowerCase())
+  const candidates = Array.from(candidateMap.values()).filter((c) => {
+    const hay = `${c.title} ${c.channelTitle}`.toLowerCase()
+    return !excludeLower.some((neg) => neg && hay.includes(neg))
+  })
+
+  // 2. Batch-fetch video details (duration + full description) in 1 quota unit
+  const detailsMap = await fetchYouTubeVideosBatch(
+    candidates.map((c) => c.videoId),
+    { accessToken },
+  )
+
+  // 3. Process up to `maxVideosPerRun` new videos
+  const updatedPlaylists = { ...config.categoryPlaylists }
+  let playlistsMutated = false
+
+  for (const cand of candidates) {
+    if (createdItems.length >= config.maxVideosPerRun) break
+
+    const sourceUrl = `https://www.youtube.com/watch?v=${cand.videoId}`
+    const existing = await payload.find({
+      collection: 'posts',
+      where: {
+        and: [
+          { tenant: { equals: numTenantId } },
+          { sourceUrl: { contains: cand.videoId } },
+        ],
+      },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if ((existing.docs || []).length > 0) {
+      skippedDuplicates++
+      continue
+    }
+
+    const detail = detailsMap.get(cand.videoId)
+    const title = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
+    const description = detail?.description || ''
+    const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
+    const durationLabel = formatDurationLabel(durationSeconds)
+    const lengthBucket = classifyVideoLength(durationSeconds)
+    if (lengthBucket === 'road-trip') roadTripsFlagged++
+
+    // Fetch transcript (best-effort, non-fatal)
+    let segments: TranscriptSegment[] = []
+    let fullText = ''
+    let wordCount = 0
+    try {
+      const tr = await fetchYouTubeTranscript(cand.videoId)
+      if (tr && tr.segments.length > 0) {
+        segments = tr.segments
+        fullText = tr.fullText
+        wordCount = tr.wordCount
+      }
+    } catch {
+      // Proceed without transcript
+    }
+
+    // AI framing + clip pointers + optional geo coordinates
+    const frame = await analyzeVideoForClips({
+      title,
+      description,
+      durationSeconds,
+      segments,
+      editorialBrief: config.editorialBrief,
+    })
+
+    // Programmatically ensure & append to Unlisted YouTube Playlist for this category
+    let playlistId: string | null = updatedPlaylists[cand.category] || null
+    if (!opts.dryRun && config.autoManagePlaylists && accessToken) {
+      const plRes = await ensureYouTubePlaylist(payload, {
+        tenantId: numTenantId,
+        title: cand.category,
+        description: `Curated ${cand.category} playlist managed automatically by Angel OS.`,
+        privacyStatus: config.playlistPrivacy,
+        existingPlaylistId: playlistId,
+      })
+      if (plRes.ok && plRes.playlistId) {
+        if (updatedPlaylists[cand.category] !== plRes.playlistId) {
+          updatedPlaylists[cand.category] = plRes.playlistId
+          playlistsMutated = true
+        }
+        playlistId = plRes.playlistId
+        const addRes = await addVideoToYouTubePlaylist(payload, {
+          tenantId: numTenantId,
+          playlistId,
+          videoId: cand.videoId,
+        })
+        if (addRes.ok && addRes.added) playlistAdded++
+      }
+    }
+
+    const videoMeta: PostVideoMeta = {
+      videoId: cand.videoId,
+      channelId: detail?.channelId || cand.channelId || null,
+      channelTitle: detail?.channelTitle || cand.channelTitle || null,
+      durationLabel,
+      lengthBucket,
+      featuredStartSec: frame.featuredStartSec,
+      featuredEndSec: frame.featuredEndSec,
+      hookSummary: frame.hookSummary,
+      playlistId,
+      harvestedAt: runAt,
+      clips: frame.clips,
+    }
+
+    const categoryIds: Array<number | string> = []
+    const primaryCatId = await ensureCategoryId(payload, numTenantId, cand.category)
+    if (primaryCatId != null) categoryIds.push(primaryCatId)
+    if (lengthBucket === 'road-trip') {
+      const rtId = await ensureCategoryId(payload, numTenantId, 'Road Trips')
+      if (rtId != null && !categoryIds.includes(rtId)) categoryIds.push(rtId)
+    }
+
+    const contentChildren: unknown[] = [
+      lexicalHeading('h2', 'Framed Highlight'),
+      lexicalParagraph([lexicalTextNode(frame.hookSummary)]),
+    ]
+    if (frame.clips.length > 0) {
+      contentChildren.push(lexicalHeading('h3', 'Indexed Clip Pointers'))
+      for (const clip of frame.clips.slice(0, 12)) {
+        const ts = formatTimestamp(clip.startSec) || '00:00'
+        const rowNodes: unknown[] = [
+          lexicalTextNode(`[${ts}] `, 1),
+          lexicalTextNode(clip.title),
+        ]
+        if (clip.summary) {
+          rowNodes.push(lexicalTextNode(` — ${clip.summary}`))
+        }
+        if (clip.sourceUrl) {
+          rowNodes.push(lexicalTextNode(' ('))
+          rowNodes.push(lexicalLinkNode(clip.creatorHandle || 'Original Source', clip.sourceUrl))
+          rowNodes.push(lexicalTextNode(')'))
+        }
+        contentChildren.push(lexicalParagraph(rowNodes))
+      }
+    }
+
+    const layout: unknown[] = [buildContentBlock(contentChildren, 'harvester-framing')]
+    if (segments.length > 0) {
+      layout.push({
+        blockType: 'transcript',
+        heading: 'Full Video Transcript',
+        videoUrl: sourceUrl,
+        sourceLabel: 'YouTube Captions',
+        language: 'en',
+        defaultCollapsed: true,
+        enableSearch: true,
+        wordCount,
+        durationLabel: durationLabel || undefined,
+        fullText,
+        segments,
+      })
+    }
+
+    const slug = `${slugify(title)}-${cand.videoId.toLowerCase().slice(0, 6)}`
+
+    if (!opts.dryRun) {
+      try {
+        const created = await payload.create({
+          collection: 'posts',
+          data: {
+            title,
+            slug,
+            tenant: numTenantId,
+            _status: config.publishStatus,
+            publishedOn: detail?.publishedAt || cand.publishedAt || runAt,
+            sourceUrl,
+            sourceType: 'youtube',
+            durationSeconds: durationSeconds ?? undefined,
+            videoMeta,
+            categories: categoryIds,
+            layout,
+            meta: {
+              title: title.slice(0, 65),
+              description: frame.hookSummary.slice(0, 160),
+            },
+            ...(frame.geo
+              ? {
+                  geo: {
+                    latitude: frame.geo.latitude,
+                    longitude: frame.geo.longitude,
+                    locationName: frame.geo.locationName,
+                    eventDate: frame.geo.eventDate,
+                    category: frame.geo.category,
+                  },
+                }
+              : {}),
+          } as never,
+          overrideAccess: true,
+        })
+
+        createdItems.push({
+          postId: created.id,
+          slug: String((created as { slug?: string }).slug || slug),
+          title,
+          videoId: cand.videoId,
+          channelTitle: videoMeta.channelTitle || '',
+          durationSeconds,
+          durationLabel,
+          lengthBucket,
+          featuredStartSec: frame.featuredStartSec,
+          hookSummary: frame.hookSummary,
+          clipCount: frame.clips.length,
+        })
+      } catch (err) {
+        errors.push(`create post ${cand.videoId}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+  }
+
+  if (playlistsMutated && !opts.dryRun) {
+    await saveHarvesterConfig(payload, numTenantId, { categoryPlaylists: updatedPlaylists })
+  }
+
+  // 4. Synthesize & publish the Above-the-Fold Daily Précis post when new videos landed
+  let precisPostId: number | string | null = null
+  let precisPostSlug: string | null = null
+
+  if (!opts.dryRun && config.generateDailyPrecis && createdItems.length > 0) {
+    try {
+      const dateStamp = runAt.slice(0, 10)
+      const prettyDate = new Date(runAt).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+      const precisTitle = `Daily UAP Précis — ${prettyDate}`
+      const precisSlug = `daily-precis-${dateStamp}`
+
+      const precisCatId = await ensureCategoryId(payload, numTenantId, config.precisCategoryName)
+
+      const introText = `Today's automated harvest indexed ${createdItems.length} new ${createdItems.length === 1 ? 'video' : 'videos'}${roadTripsFlagged > 0 ? ` (including ${roadTripsFlagged} 3h+ road-trip ${roadTripsFlagged === 1 ? 'broadcast' : 'broadcasts'})` : ''}. Jump straight to the framed highlights below:`
+
+      const precisChildren: unknown[] = [
+        lexicalHeading('h2', `Daily Briefing — ${prettyDate}`),
+        lexicalParagraph([lexicalTextNode(introText)]),
+      ]
+
+      for (const item of createdItems) {
+        const jumpPath =
+          item.featuredStartSec > 0
+            ? `/posts/${item.slug}?t=${item.featuredStartSec}`
+            : `/posts/${item.slug}`
+        const badgeParts: string[] = []
+        if (item.durationLabel) badgeParts.push(item.durationLabel)
+        if (item.lengthBucket === 'road-trip') badgeParts.push('Road Trip 3h+')
+        if (item.clipCount > 0) badgeParts.push(`${item.clipCount} clips`)
+        const badgeStr = badgeParts.length > 0 ? ` [${badgeParts.join(' · ')}]` : ''
+        const jumpLabel =
+          item.featuredStartSec > 0
+            ? `Jump to ${formatTimestamp(item.featuredStartSec)}`
+            : 'Watch Framed Clip'
+
+        precisChildren.push(lexicalHeading('h3', `${item.title}${badgeStr}`))
+        precisChildren.push(
+          lexicalParagraph([
+            lexicalTextNode(`${item.hookSummary} `),
+            lexicalLinkNode(`${jumpLabel} →`, jumpPath),
+          ]),
+        )
+      }
+
+      const precisVideoMeta: PostVideoMeta = {
+        isDailyPrecis: true,
+        harvestedAt: runAt,
+        hookSummary: introText,
+        clips: createdItems.map((it) => ({
+          title: it.title,
+          startSec: it.featuredStartSec,
+          summary: it.hookSummary,
+          sourceUrl: `/posts/${it.slug}${it.featuredStartSec > 0 ? `?t=${it.featuredStartSec}` : ''}`,
+          platform: 'youtube',
+        })),
+      }
+
+      const existingPrecis = await payload.find({
+        collection: 'posts',
+        where: {
+          and: [
+            { tenant: { equals: numTenantId } },
+            { slug: { equals: precisSlug } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+
+      const precisData = {
+        title: precisTitle,
+        slug: precisSlug,
+        tenant: numTenantId,
+        _status: config.publishStatus,
+        publishedOn: runAt,
+        sourceType: 'manual' as const,
+        videoMeta: precisVideoMeta,
+        categories: precisCatId != null ? [precisCatId] : [],
+        relatedPosts: createdItems.map((it) => it.postId),
+        layout: [buildContentBlock(precisChildren, 'daily-precis-body')],
+        meta: {
+          title: precisTitle,
+          description: introText.slice(0, 160),
+        },
+      }
+
+      if (existingPrecis.docs?.[0]?.id != null) {
+        const updated = await payload.update({
+          collection: 'posts',
+          id: existingPrecis.docs[0].id,
+          data: precisData as never,
+          overrideAccess: true,
+        })
+        precisPostId = updated.id
+        precisPostSlug = precisSlug
+      } else {
+        const createdPrecis = await payload.create({
+          collection: 'posts',
+          data: precisData as never,
+          overrideAccess: true,
+        })
+        precisPostId = createdPrecis.id
+        precisPostSlug = precisSlug
+      }
+
+      // Post 1 clean Daily Précis card to the community channel (#uap-wire)
+      if (config.communityChannelSlug) {
+        const bulletLines = createdItems
+          .slice(0, 6)
+          .map((it) => {
+            const dur = it.durationLabel ? ` \`${it.durationLabel}\`` : ''
+            const rt = it.lengthBucket === 'road-trip' ? ' *(Road Trip 3h+)*' : ''
+            const tParam = it.featuredStartSec > 0 ? `?t=${it.featuredStartSec}` : ''
+            return `• **${it.title}**${dur}${rt} — [Jump to highlight](/posts/${it.slug}${tParam})`
+          })
+          .join('\n')
+
+        await postToTenantSpaceChannel(payload, {
+          tenantId: numTenantId,
+          channelSlug: config.communityChannelSlug,
+          channelName: 'UAP Wire',
+          channelDescription: 'Daily curated UAP Précis briefings & community clip discussion',
+          markdownText: `🛸 **${precisTitle}**\n${introText}\n\n${bulletLines}\n\n[Read full Daily Précis →](/posts/${precisSlug})`,
+          actionData: {
+            type: 'daily_precis_published',
+            precisPostId,
+            precisPostSlug,
+            count: createdItems.length,
+          },
+          messageType: 'announcement',
+        })
+      }
+    } catch (err) {
+      errors.push(`daily-precis: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // 5. Build & persist single-receipt Audit Log (posted to #harvester-log)
+  const status: HarvesterAuditReceipt['status'] =
+    errors.length === 0 ? 'SUCCESS' : createdItems.length > 0 ? 'PARTIAL' : 'FAILED'
+
+  const summary = `Polled ${candidates.length} candidates · +${createdItems.length} Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} Road Trip 3h+)` : ''} · ${skippedDuplicates} dupes · +${playlistAdded} playlist items${precisPostSlug ? ` · Daily Précis /posts/${precisPostSlug}` : ''} · ${errors.length} errors`
+
+  const receipt: HarvesterAuditReceipt = {
+    runAt,
+    tenantId: numTenantId,
+    status,
+    action: opts.manual ? 'manual-harvest' : 'daily-harvest',
+    summary,
+    polledCandidates: candidates.length,
+    createdPosts: createdItems.length,
+    skippedDuplicates,
+    playlistAdded,
+    roadTripsFlagged,
+    precisPostId,
+    precisPostSlug,
+    createdPostSlugs: createdItems.map((it) => it.slug),
+    errors,
+  }
+
+  if (!opts.dryRun) {
+    await setJsonSetting(
+      payload,
+      { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: numTenantId },
+      SETTING_LAST_RECEIPT,
+      receipt,
+      { isPrivate: false },
+    ).catch(() => {})
+
+    if (config.auditChannelSlug) {
+      const icon = status === 'SUCCESS' ? '✅' : status === 'PARTIAL' ? '⚠️' : '❌'
+      await postToTenantSpaceChannel(payload, {
+        tenantId: numTenantId,
+        channelSlug: config.auditChannelSlug,
+        channelName: 'Harvester Log',
+        channelDescription: 'Single-receipt audit trail for automated YouTube harvester & playlist runs',
+        markdownText: `${icon} **Video Harvester (${status})** — ${summary}`,
+        actionData: {
+          type: 'harvester_audit_receipt',
+          ...receipt,
+        },
+        messageType: 'system',
+      })
+    }
+  }
+
+  return receipt
+}

@@ -1,0 +1,225 @@
+/**
+ * Video Harvester API Endpoints
+ *
+ *   - GET  /api/harvester-ops/config     — Tenant harvester config + YT OAuth status + last receipt
+ *   - POST /api/harvester-ops/config     — Save tenant harvester config
+ *   - POST /api/harvester-ops/ai-filter  — Gemini Flash channel/search filter builder from brief
+ *   - POST /api/harvester-ops/run        — Run harvester for current tenant (manual or ?dryRun=1)
+ *   - GET/POST /api/harvester-ops/cron   — Daily cron iterating all tenants with enabled harvester
+ *
+ * Security:
+ *   - Portal manager (`canManagePortal`) or `super_admin` for tenant config/filter/run.
+ *   - `Authorization: Bearer CRON_SECRET` or `super_admin` for `/api/harvester-ops/cron`.
+ */
+import type { PayloadHandler } from 'payload'
+
+import {
+  buildAiHarvesterFilter,
+  getHarvesterConfig,
+  getLastHarvesterReceipt,
+  runVideoHarvesterForTenant,
+  saveHarvesterConfig,
+} from '@/lib/youtube/videoHarvester'
+import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
+import { canManagePortal } from '@/utilities/canManagePortal'
+import { logCaughtError } from '@/utilities/logError'
+
+async function resolveTargetTenantId(
+  req: Parameters<PayloadHandler>[0],
+  explicitTenantId?: number | string | null,
+): Promise<number | null> {
+  if (explicitTenantId != null && String(explicitTenantId).trim() !== '') {
+    if (/^\d+$/.test(String(explicitTenantId))) return Number(explicitTenantId)
+    const bySlug = await req.payload.find({
+      collection: 'tenants',
+      where: { slug: { equals: String(explicitTenantId).trim().toLowerCase() } },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (bySlug.docs?.[0]?.id != null) return Number(bySlug.docs[0].id)
+  }
+
+  const xTenant = req.headers?.get?.('x-tenant-id')?.trim()
+  if (xTenant) {
+    if (/^\d+$/.test(xTenant)) return Number(xTenant)
+    const byHeader = await req.payload.find({
+      collection: 'tenants',
+      where: { slug: { equals: xTenant.toLowerCase() } },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (byHeader.docs?.[0]?.id != null) return Number(byHeader.docs[0].id)
+  }
+
+  const hostRaw = req.headers?.get?.('x-forwarded-host') || req.headers?.get?.('host') || ''
+  const domain = hostRaw.split(':')[0]?.trim().toLowerCase()
+  if (domain && domain !== 'localhost') {
+    const parts = domain.split('.')
+    if (parts.length >= 3 && parts[0]) {
+      const bySub = await req.payload.find({
+        collection: 'tenants',
+        where: { slug: { equals: parts[0] } },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (bySub.docs?.[0]?.id != null) return Number(bySub.docs[0].id)
+    }
+  }
+
+  return null
+}
+
+function isCronAuthorized(req: Parameters<PayloadHandler>[0]): boolean {
+  const secret = process.env.CRON_SECRET
+  const auth = req.headers?.get?.('authorization') || ''
+  const url = new URL(req.url || '', 'http://localhost')
+  const key = url.searchParams.get('key')
+  const isSuperAdmin = Boolean(
+    req.user && ((req.user as { roles?: string[] }).roles || []).includes('super_admin'),
+  )
+  return isSuperAdmin || Boolean(secret && (auth === `Bearer ${secret}` || key === secret))
+}
+
+export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
+  if (!req.user) {
+    return Response.json({ error: 'Authentication required' }, { status: 401 })
+  }
+  const url = new URL(req.url || '', 'http://localhost')
+  const tenantId = await resolveTargetTenantId(req, url.searchParams.get('tenantId'))
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+  if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+    return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+  }
+
+  const [config, youtube, lastReceipt] = await Promise.all([
+    getHarvesterConfig(req.payload, tenantId),
+    getYouTubeConnectionStatus(req.payload, tenantId),
+    getLastHarvesterReceipt(req.payload, tenantId),
+  ])
+
+  return Response.json({ ok: true, tenantId, config, youtube, lastReceipt })
+}
+
+export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
+  if (!req.user) {
+    return Response.json({ error: 'Authentication required' }, { status: 401 })
+  }
+  const body = (await req.json?.().catch(() => ({}))) as Record<string, unknown>
+  const tenantId = await resolveTargetTenantId(
+    req,
+    (body.tenantId as string | number | undefined) ?? null,
+  )
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+  if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+    return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+  }
+
+  const saved = await saveHarvesterConfig(req.payload, tenantId, body)
+  return Response.json({ ok: true, tenantId, config: saved })
+}
+
+export const harvesterAiFilterHandler: PayloadHandler = async (req) => {
+  if (!req.user) {
+    return Response.json({ error: 'Authentication required' }, { status: 401 })
+  }
+  const body = (await req.json?.().catch(() => ({}))) as Record<string, unknown>
+  const tenantId = await resolveTargetTenantId(
+    req,
+    (body.tenantId as string | number | undefined) ?? null,
+  )
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+  if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+    return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+  }
+
+  const brief = typeof body.brief === 'string' ? body.brief : ''
+  const suggestion = await buildAiHarvesterFilter(brief)
+  return Response.json({ ok: true, suggestion })
+}
+
+export const harvesterRunHandler: PayloadHandler = async (req) => {
+  const url = new URL(req.url || '', 'http://localhost')
+  const body = (await req.json?.().catch(() => ({}))) as Record<string, unknown>
+  const tenantId = await resolveTargetTenantId(
+    req,
+    (body.tenantId as string | number | undefined) ?? url.searchParams.get('tenantId'),
+  )
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+
+  const cronOk = isCronAuthorized(req)
+  if (!cronOk) {
+    if (!req.user) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 })
+    }
+    if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+    }
+  }
+
+  const dryRun = url.searchParams.get('dryRun') === '1' || body.dryRun === true
+  try {
+    const receipt = await runVideoHarvesterForTenant(req.payload, tenantId, {
+      manual: !cronOk,
+      dryRun,
+    })
+    return Response.json({ ok: receipt.status !== 'FAILED', receipt })
+  } catch (err) {
+    logCaughtError('harvester-ops/run', err)
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Harvester run failed' },
+      { status: 500 },
+    )
+  }
+}
+
+export const harvesterCronHandler: PayloadHandler = async (req) => {
+  if (!isCronAuthorized(req)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  try {
+    const tenantsRes = await req.payload.find({
+      collection: 'tenants',
+      limit: 100,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const receipts = []
+    for (const t of tenantsRes.docs || []) {
+      const tid = Number(t.id)
+      if (!Number.isFinite(tid)) continue
+      const cfg = await getHarvesterConfig(req.payload, tid)
+      if (!cfg.enabled) continue
+      const receipt = await runVideoHarvesterForTenant(req.payload, tid, { manual: false })
+      receipts.push(receipt)
+    }
+
+    const totalCreated = receipts.reduce((s, r) => s + r.createdPosts, 0)
+    const totalPlaylistAdded = receipts.reduce((s, r) => s + r.playlistAdded, 0)
+
+    return Response.json({
+      ok: true,
+      tenantsRun: receipts.length,
+      totalCreated,
+      totalPlaylistAdded,
+      receipts,
+    })
+  } catch (err) {
+    logCaughtError('harvester-ops/cron', err)
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Harvester cron failed' },
+      { status: 500 },
+    )
+  }
+}
