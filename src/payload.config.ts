@@ -205,6 +205,7 @@ import { ensureMerlinBlockTablesHandler } from '@/endpoints/ensure-merlin-block-
 import { ensureGalleryBlockTablesHandler } from '@/endpoints/ensure-gallery-block-tables'
 import { ensureGlobeAtlasBlockTablesHandler } from '@/endpoints/ensure-globe-atlas-block-tables'
 import { ensurePostsGeoColumnsHandler } from '@/endpoints/ensure-posts-geo-columns'
+import { ensurePostsVideoColumnsHandler } from '@/endpoints/ensure-posts-video-columns'
 import { ensureTranscriptBlockTablesHandler } from '@/endpoints/ensure-transcript-block-tables'
 import { ensureYouTubePostBlocksHandler } from '@/endpoints/ensure-youtube-post-blocks'
 import { ensureArchiveBlockColumnsHandler } from '@/endpoints/ensure-archive-block-columns'
@@ -1845,6 +1846,17 @@ export default buildConfig({
       path: '/provision-ops/ensure-posts-geo-columns',
       method: 'post',
       handler: ensurePostsGeoColumnsHandler,
+    },
+    // First-class video duration/clip metadata on `posts` + `_posts_v` and enhanced RAG columns on `post_transcript_chunks`
+    {
+      path: '/provision-ops/ensure-posts-video-columns',
+      method: 'get',
+      handler: ensurePostsVideoColumnsHandler,
+    },
+    {
+      path: '/provision-ops/ensure-posts-video-columns',
+      method: 'post',
+      handler: ensurePostsVideoColumnsHandler,
     },
     // Net-new Transcript block tables (live + versioned on posts & pages) + post_transcript_chunks RAG table
     {
