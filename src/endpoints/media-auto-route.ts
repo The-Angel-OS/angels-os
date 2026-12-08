@@ -17,7 +17,7 @@ import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
 import { consumeAiVisionQuota } from '@/utilities/mediaQuotas'
 
-export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'photo'
+export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'screenshot' | 'photo'
 
 export interface TriageResult {
   kind: AutoRouteKind
@@ -166,6 +166,7 @@ function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): stri
     fuel_pump: '⛽ **Fuel Pump**',
     odometer: '🛣️ **Odometer**',
     cdl_doc: '🚛 **CDL / Logistics Doc**',
+    screenshot: '📱 **Screenshot**',
     photo: '📷 **Photo**',
   }
   const lines: string[] = [`${badge[triage.kind]} — ${triage.title}`]
@@ -252,6 +253,10 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
 
   const mediaChannelSlug = String(body.mediaChannelSlug || 'photos').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'photos'
   const receiptsChannelSlug = String(body.receiptsChannelSlug || 'receipts').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'receipts'
+  const screenshotsChannelSlug = String(body.screenshotsChannelSlug || 'screenshots').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'screenshots'
+  const isScreenshotInput =
+    body.isScreenshot === true ||
+    /^screenshot[_-]/i.test(String(mediaDoc?.filename || mediaDoc?.alt || ''))
   const smartRouting = body.smartRouting !== false
   const deviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 60) : undefined
 
@@ -273,16 +278,46 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     }
 
   const isReceiptLike = RECEIPT_KINDS.has(triage.kind)
-  const targetSlug = isReceiptLike ? receiptsChannelSlug : mediaChannelSlug
+  const isScreenshot = !isReceiptLike && isScreenshotInput
+  if (isScreenshot) {
+    triage.kind = 'screenshot'
+  }
+  const targetSlug = isReceiptLike
+    ? receiptsChannelSlug
+    : isScreenshot
+      ? screenshotsChannelSlug
+      : mediaChannelSlug
+
+  // For #screenshots (if creating fresh), prefer the tenant's AI Bus space
+  let preferredFallbackSpaceId: number | string = spaceId
+  if (isScreenshot) {
+    try {
+      const allSpaces = await payload.find({
+        collection: 'spaces' as any,
+        where: { tenant: { equals: Number(tenantId) } },
+        limit: 20,
+        depth: 0,
+        overrideAccess: true,
+      })
+      const aiBus = (allSpaces.docs as unknown as Array<{ id: number | string; slug?: string; name?: string }>).find(
+        (s) => /ai[-_\s]?bus/i.test(String(s.slug || '')) || /ai[-_\s]?bus/i.test(String(s.name || '')),
+      )
+      if (aiBus?.id != null) preferredFallbackSpaceId = aiBus.id
+    } catch {
+      /* fallback to main space */
+    }
+  }
 
   const resolved = await ensureTargetChannel(payload, {
     tenantId,
-    fallbackSpaceId: spaceId,
+    fallbackSpaceId: preferredFallbackSpaceId,
     slug: targetSlug,
-    name: isReceiptLike ? 'Receipts & Logs' : 'Photos',
+    name: isReceiptLike ? 'Receipts & Logs' : isScreenshot ? 'Screenshots' : 'Photos',
     description: isReceiptLike
       ? 'Private vault for auto-routed receipts, fuel pumps, odometer logs, and documents.'
-      : 'Auto-synced camera photos ready for sharing and photoblog drafts.',
+      : isScreenshot
+        ? 'Auto-synced device screenshots routed to AI Bus for quick review and LEO reference.'
+        : 'Auto-synced camera photos ready for sharing and photoblog drafts.',
   })
   const targetSpaceId = resolved.spaceId
 
