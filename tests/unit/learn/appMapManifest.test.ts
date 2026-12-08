@@ -31,9 +31,17 @@ describe('Dashboard 1-to-1 Application Map Manifest (/dashboard/learn)', () => {
     expect(adminView.length).toBeGreaterThan(creatorView.length)
   })
 
-  it('filters across title, route, events, logs, and testSuites', () => {
+  it('filters across title, route, events, logs, gaps, and testSuites', () => {
     const harvesterHits = filterAppMapEntries({ query: 'harvester-log', includePlatformOps: true })
     expect(harvesterHits.some((e) => e.id === 'content-posts')).toBe(true)
+
+    const livekitPaywall = filterAppMapEntries({ query: 'EventRegistration', includePlatformOps: true })
+    expect(livekitPaywall.some((e) => e.id === 'studio-livekit')).toBe(true)
+
+    const gapEntries = filterAppMapEntries({ onlyWithGaps: true, includePlatformOps: true })
+    expect(gapEntries.some((e) => e.id === 'monetize-shop-pod' && e.status === 'wired_untested')).toBe(true)
+    expect(gapEntries.some((e) => e.id === 'monetize-events')).toBe(true)
+    expect(gapEntries.some((e) => e.id === 'monetize-bookings')).toBe(true)
   })
 
   it('exports clean markdown meta-layer including Guarded By Tests', () => {

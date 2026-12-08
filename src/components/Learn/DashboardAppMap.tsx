@@ -4,9 +4,11 @@ import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   Camera,
   Check,
+  CheckCircle2,
   Copy,
   Database,
   ExternalLink,
@@ -15,7 +17,9 @@ import {
   ScrollText,
   Search,
   Shield,
+  Sparkles,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react'
 import {
@@ -25,9 +29,31 @@ import {
   filterAppMapEntries,
   type AppMapEntry,
   type AppMapSectionKey,
+  type AppMapStatus,
 } from '@/lib/learn/appMapManifest'
 import { useAuth } from '@/providers/Auth'
 import LearnExperience from '@/components/Learn/LearnExperience'
+
+const STATUS_META: Record<
+  AppMapStatus,
+  { label: string; badgeClass: string; dotClass: string }
+> = {
+  live_verified: {
+    label: 'Live & Verified',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+    dotClass: 'bg-emerald-500',
+  },
+  wired_untested: {
+    label: 'Wired · Needs Live API Test',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40',
+    dotClass: 'bg-amber-500',
+  },
+  partial_gap: {
+    label: 'Live · Has Known Gaps',
+    badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40',
+    dotClass: 'bg-sky-500',
+  },
+}
 
 const ROLE_STYLES: Record<string, string> = {
   guest: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-400/30',
@@ -82,14 +108,20 @@ export default function DashboardAppMap() {
   const [viewMode, setViewMode] = useState<'map' | 'guide'>('map')
   const [query, setQuery] = useState('')
   const [showPlatformOps, setShowPlatformOps] = useState<boolean>(isSuperAdmin)
+  const [onlyWithGaps, setOnlyWithGaps] = useState<boolean>(false)
   const [selectedId, setSelectedId] = useState<string>(APP_MAP_ENTRIES[0]?.id || 'studio-overview')
   const [copiedMd, setCopiedMd] = useState(false)
 
   const includeOps = isSuperAdmin || showPlatformOps
 
   const filteredEntries = useMemo(
-    () => filterAppMapEntries({ query, includePlatformOps: includeOps }),
-    [query, includeOps],
+    () => filterAppMapEntries({ query, includePlatformOps: includeOps, onlyWithGaps }),
+    [query, includeOps, onlyWithGaps],
+  )
+
+  const totalGapEntries = useMemo(
+    () => APP_MAP_ENTRIES.filter((e) => e.gaps.length > 0 || e.status !== 'live_verified').length,
+    [],
   )
 
   const activeEntry: AppMapEntry | null = useMemo(() => {
@@ -172,6 +204,18 @@ export default function DashboardAppMap() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setOnlyWithGaps((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm transition ${
+              onlyWithGaps
+                ? 'border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-200'
+                : 'border-border bg-card text-foreground hover:bg-muted'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+            {onlyWithGaps ? `Showing Gaps (${totalGapEntries})` : `Gaps & Untested (${totalGapEntries})`}
+          </button>
+          <button
+            type="button"
             onClick={handleCopyMarkdown}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-sm transition hover:bg-muted"
           >
@@ -249,13 +293,20 @@ export default function DashboardAppMap() {
                               : 'text-foreground hover:bg-muted/60'
                           }`}
                         >
-                          <span className="truncate">{item.title}</span>
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                isSelected ? 'bg-primary-foreground' : STATUS_META[item.status].dotClass
+                              }`}
+                            />
+                            <span className="truncate">{item.title}</span>
+                          </span>
                           <span
                             className={`shrink-0 font-mono text-[10px] ${
                               isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'
                             }`}
                           >
-                            {item.testSuites.length}t
+                            {item.gaps.length > 0 ? `${item.gaps.length}g` : `${item.testSuites.length}t`}
                           </span>
                         </button>
                       )
@@ -286,6 +337,20 @@ export default function DashboardAppMap() {
                     <code className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
                       {activeEntry.route}
                     </code>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        STATUS_META[activeEntry.status].badgeClass
+                      }`}
+                    >
+                      {activeEntry.status === 'live_verified' ? (
+                        <CheckCircle2 className="h-3 w-3" />
+                      ) : activeEntry.status === 'wired_untested' ? (
+                        <Wrench className="h-3 w-3" />
+                      ) : (
+                        <AlertTriangle className="h-3 w-3" />
+                      )}
+                      {STATUS_META[activeEntry.status].label}
+                    </span>
                   </div>
                   <h2 className="mt-2 text-xl font-bold text-foreground">{activeEntry.title}</h2>
                   <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
@@ -322,6 +387,36 @@ export default function DashboardAppMap() {
 
               {/* Screenshot Preview Slot */}
               <ScreenshotSlot key={activeEntry.id} entry={activeEntry} />
+
+              {/* Known Gaps & Next Wiring Callout */}
+              {activeEntry.gaps.length > 0 && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Known Gaps & Next Wiring ({activeEntry.gaps.length})
+                  </h3>
+                  <ul className="mt-2 space-y-1.5 text-xs text-foreground/90 list-disc pl-4">
+                    {activeEntry.gaps.map((gap, i) => (
+                      <li key={i}>{gap}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Capabilities & Sub-Features */}
+              {activeEntry.capabilities.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/15 p-3.5">
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    Capabilities, Applets & Sub-Features
+                  </h3>
+                  <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground list-disc pl-4">
+                    {activeEntry.capabilities.map((cap, i) => (
+                      <li key={i}>{cap}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* 2x2 Architectural Grid */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
