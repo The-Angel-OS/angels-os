@@ -18,7 +18,7 @@ import type { PayloadHandler } from 'payload'
 import { resolveEmailSender } from '@/utilities/resolveEmailSender'
 import { getServerSideURL } from '@/utilities/getURL'
 import { logError } from '@/utilities/logError'
-import { getJsonSetting, setJsonSetting } from '@/utilities/settingService'
+import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 
 /** Per-tick cap. Bounded so each heartbeat finishes cleanly. */
 const BATCH = 50

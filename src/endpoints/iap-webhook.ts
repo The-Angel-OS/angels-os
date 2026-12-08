@@ -15,7 +15,7 @@
  */
 import crypto from 'node:crypto'
 import type { PayloadHandler } from 'payload'
-import { getJsonSetting, setJsonSetting } from '@/utilities/settingService'
+import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 import { logError } from '@/utilities/logError'
 
 type TargetPlan = 'creator' | 'site' | 'business'
