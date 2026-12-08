@@ -51,9 +51,9 @@ async function streamToBuffer(body: unknown): Promise<Buffer> {
   if (typeof maybeSdk.transformToByteArray === 'function') {
     return Buffer.from(await maybeSdk.transformToByteArray())
   }
-  const chunks: Buffer[] = []
+  const chunks: Uint8Array[] = []
   for await (const chunk of body as AsyncIterable<Uint8Array | string>) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk))
+    chunks.push(typeof chunk === 'string' ? Uint8Array.from(Buffer.from(chunk)) : new Uint8Array(chunk))
   }
   return Buffer.concat(chunks)
 }
