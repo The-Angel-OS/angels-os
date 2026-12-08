@@ -226,11 +226,12 @@ export async function getLastHarvesterReceipt(
   tenantId: number | string,
 ): Promise<HarvesterAuditReceipt | null> {
   try {
-    return await getJsonSetting<HarvesterAuditReceipt>(
+    const val = await getJsonSetting<HarvesterAuditReceipt>(
       payload,
       { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
       SETTING_LAST_RECEIPT,
     )
+    return val ?? null
   } catch {
     return null
   }
@@ -481,21 +482,24 @@ export async function analyzeVideoForClips(params: {
     const aiClips: VideoClipPointer[] = Array.isArray(parsed.clips)
       ? parsed.clips
           .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
-          .map((c) => ({
-            title: String(c.title || '').trim().slice(0, 80),
-            startSec: Math.max(0, Math.floor(Number(c.startSec) || 0)),
-            endSec:
-              typeof c.endSec === 'number' && Number.isFinite(c.endSec) && c.endSec > Number(c.startSec || 0)
-                ? Math.floor(c.endSec)
-                : null,
-            summary: typeof c.summary === 'string' && c.summary.trim() ? c.summary.trim().slice(0, 200) : null,
-            sourceUrl: typeof c.sourceUrl === 'string' && /^https?:\/\//i.test(c.sourceUrl.trim()) ? c.sourceUrl.trim() : null,
-            creatorHandle: typeof c.creatorHandle === 'string' && c.creatorHandle.trim() ? c.creatorHandle.trim() : null,
-            platform:
+          .map((c): VideoClipPointer => {
+            const platform: VideoClipPointer['platform'] =
               c.platform === 'tiktok' || c.platform === 'youtube' || c.platform === 'x' || c.platform === 'other'
                 ? c.platform
-                : 'youtube',
-          }))
+                : 'youtube'
+            return {
+              title: String(c.title || '').trim().slice(0, 80),
+              startSec: Math.max(0, Math.floor(Number(c.startSec) || 0)),
+              endSec:
+                typeof c.endSec === 'number' && Number.isFinite(c.endSec) && c.endSec > Number(c.startSec || 0)
+                  ? Math.floor(c.endSec)
+                  : null,
+              summary: typeof c.summary === 'string' && c.summary.trim() ? c.summary.trim().slice(0, 200) : null,
+              sourceUrl: typeof c.sourceUrl === 'string' && /^https?:\/\//i.test(c.sourceUrl.trim()) ? c.sourceUrl.trim() : null,
+              creatorHandle: typeof c.creatorHandle === 'string' && c.creatorHandle.trim() ? c.creatorHandle.trim() : null,
+              platform,
+            }
+          })
           .filter((c) => Boolean(c.title))
           .slice(0, 15)
       : []
@@ -878,7 +882,7 @@ export async function runVideoHarvesterForTenant(
     let wordCount = 0
     try {
       const tr = await fetchYouTubeTranscript(cand.videoId)
-      if (tr && tr.segments.length > 0) {
+      if (tr && 'segments' in tr && Array.isArray(tr.segments) && tr.segments.length > 0) {
         segments = tr.segments
         fullText = tr.fullText
         wordCount = tr.wordCount
