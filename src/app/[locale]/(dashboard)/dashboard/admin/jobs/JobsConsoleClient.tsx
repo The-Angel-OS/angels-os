@@ -7,8 +7,124 @@ import {
   formatDurationMs,
   SCHEDULE_PRESETS,
   type JobCategory,
+  type JobConfigFieldDef,
   type ScheduledJobView,
 } from '@/utilities/scheduledJobs'
+import { VideoHarvesterPanel } from '@/components/settings/VideoHarvesterPanel'
+
+function GenericJobConfigForm({
+  jobId,
+  fields,
+  onSaved,
+}: {
+  jobId: string
+  fields: JobConfigFieldDef[]
+  onSaved: (msg: string) => void
+}) {
+  const [values, setValues] = useState<Record<string, unknown>>(() => {
+    const init: Record<string, unknown> = {}
+    for (const f of fields) init[f.key] = f.defaultValue
+    return init
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    fetch(`/api/jobs-ops/config?jobId=${encodeURIComponent(jobId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { values?: Record<string, unknown> } | null) => {
+        if (active && json?.values) setValues(json.values)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [jobId])
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await fetch('/api/jobs-ops/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId, values }),
+      })
+      if (res.ok) onSaved(`Saved configuration for ${jobId}.`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <p className="text-xs text-muted-foreground">Loading job configuration…</p>
+
+  return (
+    <div className="space-y-4 rounded-lg border border-border bg-background p-4">
+      <div className="space-y-3">
+        {fields.map((f) => (
+          <div key={f.key} className="space-y-1 text-xs">
+            {f.type === 'boolean' ? (
+              <label className="flex items-center gap-2 font-medium text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(values[f.key])}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.checked }))}
+                  className="rounded border-border"
+                />
+                {f.label}
+              </label>
+            ) : f.type === 'select' ? (
+              <>
+                <label className="block font-medium text-foreground">{f.label}</label>
+                <select
+                  value={String(values[f.key] ?? f.defaultValue)}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  className="h-8 w-full rounded-md border border-border bg-card px-2 text-xs text-foreground"
+                >
+                  {(f.options || []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <>
+                <label className="block font-medium text-foreground">{f.label}</label>
+                <input
+                  type={f.type === 'number' ? 'number' : 'text'}
+                  min={f.min}
+                  max={f.max}
+                  value={String(values[f.key] ?? f.defaultValue)}
+                  onChange={(e) =>
+                    setValues((v) => ({
+                      ...v,
+                      [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value,
+                    }))
+                  }
+                  className="h-8 w-full rounded-md border border-border bg-card px-2.5 text-xs text-foreground"
+                />
+              </>
+            )}
+            {f.description && <p className="text-[11px] text-muted-foreground">{f.description}</p>}
+          </div>
+        ))}
+      </div>
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => void handleSave()}
+        className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+      >
+        {saving ? 'Saving…' : 'Save Configuration'}
+      </button>
+    </div>
+  )
+}
 
 interface JobHistoryPayload {
   job: ScheduledJobView
@@ -97,7 +213,7 @@ export function JobsConsoleClient({
 
   // Detail Drawer state
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
-  const [detailTab, setDetailTab] = useState<'scheduler' | 'errors' | 'queue'>('scheduler')
+  const [detailTab, setDetailTab] = useState<'configure' | 'scheduler' | 'errors' | 'queue'>('scheduler')
   const [history, setHistory] = useState<JobHistoryPayload | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [customMinutes, setCustomMinutes] = useState('')
@@ -556,7 +672,7 @@ export function JobsConsoleClient({
               </div>
 
               {/* YouTube Studio OAuth Connection & Reauthorize Panel */}
-              {selectedJob.id === 'youtube-poll' && (
+              {(selectedJob.id === 'youtube-poll' || selectedJob.id === 'video-harvester') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2.5 text-xs">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 font-medium">
@@ -633,9 +749,10 @@ export function JobsConsoleClient({
               </div>
             </div>
 
-            {/* Filtered Log Tabs */}
-            <div className="flex border-b border-border px-4">
+            {/* Filtered Log & Configure Tabs */}
+            <div className="flex flex-wrap border-b border-border px-4">
               {([
+                ...(selectedJob.configSpec ? ([['configure', '⚙ Configure']] as const) : []),
                 ['scheduler', `AI Bus #scheduler (${history?.schedulerMessages.length ?? 0})`],
                 ['errors', `Error Logs (${history?.errorLogs.length ?? 0})`],
                 ['queue', `Payload Queue (${history?.payloadJobs.length ?? 0})`],
@@ -655,9 +772,20 @@ export function JobsConsoleClient({
               ))}
             </div>
 
-            {/* Filtered Log Content */}
+            {/* Filtered Log & Configure Content */}
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              {historyLoading && !history ? (
+              {detailTab === 'configure' && selectedJob.configSpec ? (
+                selectedJob.configSpec.mode === 'custom' &&
+                selectedJob.configSpec.customPanel === 'video-harvester' ? (
+                  <VideoHarvesterPanel tenantId={Number(tenantId || 1)} />
+                ) : (
+                  <GenericJobConfigForm
+                    jobId={selectedJob.id}
+                    fields={selectedJob.configSpec.fields || []}
+                    onSaved={(msg) => showToast('ok', msg)}
+                  />
+                )
+              ) : historyLoading && !history ? (
                 <p className="text-xs text-muted-foreground">Loading filtered logs…</p>
               ) : detailTab === 'scheduler' ? (
                 history?.schedulerMessages.length ? (

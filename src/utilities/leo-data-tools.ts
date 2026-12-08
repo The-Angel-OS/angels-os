@@ -4921,6 +4921,7 @@ async function executeToolSwitch(
       case 'manage_recycle_bin':
       case 'manage_portal_ops':
       case 'manage_youtube_thumbnails':
+      case 'manage_video_harvester':
       case 'broadcast_to_members':
       case 'compile_photoblog':
         return (await executeOqtaneTool(toolName, payload, toolInput, ctx)) || `Unknown tool: ${toolName}`

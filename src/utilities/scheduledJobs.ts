@@ -31,6 +31,23 @@ export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
 export const MIN_JOB_INTERVAL_MINUTES = 5
 export const MAX_JOB_INTERVAL_MINUTES = 43200 // 30 days
 
+export interface JobConfigFieldDef {
+  key: string
+  label: string
+  type: 'number' | 'boolean' | 'select' | 'text'
+  description?: string
+  defaultValue: number | boolean | string
+  min?: number
+  max?: number
+  options?: Array<{ label: string; value: string }>
+}
+
+export interface JobConfigSpec {
+  mode: 'fields' | 'custom'
+  customPanel?: 'video-harvester'
+  fields?: JobConfigFieldDef[]
+}
+
 export interface ScheduledJobDef {
   id: string
   name: string
@@ -43,6 +60,8 @@ export interface ScheduledJobDef {
   defaultEnabled: boolean
   /** When true, suppress AI Bus `scheduler` posts on zero-work ticks (errors always report). */
   quietOnNoop?: boolean
+  /** Optional hybrid configurator rendered inline in /dashboard/admin/jobs */
+  configSpec?: JobConfigSpec
 }
 
 export interface ScheduledJobState {
@@ -143,6 +162,28 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     method: 'POST',
     defaultEnabled: true,
     quietOnNoop: true,
+    configSpec: {
+      mode: 'fields',
+      fields: [
+        {
+          key: 'dailyWarmupCap',
+          label: 'Daily Warmup Cap (emails/day)',
+          type: 'number',
+          defaultValue: 40,
+          min: 5,
+          max: 500,
+          description: 'Maximum outbound sequence emails dispatched per 24h window.',
+        },
+        {
+          key: 'batchSize',
+          label: 'Batch Size per Tick',
+          type: 'number',
+          defaultValue: 20,
+          min: 1,
+          max: 100,
+        },
+      ],
+    },
   },
   {
     id: 'youtube-poll',
@@ -154,6 +195,26 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/youtube/poll',
     method: 'GET',
     defaultEnabled: true,
+    configSpec: {
+      mode: 'fields',
+      fields: [
+        {
+          key: 'maxPerPoll',
+          label: 'Max Videos per Channel Poll',
+          type: 'number',
+          defaultValue: 15,
+          min: 1,
+          max: 50,
+        },
+        {
+          key: 'autoUpdateYouTubeDescription',
+          label: '2-Way Chapter & Description Writeback',
+          type: 'boolean',
+          defaultValue: true,
+          description: 'Push generated 00:00 chapters back to YouTube when OAuth is connected.',
+        },
+      ],
+    },
   },
   {
     id: 'video-harvester',
@@ -167,6 +228,10 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     method: 'POST',
     defaultEnabled: true,
     quietOnNoop: true,
+    configSpec: {
+      mode: 'custom',
+      customPanel: 'video-harvester',
+    },
   },
   {
     id: 'spaces-digest',
@@ -178,6 +243,27 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     endpointPath: '/api/spaces-ops/digest-cron',
     method: 'GET',
     defaultEnabled: true,
+    configSpec: {
+      mode: 'fields',
+      fields: [
+        {
+          key: 'defaultCadence',
+          label: 'Default Member Digest Cadence',
+          type: 'select',
+          defaultValue: 'daily',
+          options: [
+            { label: 'Daily', value: 'daily' },
+            { label: 'Weekly', value: 'weekly' },
+          ],
+        },
+        {
+          key: 'quietOnEmpty',
+          label: 'Skip Digest When No New Activity',
+          type: 'boolean',
+          defaultValue: true,
+        },
+      ],
+    },
   },
   {
     id: 'email-poll',

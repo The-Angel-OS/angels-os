@@ -108,11 +108,17 @@ describe('Track 1 — Video Duration, Clip Pointers & Harvester', () => {
     }
   })
 
-  it('registers video-harvester in SCHEDULED_JOBS_REGISTRY as a Daily job', () => {
+  it('registers video-harvester and hybrid configSpec metadata in SCHEDULED_JOBS_REGISTRY', () => {
     const job = SCHEDULED_JOBS_REGISTRY.find((j) => j.id === 'video-harvester')
     expect(job).toBeDefined()
     expect(job?.defaultIntervalMinutes).toBe(1440)
     expect(job?.endpointPath).toBe('/api/harvester-ops/cron')
+    expect(job?.configSpec?.mode).toBe('custom')
+    expect(job?.configSpec?.customPanel).toBe('video-harvester')
+
+    const seq = SCHEDULED_JOBS_REGISTRY.find((j) => j.id === 'sequence-tick')
+    expect(seq?.configSpec?.mode).toBe('fields')
+    expect(seq?.configSpec?.fields?.some((f) => f.key === 'dailyWarmupCap')).toBe(true)
   })
 
   it('interleaves candidates round-robin with maxPerChannelPerRun fair-share cap', () => {

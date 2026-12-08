@@ -76,6 +76,8 @@ async function loadJobHandler(jobId: string): Promise<CronHandler | null> {
       return (await import('@/endpoints/sequence-tick')).sequenceTickHandler as CronHandler
     case 'youtube-poll':
       return (await import('@/endpoints/youtube-poll')).youtubePollHandler as CronHandler
+    case 'video-harvester':
+      return (await import('@/endpoints/video-harvester-ops')).harvesterCronHandler as CronHandler
     case 'spaces-digest':
       return (await import('@/endpoints/spaces-notifications')).spacesDigestCronHandler as CronHandler
     case 'email-poll':
@@ -387,6 +389,46 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       },
     },
   },
+  {
+    name: 'manage_video_harvester',
+    description:
+      'Manage this portal’s Daily Video Harvester & Précis channel filter: list currently tracked YouTube channels, add a channel (by @handle, URL, or UC... ID), remove a channel, update duration/fair-share/exclusion settings, or trigger an immediate harvest.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list_channels', 'add_channel', 'remove_channel', 'update_settings', 'run_now'],
+          description: 'Action to perform on this portal’s Video Harvester.',
+        },
+        channel: {
+          type: 'string',
+          description: 'For add_channel / remove_channel: YouTube @handle, channel URL, UC... channelId, or channel title.',
+        },
+        category: {
+          type: 'string',
+          description: 'Optional category name (and Unlisted YouTube playlist) when adding a channel (e.g. "UAP Clips").',
+        },
+        maxDurationMinutes: {
+          type: 'number',
+          description: 'For update_settings: max video duration in minutes (0 = no cap).',
+        },
+        maxPerChannelPerRun: {
+          type: 'number',
+          description: 'For update_settings: fair-share round-robin cap per channel per run (1-5).',
+        },
+        maxVideosPerRun: {
+          type: 'number',
+          description: 'For update_settings: total videos to harvest per run (1-15).',
+        },
+        enabled: {
+          type: 'boolean',
+          description: 'For update_settings: enable or pause the daily harvester for this portal.',
+        },
+      },
+      required: ['action'],
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -409,6 +451,9 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'broadcast_to_members') {
     return handleBroadcastToMembers(payload, input, ctx)
+  }
+  if (toolName === 'manage_video_harvester') {
+    return handleManageVideoHarvester(payload, input, ctx)
   }
   if (toolName === 'compile_photoblog') {
     const { compilePhotoblog } = await import('@/utilities/photoblogCompiler')
@@ -434,6 +479,106 @@ export async function executeOqtaneTool(
       : `Created draft photoblog "${res.title}" with ${res.photoCount} photo(s) from #${res.channelUsed} (ID ${res.postId}). Review & publish at ${res.editUrl}`
   }
   return null
+}
+
+async function handleManageVideoHarvester(
+  payload: Payload,
+  input: Record<string, unknown>,
+  ctx: { tenantId?: number | string },
+): Promise<string> {
+  const tenantId = Number(ctx.tenantId ?? 1)
+  const action = String(input.action || 'list_channels').trim()
+  const {
+    getHarvesterConfig,
+    getLastHarvesterReceipt,
+    runVideoHarvesterForTenant,
+    saveHarvesterConfig,
+  } = await import('@/lib/youtube/videoHarvester')
+
+  const cfg = await getHarvesterConfig(payload, tenantId)
+
+  if (action === 'list_channels') {
+    const receipt = await getLastHarvesterReceipt(payload, tenantId)
+    const chLines =
+      cfg.channels.length === 0
+        ? ['(No channels configured yet)']
+        : cfg.channels.map(
+            (c, i) => `${i + 1}. **${c.title || c.channelId}** (\`${c.channelId}\`) — Category: ${c.category || cfg.defaultCategory}`,
+          )
+    const durStr = cfg.maxDurationSeconds ? `${Math.round(cfg.maxDurationSeconds / 60)} min` : 'No cap'
+    return [
+      `📡 **Video Harvester Config** (Tenant #${tenantId} · ${cfg.enabled ? 'ENABLED' : 'PAUSED'})`,
+      `Limits: max ${cfg.maxVideosPerRun} videos/run · fair-share ${cfg.maxPerChannelPerRun}/channel · duration cap ${durStr}`,
+      `Tracked Channels (${cfg.channels.length}):`,
+      ...chLines,
+      receipt ? `\nLast Run (${receipt.status}): ${receipt.summary}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
+  if (action === 'add_channel') {
+    const raw = String(input.channel || '').trim()
+    if (!raw) return 'Please provide a YouTube @handle, channel URL, or UC... channelId.'
+    let channelId = raw
+    let title = raw
+    if (!/^UC[a-zA-Z0-9_-]{20,}$/.test(raw)) {
+      const { resolveYouTubeChannel } = await import('@/utilities/youtubeChannelResolver')
+      const resolved = await resolveYouTubeChannel(raw, { videoLimit: 1, timeoutMs: 8000 })
+      if (!resolved?.channelId) {
+        return `Could not resolve YouTube channel "${raw}". Try passing the full channel URL or UC... ID.`
+      }
+      channelId = resolved.channelId
+      title = resolved.name || raw
+    }
+    if (cfg.channels.some((c) => c.channelId === channelId)) {
+      return `Channel **${title}** (\`${channelId}\`) is already in this portal's harvester filter.`
+    }
+    const category =
+      typeof input.category === 'string' && input.category.trim()
+        ? input.category.trim()
+        : cfg.defaultCategory
+    const updated = await saveHarvesterConfig(payload, tenantId, {
+      channels: [...cfg.channels, { channelId, title, category }],
+    })
+    return `Added **${title}** (\`${channelId}\`) under **${category}**. Harvester now tracks ${updated.channels.length} channel(s).`
+  }
+
+  if (action === 'remove_channel') {
+    const needle = String(input.channel || '').trim().toLowerCase()
+    if (!needle) return 'Please specify the channel title, @handle, or UC... ID to remove.'
+    const cleanNeedle = needle.replace(/^@/, '')
+    const before = cfg.channels.length
+    const remaining = cfg.channels.filter((c) => {
+      const idMatch = c.channelId.toLowerCase() === needle
+      const titleMatch = (c.title || '').toLowerCase().includes(cleanNeedle)
+      return !idMatch && !titleMatch
+    })
+    if (remaining.length === before) {
+      return `No tracked channel matched "${input.channel}". Use \`list_channels\` to inspect current channels.`
+    }
+    await saveHarvesterConfig(payload, tenantId, { channels: remaining })
+    return `Removed ${before - remaining.length} channel(s) matching "${input.channel}". ${remaining.length} channel(s) remain.`
+  }
+
+  if (action === 'update_settings') {
+    const patch: Record<string, unknown> = {}
+    if (typeof input.enabled === 'boolean') patch.enabled = input.enabled
+    if (typeof input.maxVideosPerRun === 'number') patch.maxVideosPerRun = input.maxVideosPerRun
+    if (typeof input.maxPerChannelPerRun === 'number') patch.maxPerChannelPerRun = input.maxPerChannelPerRun
+    if (typeof input.maxDurationMinutes === 'number') {
+      patch.maxDurationSeconds = input.maxDurationMinutes > 0 ? Math.round(input.maxDurationMinutes * 60) : null
+    }
+    const updated = await saveHarvesterConfig(payload, tenantId, patch)
+    return `Updated Harvester settings: enabled=${updated.enabled}, maxVideos=${updated.maxVideosPerRun}, maxPerChannel=${updated.maxPerChannelPerRun}, maxDuration=${updated.maxDurationSeconds ? `${Math.round(updated.maxDurationSeconds / 60)}m` : 'none'}.`
+  }
+
+  if (action === 'run_now') {
+    const receipt = await runVideoHarvesterForTenant(payload, tenantId, { manual: true })
+    return `Harvester run (${receipt.status}): ${receipt.summary}`
+  }
+
+  return `Unknown action "${action}". Valid actions: list_channels, add_channel, remove_channel, update_settings, run_now.`
 }
 
 async function handleManageScheduledJobs(

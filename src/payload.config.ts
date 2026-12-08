@@ -213,6 +213,7 @@ import {
   harvesterConfigPostHandler,
   harvesterCronHandler,
   harvesterRunHandler,
+  harvesterSubscriptionsHandler,
 } from '@/endpoints/video-harvester-ops'
 import { ensureTranscriptBlockTablesHandler } from '@/endpoints/ensure-transcript-block-tables'
 import { ensureYouTubePostBlocksHandler } from '@/endpoints/ensure-youtube-post-blocks'
@@ -239,7 +240,7 @@ import {
 } from '@/endpoints/mcp-oauth'
 import { mcpKeysGetHandler, mcpKeysPostHandler } from '@/endpoints/mcp-key-ops'
 import { pageTreeUpdateHandler, pageTreeCreateHandler } from '@/endpoints/page-tree-ops'
-import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler, jobsHistoryHandler } from '@/endpoints/jobs-ops'
+import { jobsStatusHandler, jobsToggleHandler, jobsScheduleHandler, jobsRunHandler, jobsHistoryHandler, jobsConfigGetHandler, jobsConfigPostHandler } from '@/endpoints/jobs-ops'
 import {
   spaceEmailPrefsGetHandler,
   spaceEmailPrefsPostHandler,
@@ -1416,6 +1417,16 @@ export default buildConfig({
       method: 'get',
       handler: jobsHistoryHandler,
     },
+    {
+      path: '/jobs-ops/config',
+      method: 'get',
+      handler: jobsConfigGetHandler,
+    },
+    {
+      path: '/jobs-ops/config',
+      method: 'post',
+      handler: jobsConfigPostHandler,
+    },
     // Spaces Email Notifications & Guardian Digest
     {
       path: '/spaces-ops/email-prefs',
@@ -1902,6 +1913,11 @@ export default buildConfig({
       path: '/harvester-ops/backfill-covers',
       method: 'post',
       handler: harvesterBackfillCoversHandler,
+    },
+    {
+      path: '/harvester-ops/subscriptions',
+      method: 'get',
+      handler: harvesterSubscriptionsHandler,
     },
     // Net-new Transcript block tables (live + versioned on posts & pages) + post_transcript_chunks RAG table
     {

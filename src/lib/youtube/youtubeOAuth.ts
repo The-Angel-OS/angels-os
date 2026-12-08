@@ -1058,6 +1058,73 @@ export async function fetchYouTubeVideosBatch(
   return result
 }
 
+export interface YouTubeSubscriptionItem {
+  channelId: string
+  title: string
+  description: string
+  thumbnailUrl: string | null
+}
+
+/**
+ * Lists channels subscribed to by the tenant's OAuth-connected YouTube account
+ * (`GET youtube/v3/subscriptions?part=snippet&mine=true`, 1 quota unit).
+ */
+export async function fetchAuthenticatedYouTubeSubscriptions(
+  payload: Payload,
+  tenantId: number | string,
+  maxResults = 50,
+): Promise<{ ok: boolean; subscriptions: YouTubeSubscriptionItem[]; reason?: string }> {
+  const token = await getValidYouTubeAccessToken(payload, tenantId)
+  if (!token) {
+    return { ok: false, subscriptions: [], reason: 'youtube_not_connected' }
+  }
+
+  try {
+    const limit = Math.max(1, Math.min(50, Math.floor(maxResults)))
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=${limit}&order=alphabetical`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(12_000),
+      },
+    )
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '')
+      return {
+        ok: false,
+        subscriptions: [],
+        reason: `subscriptions.list HTTP ${res.status}: ${txt.slice(0, 160)}`,
+      }
+    }
+    const json = (await res.json()) as {
+      items?: Array<{
+        snippet?: {
+          title?: string
+          description?: string
+          resourceId?: { channelId?: string }
+          thumbnails?: { default?: { url?: string }; medium?: { url?: string } }
+        }
+      }>
+    }
+    const subscriptions: YouTubeSubscriptionItem[] = (json.items || [])
+      .map((it) => ({
+        channelId: it.snippet?.resourceId?.channelId || '',
+        title: it.snippet?.title || '',
+        description: (it.snippet?.description || '').slice(0, 160),
+        thumbnailUrl: it.snippet?.thumbnails?.default?.url || it.snippet?.thumbnails?.medium?.url || null,
+      }))
+      .filter((s) => Boolean(s.channelId))
+
+    return { ok: true, subscriptions }
+  } catch (err) {
+    return {
+      ok: false,
+      subscriptions: [],
+      reason: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
 /**
  * Searches YouTube Data API v3 (`search.list`, 100 quota units/call) for recent
  * videos matching a query. Uses tenant OAuth token or `YOUTUBE_API_KEY`.

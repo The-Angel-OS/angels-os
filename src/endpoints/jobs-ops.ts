@@ -409,3 +409,76 @@ export const jobsHistoryHandler: PayloadHandler = async (req: PayloadRequest) =>
 
   return Response.json({ ok: true, job, schedulerMessages, errorLogs, payloadJobs })
 }
+
+/**
+ * GET /api/jobs-ops/config?jobId=...
+ * Returns the saved declarative field values merged with `def.configSpec.fields` defaults.
+ */
+export const jobsConfigGetHandler: PayloadHandler = async (req: PayloadRequest) => {
+  const denied = requirePlatformAdmin(req)
+  if (denied) return denied
+
+  const url = new URL(req.url || '', 'http://localhost')
+  const jobId = String(url.searchParams.get('jobId') || '').trim()
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+
+  const defaults: Record<string, unknown> = {}
+  for (const f of def.configSpec?.fields || []) {
+    defaults[f.key] = f.defaultValue
+  }
+
+  let saved: Record<string, unknown> = {}
+  try {
+    const raw = await getSetting(req.payload, JOBS_SCOPE, `config:${def.id}`)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') saved = parsed as Record<string, unknown>
+    }
+  } catch {
+    // Use defaults
+  }
+
+  return Response.json({ ok: true, jobId: def.id, values: { ...defaults, ...saved } })
+}
+
+/**
+ * POST /api/jobs-ops/config
+ * Saves declarative field values for a scheduled job in `SettingService`.
+ */
+export const jobsConfigPostHandler: PayloadHandler = async (req: PayloadRequest) => {
+  const denied = requirePlatformAdmin(req)
+  if (denied) return denied
+
+  const body = (await req.json?.().catch(() => ({}))) as {
+    jobId?: string
+    values?: Record<string, unknown>
+  }
+  const jobId = String(body.jobId || '').trim()
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+
+  const sanitized: Record<string, unknown> = {}
+  const incoming = body.values && typeof body.values === 'object' ? body.values : {}
+  for (const f of def.configSpec?.fields || []) {
+    const rawVal = incoming[f.key]
+    if (f.type === 'boolean') {
+      sanitized[f.key] = Boolean(rawVal ?? f.defaultValue)
+    } else if (f.type === 'number') {
+      let n = Number(rawVal ?? f.defaultValue)
+      if (!Number.isFinite(n)) n = Number(f.defaultValue)
+      if (typeof f.min === 'number') n = Math.max(f.min, n)
+      if (typeof f.max === 'number') n = Math.min(f.max, n)
+      sanitized[f.key] = n
+    } else {
+      sanitized[f.key] = String(rawVal ?? f.defaultValue)
+    }
+  }
+
+  await setSetting(req.payload, JOBS_SCOPE, `config:${def.id}`, JSON.stringify(sanitized))
+  return Response.json({ ok: true, jobId: def.id, values: sanitized })
+}

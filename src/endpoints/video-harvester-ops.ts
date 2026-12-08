@@ -20,7 +20,10 @@ import {
   runVideoHarvesterForTenant,
   saveHarvesterConfig,
 } from '@/lib/youtube/videoHarvester'
-import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
+import {
+  fetchAuthenticatedYouTubeSubscriptions,
+  getYouTubeConnectionStatus,
+} from '@/lib/youtube/youtubeOAuth'
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { generateImage } from '@/utilities/imageGeneration'
 import { logCaughtError } from '@/utilities/logError'
@@ -149,6 +152,30 @@ export const harvesterAiFilterHandler: PayloadHandler = async (req) => {
   const brief = typeof body.brief === 'string' ? body.brief : ''
   const suggestion = await buildAiHarvesterFilter(brief)
   return Response.json({ ok: true, suggestion })
+}
+
+export const harvesterSubscriptionsHandler: PayloadHandler = async (req) => {
+  const url = new URL(req.url || '', 'http://localhost')
+  const tenantId = await resolveTargetTenantId(req, url.searchParams.get('tenantId'))
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+  if (!isCronAuthorized(req)) {
+    if (!req.user) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 })
+    }
+    if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+    }
+  }
+
+  const res = await fetchAuthenticatedYouTubeSubscriptions(req.payload, tenantId, 50)
+  return Response.json({
+    ok: res.ok,
+    tenantId,
+    subscriptions: res.subscriptions,
+    ...(res.reason ? { reason: res.reason } : {}),
+  })
 }
 
 export const harvesterRunHandler: PayloadHandler = async (req) => {

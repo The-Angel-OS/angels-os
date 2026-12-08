@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { Check, Loader2, Play, Radio, Save, Sparkles } from 'lucide-react'
+import { Check, Loader2, Play, Plus, Radio, Save, Sparkles, X, Youtube } from 'lucide-react'
 import type {
   AiFilterSuggestion,
   HarvesterAuditReceipt,
@@ -23,6 +23,11 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
   const [ytChannelTitle, setYtChannelTitle] = useState<string | undefined>(undefined)
   const [suggestion, setSuggestion] = useState<AiFilterSuggestion | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [subsOpen, setSubsOpen] = useState(false)
+  const [subsLoading, setSubsLoading] = useState(false)
+  const [subs, setSubs] = useState<Array<{ channelId: string; title: string; thumbnailUrl?: string | null }>>([])
+  const [newChannelInput, setNewChannelInput] = useState('')
+  const [addingChannel, setAddingChannel] = useState(false)
 
   const loadConfig = useCallback(async () => {
     setLoading(true)
@@ -102,6 +107,86 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
     })
     setSuggestion(null)
     setStatusMsg('Applied LEO filter suggestions — click Save Config to persist.')
+  }
+
+  const handleLoadSubscriptions = async () => {
+    setSubsOpen((prev) => !prev)
+    if (subs.length > 0) return
+    setSubsLoading(true)
+    setStatusMsg(null)
+    try {
+      const res = await fetch(`/api/harvester-ops/subscriptions?tenantId=${tenantId}`, {
+        headers: { Accept: 'application/json' },
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        subscriptions?: Array<{ channelId: string; title: string; thumbnailUrl?: string | null }>
+        reason?: string
+      }
+      if (data.ok && Array.isArray(data.subscriptions)) {
+        setSubs(data.subscriptions)
+      } else {
+        setStatusMsg(data.reason || 'Connect YouTube OAuth first to load subscriptions.')
+      }
+    } finally {
+      setSubsLoading(false)
+    }
+  }
+
+  const toggleSubChannel = (sub: { channelId: string; title: string }) => {
+    if (!config) return
+    const exists = config.channels.some((c) => c.channelId === sub.channelId)
+    const nextChannels = exists
+      ? config.channels.filter((c) => c.channelId !== sub.channelId)
+      : [...config.channels, { channelId: sub.channelId, title: sub.title, category: config.defaultCategory }]
+    setConfig({ ...config, channels: nextChannels })
+  }
+
+  const removeChannel = (channelId: string) => {
+    if (!config) return
+    setConfig({
+      ...config,
+      channels: config.channels.filter((c) => c.channelId !== channelId),
+    })
+  }
+
+  const handleAddExternalChannel = async () => {
+    if (!config || !newChannelInput.trim()) return
+    setAddingChannel(true)
+    setStatusMsg(null)
+    try {
+      const raw = newChannelInput.trim()
+      let channelId = raw
+      let title = raw
+      if (!/^UC[a-zA-Z0-9_-]{20,}$/.test(raw)) {
+        const pvRes = await fetch('/api/portal-ops/youtube-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: raw }),
+        })
+        const pv = (await pvRes.json().catch(() => ({}))) as {
+          ok?: boolean
+          channel?: { channelId?: string; name?: string; title?: string }
+          error?: string
+        }
+        if (!pvRes.ok || !pv.channel?.channelId) {
+          setStatusMsg(pv.error || 'Could not resolve that YouTube @handle or URL.')
+          return
+        }
+        channelId = pv.channel.channelId
+        title = pv.channel.name || pv.channel.title || raw
+      }
+      if (!config.channels.some((c) => c.channelId === channelId)) {
+        setConfig({
+          ...config,
+          channels: [...config.channels, { channelId, title, category: config.defaultCategory }],
+        })
+      }
+      setNewChannelInput('')
+      setStatusMsg(`Added ${title} — click Save Config to persist.`)
+    } finally {
+      setAddingChannel(false)
+    }
   }
 
   const handleRunNow = async () => {
@@ -311,10 +396,72 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
 
       {/* Summary of Configured Channels & Unlisted Playlists */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
-        <div className="rounded-lg border border-border bg-muted/20 p-3">
-          <div className="font-semibold text-foreground mb-1.5">
-            Tracked Channels ({config.channels.length})
+        <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              Tracked Channels ({config.channels.length})
+            </span>
+            <button
+              type="button"
+              onClick={handleLoadSubscriptions}
+              className="inline-flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-red-600 dark:text-red-300 hover:bg-red-500/20"
+            >
+              <Youtube className="h-3 w-3" />
+              {subsOpen ? 'Hide Subscriptions' : 'Pick from YouTube Subscriptions'}
+            </button>
           </div>
+
+          {subsOpen && (
+            <div className="rounded-md border border-border bg-background p-2 max-h-44 overflow-y-auto space-y-1">
+              {subsLoading ? (
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground p-1">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Loading subscribed channels...
+                </div>
+              ) : subs.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground p-1">
+                  No subscriptions loaded (verify YouTube OAuth connection).
+                </p>
+              ) : (
+                subs.map((sub) => {
+                  const checked = config.channels.some((c) => c.channelId === sub.channelId)
+                  return (
+                    <label
+                      key={sub.channelId}
+                      className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-muted/50 cursor-pointer text-[11px]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSubChannel(sub)}
+                        className="rounded border-border"
+                      />
+                      <span className="truncate font-medium text-foreground">{sub.title}</span>
+                    </label>
+                  )
+                })
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={newChannelInput}
+              onChange={(e) => setNewChannelInput(e.target.value)}
+              placeholder="@handle, channel URL, or UC... ID"
+              className="h-7 flex-1 rounded-md border border-border bg-background px-2 text-[11px] text-foreground"
+            />
+            <button
+              type="button"
+              onClick={handleAddExternalChannel}
+              disabled={addingChannel || !newChannelInput.trim()}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-semibold hover:bg-muted disabled:opacity-50"
+            >
+              {addingChannel ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+              Add
+            </button>
+          </div>
+
           {config.channels.length === 0 ? (
             <p className="text-muted-foreground">No channels configured yet.</p>
           ) : (
@@ -322,9 +469,17 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
               {config.channels.map((ch) => (
                 <span
                   key={ch.channelId}
-                  className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px]"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px]"
                 >
-                  {ch.title || ch.channelId}
+                  <span>{ch.title || ch.channelId}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeChannel(ch.channelId)}
+                    aria-label={`Remove ${ch.title || ch.channelId}`}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 </span>
               ))}
             </div>
