@@ -15,6 +15,7 @@
  * they return.
  */
 import type { Payload } from 'payload'
+import { logCaughtError } from './logError'
 import type Anthropic from '@anthropic-ai/sdk'
 
 interface Ctx {
@@ -147,25 +148,29 @@ export async function handleWhatsOn(
   }
 
   if (includeRecent) {
-    const since = new Date(now.getTime() - 14 * 86_400_000).toISOString()
-    const posts = await payload.find({
-      collection: 'posts',
-      where: {
-        and: [
-          { tenant: { equals: tenantId } },
-          { _status: { equals: 'published' } },
-          { publishedAt: { greater_than_equal: since } },
-        ],
-      },
-      sort: '-publishedAt',
-      limit: 5,
-      depth: 0,
-      overrideAccess: true,
-    })
-    const postDocs = posts.docs as unknown as Array<Record<string, unknown>>
-    if (postDocs.length) {
-      lines.push('', 'Posted recently:')
-      for (const p of postDocs) lines.push(`- ${p.title} (/posts/${p.slug})`)
+    try {
+      const since = new Date(now.getTime() - 14 * 86_400_000).toISOString()
+      const posts = await payload.find({
+        collection: 'posts',
+        where: {
+          and: [
+            { tenant: { equals: tenantId } },
+            { _status: { equals: 'published' } },
+            { publishedOn: { greater_than_equal: since } },
+          ],
+        },
+        sort: '-publishedOn',
+        limit: 5,
+        depth: 0,
+        overrideAccess: true,
+      })
+      const postDocs = posts.docs as unknown as Array<Record<string, unknown>>
+      if (postDocs.length) {
+        lines.push('', 'Posted recently:')
+        for (const p of postDocs) lines.push(`- ${p.title} (/posts/${p.slug})`)
+      }
+    } catch (err) {
+      logCaughtError('leo-tools/whats_on', err).catch(() => {})
     }
   }
 

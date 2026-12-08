@@ -10402,11 +10402,17 @@ async function handleCombineImages(
   input: Record<string, unknown>,
   ctx: ToolExecutorContext,
 ): Promise<string> {
-  const rawIds = Array.isArray(input.mediaIds) ? input.mediaIds : []
+  const rawIds = Array.isArray(input.mediaIds)
+    ? input.mediaIds
+    : typeof input.mediaIds === 'string'
+      ? input.mediaIds.split(/[,\s]+/).filter(Boolean)
+      : input.mediaId != null
+        ? [input.mediaId]
+        : []
   const mediaIds = rawIds
     .map((v) => (typeof v === 'number' ? v : Number(v)))
-    .filter((n) => Number.isFinite(n)) as number[]
-  if (mediaIds.length === 0) return 'Error: mediaIds (an array of 1–8 image Media IDs) is required.'
+    .filter((n) => Number.isFinite(n) && n > 0) as number[]
+  if (mediaIds.length === 0) return 'Error: mediaIds (an array of 1–8 image Media IDs) is required. Call list_channel_media first to get IDs.'
 
   try {
     const { analyzeImages, resolveMediaUrl, isAnalyzableImage } = await import('./mediaAnalysis')
@@ -10826,12 +10832,12 @@ async function handleQueryKnowledge(
     }
 
     // Add RAG chunks if available for most relevant MediaMeta result (topDoc is undefined when only transcriptResults matched)
-    const topDoc = results.docs[0] as unknown as Record<string, unknown> | undefined
-    if (topDoc && topDoc.ragChunks && Array.isArray(topDoc.ragChunks) && topDoc.ragChunks.length > 0) {
-      const relevantChunk = (topDoc.ragChunks as Array<{ text: string }>).find(
-        (c) => c.text.toLowerCase().includes(query.toLowerCase()),
+    const topDoc = results.docs?.[0] as unknown as Record<string, unknown> | undefined
+    if (topDoc && Array.isArray(topDoc.ragChunks) && topDoc.ragChunks.length > 0) {
+      const relevantChunk = (topDoc.ragChunks as Array<{ text?: string }>).find(
+        (c) => typeof c?.text === 'string' && c.text.toLowerCase().includes(query.toLowerCase()),
       )
-      if (relevantChunk) {
+      if (relevantChunk?.text) {
         lines.push(`**Most relevant chunk:**`)
         lines.push(relevantChunk.text.slice(0, 500))
       }
