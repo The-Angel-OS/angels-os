@@ -315,6 +315,12 @@ import {
 } from '@/endpoints/payment-ops'
 import { iapWebhookHandler } from '@/endpoints/iap-webhook'
 import { stageSprintGHandler } from '@/endpoints/stage-sprint-g'
+import {
+  sequenceRunNowHandler,
+  sequenceStatusHandler,
+  sequenceTestSendHandler,
+  sequenceToggleHandler,
+} from '@/endpoints/sequence-admin-ops'
 import { stripeConnectOnboardHandler } from '@/endpoints/stripe-connect-onboard'
 import { stripeConnectCallbackHandler } from '@/endpoints/stripe-connect-callback'
 import { stripeConnectDashboardHandler } from '@/endpoints/stripe-connect-dashboard'
@@ -2111,6 +2117,26 @@ export default buildConfig({
       path: '/provision-ops/stage-sprint-g',
       method: 'post',
       handler: stageSprintGHandler,
+    },
+    {
+      path: '/sequence-ops/status',
+      method: 'get',
+      handler: sequenceStatusHandler,
+    },
+    {
+      path: '/sequence-ops/toggle',
+      method: 'post',
+      handler: sequenceToggleHandler,
+    },
+    {
+      path: '/sequence-ops/test-send',
+      method: 'post',
+      handler: sequenceTestSendHandler,
+    },
+    {
+      path: '/sequence-ops/run-now',
+      method: 'post',
+      handler: sequenceRunNowHandler,
     },
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──

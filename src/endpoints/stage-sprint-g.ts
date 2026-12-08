@@ -34,14 +34,13 @@ function buildSteps(playOptInUrl: string) {
   return [
     {
       delayHours: 0,
-      subject: 'Remember my Next.js Video LMS? I need 12 Android beta testers',
+      subject: 'Need 12 Android beta testers for Nimue (open-source Angel OS app)',
       body: `<p>Hey {{name}},</p>
-<p>A while back you signed up on the Next.js + Clerk Video LMS I built by hand. Thank you for trying it out early — that project never stopped evolving.</p>
-<p>Over the last year it grew into <strong>The Angel OS</strong> (<a href="https://spacesangels.com">spacesangels.com</a>) — an open, multi-tenant creator &amp; community platform (website, real-time Spaces chat, dual-rail Square/PayPal commerce, and LEO AI) — plus its native Android companion app, <strong>Nimue</strong>.</p>
-<p>Google Play requires <strong>12 active closed-beta testers for 14 days</strong> before we can open Nimue to the public Play Store, and I wanted to invite the builders who were there at the beginning.</p>
+<p>A while back you signed up on the Next.js + Clerk Video LMS I built by hand. That project kept growing and turned into <strong>The Angel OS</strong> (<a href="https://spacesangels.com">spacesangels.com</a>) and its native Android companion app, <strong>Nimue</strong> — a pretty sophisticated multi-tenant app with real-time Spaces chat, voice rooms, LEO AI, camera/receipt sync, Bible Reader 2.0, and a 60fps arcade.</p>
+<p>Right now we need <strong>12 active Android beta testers</strong> to clear Google Play's 14-day closed testing gate.</p>
 ${optInLine}
-<p>Even if you're on iOS or just curious, feel free to poke around <a href="https://spacesangels.com/start">spacesangels.com/start</a> — you can spin up a free live portal in 60 seconds.</p>
-<p>Grateful for you,<br/>Kenneth Courtney<br/>Founder, The Angel OS</p>`,
+<p>No pitch and no strings attached: if you like what we built, <strong>the whole thing is open source</strong> — feel free to copy it, fork it, or tear into the code (<a href="https://github.com/The-Angel-OS/angels-os">angels-os</a> · <a href="https://github.com/The-Angel-OS/nimue">nimue</a>), or spin up something free on our site at <a href="https://spacesangels.com/start">spacesangels.com/start</a>. Even if you don't build anything on it, I'd genuinely appreciate it if you'd at least download and try Nimue and let me know what you think.</p>
+<p>Thanks for being part of the journey,<br/>Kenneth Courtney<br/>Founder, The Angel OS</p>`,
     },
     {
       delayHours: 72,

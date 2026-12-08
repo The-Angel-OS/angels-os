@@ -263,6 +263,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: always,
       },
       {
+        key: 'people-sequences',
+        label: 'Drip Sequences',
+        icon: 'mail',
+        href: (p) => `${p}/dashboard/admin/sequences`,
+        isActive: active('/dashboard/admin/sequences'),
+        visible: always,
+      },
+      {
         key: 'portal-traffic',
         label: 'Traffic & Site Log',
         icon: 'activity',
