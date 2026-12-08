@@ -84,16 +84,18 @@ function isCronAuthorized(req: Parameters<PayloadHandler>[0]): boolean {
 }
 
 export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
-  if (!req.user) {
-    return Response.json({ error: 'Authentication required' }, { status: 401 })
-  }
   const url = new URL(req.url || '', 'http://localhost')
   const tenantId = await resolveTargetTenantId(req, url.searchParams.get('tenantId'))
   if (!tenantId) {
     return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
   }
-  if (!(await canManagePortal(req.payload, req.user, tenantId))) {
-    return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+  if (!isCronAuthorized(req)) {
+    if (!req.user) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 })
+    }
+    if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+    }
   }
 
   const [config, youtube, lastReceipt] = await Promise.all([
@@ -106,9 +108,6 @@ export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
 }
 
 export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
-  if (!req.user) {
-    return Response.json({ error: 'Authentication required' }, { status: 401 })
-  }
   const body = (await req.json?.().catch(() => ({}))) as Record<string, unknown>
   const tenantId = await resolveTargetTenantId(
     req,
@@ -117,8 +116,13 @@ export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
   if (!tenantId) {
     return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
   }
-  if (!(await canManagePortal(req.payload, req.user, tenantId))) {
-    return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+  if (!isCronAuthorized(req)) {
+    if (!req.user) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 })
+    }
+    if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+    }
   }
 
   const saved = await saveHarvesterConfig(req.payload, tenantId, body)

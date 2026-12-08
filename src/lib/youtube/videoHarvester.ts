@@ -64,6 +64,7 @@ export interface HarvesterConfig {
   excludeKeywords: string[]
   defaultCategory: string
   maxVideosPerRun: number
+  maxDurationSeconds?: number | null
   lookbackHours: number
   publishStatus: 'draft' | 'published'
   autoManagePlaylists: boolean
@@ -106,6 +107,7 @@ export const DEFAULT_UAP_HARVESTER_CONFIG: HarvesterConfig = {
   excludeKeywords: ['trailer', 'gameplay', 'fortnite', 'minecraft', 'prank', 'parody'],
   defaultCategory: 'UAP Clips',
   maxVideosPerRun: 6,
+  maxDurationSeconds: 2700,
   lookbackHours: 48,
   publishStatus: 'published',
   autoManagePlaylists: true,
@@ -158,6 +160,12 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
         ? obj.defaultCategory.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.defaultCategory,
     maxVideosPerRun: Math.max(1, Math.min(15, Number(obj.maxVideosPerRun) || 6)),
+    maxDurationSeconds:
+      obj.maxDurationSeconds === null
+        ? null
+        : typeof obj.maxDurationSeconds === 'number' && Number.isFinite(obj.maxDurationSeconds) && obj.maxDurationSeconds > 0
+          ? Math.floor(obj.maxDurationSeconds)
+          : DEFAULT_UAP_HARVESTER_CONFIG.maxDurationSeconds,
     lookbackHours: Math.max(6, Math.min(168, Number(obj.lookbackHours) || 48)),
     publishStatus: obj.publishStatus === 'draft' ? 'draft' : 'published',
     autoManagePlaylists: obj.autoManagePlaylists !== false,
@@ -872,6 +880,14 @@ export async function runVideoHarvesterForTenant(
     const title = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
     const description = detail?.description || ''
     const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
+    if (
+      config.maxDurationSeconds != null &&
+      durationSeconds != null &&
+      durationSeconds > config.maxDurationSeconds
+    ) {
+      skippedDuplicates++
+      continue
+    }
     const durationLabel = formatDurationLabel(durationSeconds)
     const lengthBucket = classifyVideoLength(durationSeconds)
     if (lengthBucket === 'road-trip') roadTripsFlagged++
