@@ -10,6 +10,7 @@ import { PaymentsAdmin } from '@/app/[locale]/(dashboard)/dashboard/admin/paymen
 import { PayoutsAdmin } from '@/app/[locale]/(dashboard)/dashboard/admin/payouts/PayoutsAdmin'
 import { ConnectorsAdmin } from '@/app/[locale]/(dashboard)/dashboard/account/integrations/ConnectorsAdmin'
 import { PODFulfillmentPanel } from '@/components/fulfillment/PODFulfillmentPanel'
+import { VideoHarvesterPanel } from '@/components/settings/VideoHarvesterPanel'
 import type { YouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { SovereignMcpPanel } from '@/components/settings/SovereignMcpPanel'
 import { PlanPanel } from '@/app/[locale]/(dashboard)/dashboard/plan/PlanPanel'
@@ -1243,7 +1244,10 @@ function LeoAndIntegrationsTab({
         tenantName={tenantName}
       />
 
-      {/* Section 2b: Print-on-Demand Merch Fulfillment (Printful OAuth & Printify) */}
+      {/* Section 2b: Daily Video Harvester & AI Filter Builder */}
+      <VideoHarvesterPanel tenantId={tenantId} />
+
+      {/* Section 2c: Print-on-Demand Merch Fulfillment (Printful OAuth & Printify) */}
       <PODFulfillmentPanel tenantId={tenantId} tenantName={tenantName} />
 
       {/* Section 3: Secondary Collapsed Drawer for BYOK AI Keys */}

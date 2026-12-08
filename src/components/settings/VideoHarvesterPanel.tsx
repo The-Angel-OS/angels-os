@@ -1,0 +1,367 @@
+'use client'
+
+import React, { useCallback, useEffect, useState } from 'react'
+import { Check, Loader2, Play, Radio, Save, Sparkles } from 'lucide-react'
+import type {
+  AiFilterSuggestion,
+  HarvesterAuditReceipt,
+  HarvesterConfig,
+} from '@/lib/youtube/videoHarvester'
+
+export interface VideoHarvesterPanelProps {
+  tenantId: number
+}
+
+export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenantId }) => {
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [buildingFilter, setBuildingFilter] = useState(false)
+  const [config, setConfig] = useState<HarvesterConfig | null>(null)
+  const [receipt, setReceipt] = useState<HarvesterAuditReceipt | null>(null)
+  const [ytConnected, setYtConnected] = useState(false)
+  const [ytChannelTitle, setYtChannelTitle] = useState<string | undefined>(undefined)
+  const [suggestion, setSuggestion] = useState<AiFilterSuggestion | null>(null)
+  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+
+  const loadConfig = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/harvester-ops/config?tenantId=${tenantId}`, {
+        headers: { Accept: 'application/json' },
+      })
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        config?: HarvesterConfig
+        lastReceipt?: HarvesterAuditReceipt | null
+        youtube?: { connected?: boolean; channelTitle?: string }
+      }
+      if (data.config) setConfig(data.config)
+      setReceipt(data.lastReceipt ?? null)
+      setYtConnected(Boolean(data.youtube?.connected))
+      setYtChannelTitle(data.youtube?.channelTitle)
+    } finally {
+      setLoading(false)
+    }
+  }, [tenantId])
+
+  useEffect(() => {
+    void loadConfig()
+  }, [loadConfig])
+
+  const handleSave = async () => {
+    if (!config) return
+    setSaving(true)
+    setStatusMsg(null)
+    try {
+      const res = await fetch('/api/harvester-ops/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantId, ...config }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; config?: HarvesterConfig; error?: string }
+      if (!res.ok || !data.ok) {
+        setStatusMsg(data.error || 'Failed to save harvester settings.')
+        return
+      }
+      if (data.config) setConfig(data.config)
+      setStatusMsg('Harvester configuration saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleBuildAiFilter = async () => {
+    if (!config) return
+    setBuildingFilter(true)
+    setStatusMsg(null)
+    try {
+      const res = await fetch('/api/harvester-ops/ai-filter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantId, brief: config.editorialBrief }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        suggestion?: AiFilterSuggestion
+      }
+      if (data.ok && data.suggestion) {
+        setSuggestion(data.suggestion)
+      }
+    } finally {
+      setBuildingFilter(false)
+    }
+  }
+
+  const applySuggestion = () => {
+    if (!config || !suggestion) return
+    setConfig({
+      ...config,
+      searchQueries: suggestion.searchQueries,
+      excludeKeywords: suggestion.excludeKeywords,
+    })
+    setSuggestion(null)
+    setStatusMsg('Applied LEO filter suggestions — click Save Config to persist.')
+  }
+
+  const handleRunNow = async () => {
+    setRunning(true)
+    setStatusMsg(null)
+    try {
+      const res = await fetch('/api/harvester-ops/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantId }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        receipt?: HarvesterAuditReceipt
+        error?: string
+      }
+      if (data.receipt) {
+        setReceipt(data.receipt)
+        setStatusMsg(`Harvest finished (${data.receipt.status}): ${data.receipt.summary}`)
+      } else {
+        setStatusMsg(data.error || 'Harvest run failed.')
+      }
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  if (loading || !config) {
+    return (
+      <section className="rounded-lg border border-border bg-card p-6">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading Daily Video Harvester configuration...
+        </div>
+      </section>
+    )
+  }
+
+  const playlistEntries = Object.entries(config.categoryPlaylists || {})
+
+  return (
+    <section className="rounded-lg border border-border bg-card p-6 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <Radio className="h-4 w-4 text-primary" />
+            <h3 className="text-base font-semibold text-foreground">
+              Daily Video Harvester, Unlisted Playlists &amp; Daily Précis
+            </h3>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Automatically polls curated YouTube channels round-robin, frames the best clip with
+            timestamps, syncs Unlisted category playlists
+            {ytConnected && ytChannelTitle ? ` on ${ytChannelTitle}` : ''}, and publishes a Daily
+            Précis above the fold.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRunNow}
+            disabled={running}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50"
+          >
+            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            {running ? 'Harvesting...' : 'Run Harvest Now'}
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            Save Config
+          </button>
+        </div>
+      </div>
+
+      {/* Toggles & Numeric Caps */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="flex items-center gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.enabled}
+            onChange={(e) => setConfig({ ...config, enabled: e.target.checked })}
+            className="rounded border-border"
+          />
+          Enable Daily Harvester Cron
+        </label>
+        <label className="flex items-center gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.autoManagePlaylists}
+            onChange={(e) => setConfig({ ...config, autoManagePlaylists: e.target.checked })}
+            className="rounded border-border"
+          />
+          Auto-Manage Unlisted Playlists
+        </label>
+        <label className="flex items-center gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.generateDailyPrecis}
+            onChange={(e) => setConfig({ ...config, generateDailyPrecis: e.target.checked })}
+            className="rounded border-border"
+          />
+          Publish Daily Précis Post
+        </label>
+
+        <label className="space-y-1 text-xs">
+          <span className="font-medium text-muted-foreground">Max Videos / Run (1–15)</span>
+          <input
+            type="number"
+            min={1}
+            max={15}
+            value={config.maxVideosPerRun}
+            onChange={(e) =>
+              setConfig({ ...config, maxVideosPerRun: Math.max(1, Math.min(15, Number(e.target.value) || 6)) })
+            }
+            className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+          />
+        </label>
+
+        <label className="space-y-1 text-xs">
+          <span className="font-medium text-muted-foreground">Fair-Share Cap / Channel (1–5)</span>
+          <input
+            type="number"
+            min={1}
+            max={5}
+            value={config.maxPerChannelPerRun}
+            onChange={(e) =>
+              setConfig({ ...config, maxPerChannelPerRun: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })
+            }
+            className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+          />
+        </label>
+
+        <label className="space-y-1 text-xs">
+          <span className="font-medium text-muted-foreground">Max Video Duration (minutes, 0 = no cap)</span>
+          <input
+            type="number"
+            min={0}
+            max={600}
+            value={config.maxDurationSeconds ? Math.round(config.maxDurationSeconds / 60) : 0}
+            onChange={(e) => {
+              const mins = Math.max(0, Number(e.target.value) || 0)
+              setConfig({ ...config, maxDurationSeconds: mins > 0 ? mins * 60 : null })
+            }}
+            className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+          />
+        </label>
+      </div>
+
+      {/* Editorial Brief + Ask LEO Filter Builder */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-foreground">
+            Editorial Brief (guides LEO clip framing &amp; AI filter suggestions)
+          </label>
+          <button
+            type="button"
+            onClick={handleBuildAiFilter}
+            disabled={buildingFilter}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+          >
+            {buildingFilter ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Sparkles className="h-3 w-3" />
+            )}
+            Ask LEO to Build Filter
+          </button>
+        </div>
+        <textarea
+          rows={3}
+          value={config.editorialBrief}
+          onChange={(e) => setConfig({ ...config, editorialBrief: e.target.value })}
+          className="w-full rounded-md border border-border bg-background p-2.5 text-xs text-foreground"
+        />
+      </div>
+
+      {suggestion && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-3.5 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-primary">
+              LEO Filter Proposal ({suggestion.generator})
+            </span>
+            <button
+              type="button"
+              onClick={applySuggestion}
+              className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground"
+            >
+              <Check className="h-3 w-3" />
+              Apply Queries &amp; Exclusions
+            </button>
+          </div>
+          <p className="text-muted-foreground">{suggestion.rationale}</p>
+          <div>
+            <strong>Search Queries:</strong> {suggestion.searchQueries.join(' · ')}
+          </div>
+          <div>
+            <strong>Exclude Keywords:</strong> {suggestion.excludeKeywords.join(', ')}
+          </div>
+        </div>
+      )}
+
+      {/* Summary of Configured Channels & Unlisted Playlists */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
+        <div className="rounded-lg border border-border bg-muted/20 p-3">
+          <div className="font-semibold text-foreground mb-1.5">
+            Tracked Channels ({config.channels.length})
+          </div>
+          {config.channels.length === 0 ? (
+            <p className="text-muted-foreground">No channels configured yet.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {config.channels.map((ch) => (
+                <span
+                  key={ch.channelId}
+                  className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px]"
+                >
+                  {ch.title || ch.channelId}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-border bg-muted/20 p-3">
+          <div className="font-semibold text-foreground mb-1.5">
+            Managed Unlisted Playlists ({playlistEntries.length})
+          </div>
+          {playlistEntries.length === 0 ? (
+            <p className="text-muted-foreground">
+              Playlists auto-create on the first harvest run when YouTube is connected.
+            </p>
+          ) : (
+            <ul className="space-y-1 font-mono text-[11px] text-muted-foreground">
+              {playlistEntries.map(([cat, plId]) => (
+                <li key={cat}>
+                  <span className="font-sans font-medium text-foreground">{cat}:</span> {plId}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* Latest Audit Receipt */}
+      {receipt && (
+        <div className="rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+          <span className="font-semibold text-foreground">
+            Last Run ({receipt.status} · {new Date(receipt.runAt).toLocaleString()}):
+          </span>{' '}
+          <span className="text-muted-foreground">{receipt.summary}</span>
+        </div>
+      )}
+
+      {statusMsg && <p className="text-xs font-medium text-primary">{statusMsg}</p>}
+    </section>
+  )
+}

@@ -35,7 +35,7 @@ describe('Dashboard 1-to-1 Application Map Manifest (/dashboard/learn)', () => {
     const harvesterHits = filterAppMapEntries({ query: 'harvester-log', includePlatformOps: true })
     expect(harvesterHits.some((e) => e.id === 'content-posts')).toBe(true)
 
-    const livekitPaywall = filterAppMapEntries({ query: 'EventRegistration', includePlatformOps: true })
+    const livekitPaywall = filterAppMapEntries({ query: 'event-registrations', includePlatformOps: true })
     expect(livekitPaywall.some((e) => e.id === 'studio-livekit')).toBe(true)
 
     const gapEntries = filterAppMapEntries({ onlyWithGaps: true, includePlatformOps: true })

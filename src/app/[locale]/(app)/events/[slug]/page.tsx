@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import React from 'react'
 import { RegisterForm } from './RegisterForm'
+import { EventLiveKitStage } from '@/components/Events/EventLiveKitStage'
 import { RichText } from '@/components/RichText'
 import { EventGallery } from './EventGallery'
 import { EventProducts } from './EventProducts'
@@ -269,6 +270,21 @@ export default async function EventDetailPage({
               </div>
             )}
           </div>
+
+          {/* Ticket-gated LiveKit Virtual Stage for virtual & hybrid events */}
+          {isVirtual && !isPast && event.status !== 'cancelled' && (
+            <EventLiveKitStage
+              eventId={event.id}
+              eventTitle={String(event.title || '')}
+              isPaidEvent={Boolean(!event.pricing?.isFree && Number(event.pricing?.amount) > 0)}
+              priceLabel={
+                !event.pricing?.isFree && Number(event.pricing?.amount) > 0
+                  ? `$${Number(event.pricing.amount).toFixed(2)}`
+                  : null
+              }
+              isAuthenticated={Boolean(regUser)}
+            />
+          )}
 
           {/* Description — this rendered the literal string "Event description
               available in admin." on the public page for every event that had
