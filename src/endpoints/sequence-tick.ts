@@ -120,7 +120,7 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
       if (sentToday === undefined) {
         const rec = await getJsonSetting<{ count: number }>(
           payload,
-          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : null },
+          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : undefined },
           dayKey,
         ).catch(() => null)
         sentToday = Number(rec?.count || 0)
@@ -180,7 +180,7 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
         dailySentByTenant.set(tenantKey, nextDailyCount)
         await setJsonSetting(
           payload,
-          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : null },
+          { entityName: 'SequencePacing', entityId: 'daily', tenantId: tenantId ? Number(tenantId) : undefined },
           dayKey,
           { count: nextDailyCount, updatedAt: now.toISOString() },
         ).catch(() => {})

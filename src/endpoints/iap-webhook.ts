@@ -90,7 +90,7 @@ export const iapWebhookHandler: PayloadHandler = async (req) => {
   if (eventId) {
     const seen = await getJsonSetting<{ processedAt: string }>(
       payload,
-      { entityName: 'IapLedger', entityId: 'events', tenantId: null },
+      { entityName: 'IapLedger', entityId: 'events', tenantId: undefined },
       `evt-${eventId}`,
     ).catch(() => null)
     if (seen?.processedAt) {
@@ -195,7 +195,7 @@ export const iapWebhookHandler: PayloadHandler = async (req) => {
     if (eventId) {
       await setJsonSetting(
         payload,
-        { entityName: 'IapLedger', entityId: 'events', tenantId: null },
+        { entityName: 'IapLedger', entityId: 'events', tenantId: undefined },
         `evt-${eventId}`,
         {
           processedAt: new Date().toISOString(),
