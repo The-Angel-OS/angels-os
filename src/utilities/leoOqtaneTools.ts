@@ -529,7 +529,7 @@ async function handleManageVideoHarvester(
         return `Could not resolve YouTube channel "${raw}". Try passing the full channel URL or UC... ID.`
       }
       channelId = resolved.channelId
-      title = resolved.name || raw
+      title = resolved.title || raw
     }
     if (cfg.channels.some((c) => c.channelId === channelId)) {
       return `Channel **${title}** (\`${channelId}\`) is already in this portal's harvester filter.`
