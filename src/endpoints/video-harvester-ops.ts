@@ -350,7 +350,68 @@ export const harvesterBackfillCoversHandler: PayloadHandler = async (req) => {
       }
     }
 
-    return Response.json({ ok: true, tenantId, updatedCount: updated.length, updated, errors })
+    const includeEndeavors = body.includeEndeavors === true || url.searchParams.get('includeEndeavors') === '1'
+    const updatedEndeavors: Array<{ id: number | string; name: string; mediaId: number | string }> = []
+
+    if (includeEndeavors) {
+      try {
+        const endRes = await req.payload.find({
+          collection: 'endeavors',
+          where: {
+            or: [
+              { 'federation.networkVisible': { equals: true } },
+              { status: { equals: 'active' } },
+            ],
+          } as never,
+          limit: 30,
+          depth: 0,
+          overrideAccess: true,
+        })
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        for (const end of (endRes.docs || []) as any[]) {
+          if (updatedEndeavors.length >= limit) break
+          if (end.coverImage) continue
+          const endTenantId =
+            typeof end.tenant === 'object' && end.tenant !== null ? Number(end.tenant.id) : Number(end.tenant)
+          const gen = await generateImage(
+            {
+              prompt: `Editorial widescreen directory cover banner for portal "${end.name || 'Angel OS Portal'}". ${String(end.tagline || end.description || '').slice(0, 180)}`,
+              autoUpload: true,
+              ...(Number.isFinite(endTenantId) && endTenantId > 0 ? { tenantId: endTenantId } : {}),
+              enhancementContext: {
+                brandStyle:
+                  'cinematic 16:9 modern dark editorial portal cover art, crisp atmospheric lighting, no text, no watermarks',
+              },
+            },
+            req.payload,
+          )
+          if (gen.success && gen.mediaId) {
+            await req.payload.update({
+              collection: 'endeavors',
+              id: end.id,
+              data: {
+                coverImage: gen.mediaId,
+                ...(!end.logo ? { logo: gen.mediaId } : {}),
+              } as never,
+              overrideAccess: true,
+            })
+            updatedEndeavors.push({ id: end.id, name: String(end.name || ''), mediaId: gen.mediaId })
+          }
+        }
+      } catch (e) {
+        errors.push(`endeavors: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+
+    return Response.json({
+      ok: true,
+      tenantId,
+      updatedCount: updated.length,
+      updated,
+      updatedEndeavorsCount: updatedEndeavors.length,
+      updatedEndeavors,
+      errors,
+    })
   } catch (err) {
     logCaughtError('harvester-ops/backfill-covers', err)
     return Response.json(

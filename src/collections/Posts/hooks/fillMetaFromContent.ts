@@ -1,5 +1,6 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
+import { generateImage } from '@/utilities/imageGeneration'
 
 /**
  * Fill in the SEO description from the post's own body when the author left it
@@ -150,7 +151,8 @@ export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, re
   }
 
   // Auto-populate meta.image from YouTube thumbnail when blank
-  if (!meta.image && typeof data.sourceUrl === 'string' && data.sourceUrl.trim()) {
+  const hasSourceUrl = typeof data.sourceUrl === 'string' && Boolean(data.sourceUrl.trim())
+  if (!meta.image && hasSourceUrl) {
     const embed = computeEmbedUrl(data.sourceUrl)
     if (embed.provider === 'youtube' && embed.videoId && req?.payload) {
       const mediaId = await ensureYouTubeThumbnailMedia(
@@ -163,6 +165,54 @@ export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, re
         meta.image = mediaId
         metaChanged = true
       }
+    }
+  }
+
+  // Auto-generate an editorial 16:9 R2 cover image for published non-video posts
+  // that have neither meta.image nor hero.media (non-fatal, skipped if skipAutoCover set)
+  const heroObj = (data.hero && typeof data.hero === 'object' ? data.hero : null) as
+    | Record<string, unknown>
+    | null
+  const hasHeroMedia = Boolean(heroObj?.media)
+  const skipAutoCover = Boolean((req?.context as Record<string, unknown> | undefined)?.skipAutoCover)
+  if (
+    !skipAutoCover &&
+    data._status === 'published' &&
+    !meta.image &&
+    !hasHeroMedia &&
+    !hasSourceUrl &&
+    req?.payload &&
+    typeof data.title === 'string' &&
+    data.title.trim()
+  ) {
+    try {
+      const tenantNum =
+        typeof data.tenant === 'object' && data.tenant !== null
+          ? Number((data.tenant as { id?: number | string }).id)
+          : Number(data.tenant)
+      const gen = await generateImage(
+        {
+          prompt: `Editorial widescreen header illustration for "${data.title.trim()}". ${String(meta.description || '').slice(0, 180)}`,
+          autoUpload: true,
+          ...(Number.isFinite(tenantNum) && tenantNum > 0 ? { tenantId: tenantNum } : {}),
+          enhancementContext: {
+            brandStyle:
+              'cinematic 16:9 editorial journalism photography, moody atmospheric palette, no text, no watermarks',
+          },
+        },
+        req.payload,
+      )
+      if (gen.success && gen.mediaId) {
+        meta.image = gen.mediaId
+        metaChanged = true
+        data.hero = {
+          ...(heroObj || {}),
+          type: heroObj?.type && heroObj.type !== 'none' ? heroObj.type : 'lowImpact',
+          media: gen.mediaId,
+        }
+      }
+    } catch {
+      // Non-fatal: never block publishing a post if image generation is unavailable
     }
   }
 
