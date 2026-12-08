@@ -387,6 +387,7 @@ import { mediaR2RegisterHandler } from '@/endpoints/media-r2-register'
 import { mediaAutoRouteHandler } from '@/endpoints/media-auto-route'
 import { mediaCompilePhotoblogHandler } from '@/endpoints/media-compile-photoblog'
 import { mediaUsageHandler } from '@/endpoints/media-usage'
+import { mediaRotateHandler } from '@/endpoints/media-rotate'
 import { authSocialUnlinkHandler } from '@/endpoints/auth-social-unlink'
 import { beneficiaryClaimHandler } from '@/endpoints/beneficiary-claim'
 import { federationMigrateHandler } from '@/endpoints/federation-migrate'
@@ -2584,6 +2585,11 @@ export default buildConfig({
       path: '/media-ops/usage',
       method: 'get',
       handler: mediaUsageHandler,
+    },
+    {
+      path: '/media-ops/rotate',
+      method: 'post',
+      handler: mediaRotateHandler,
     },
     {
       path: '/auth/system-token',
