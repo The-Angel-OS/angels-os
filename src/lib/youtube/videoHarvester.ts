@@ -43,6 +43,7 @@ import {
 } from '@/utilities/videoMeta'
 import { formatTimestamp, type TranscriptSegment } from '@/utilities/transcriptUtils'
 import { createSystemActionContent } from '@/utilities/messageContent'
+import { generateImage } from '@/utilities/imageGeneration'
 import { logCaughtError } from '@/utilities/logError'
 
 const ENTITY_HARVESTER = 'VideoHarvester'
@@ -402,6 +403,8 @@ export function parseDescriptionClips(description: string): VideoClipPointer[] {
 // ─── AI Clip Framing & Sighting Analysis ─────────────────────────────────────
 
 export interface AnalyzedVideoFrame {
+  englishTitle?: string | null
+  detectedLanguage?: string | null
   hookSummary: string
   featuredStartSec: number
   featuredEndSec: number | null
@@ -447,11 +450,14 @@ export async function analyzeVideoForClips(params: {
   }
 
   const prompt = [
-    'You are LEO, an editorial curator framing a YouTube video for a UAP/anomaly archive portal.',
+    'You are LEO, an editorial curator framing a YouTube video for an English-language UAP/anomaly archive portal.',
+    'IMPORTANT: If the title, description, or transcript is in Spanish or any non-English language, AUTOMATICALLY translate englishTitle, hookSummary, and every clip title/summary into clear, natural English.',
     `Editorial Brief: ${params.editorialBrief}`,
     'Return STRICT JSON only (no markdown fences):',
     '{',
-    '  "hookSummary": "2-sentence editorial framing of the most compelling moment (max 280 chars)",',
+    '  "englishTitle": "Natural English title (translated if non-English; otherwise keep original title)",',
+    '  "detectedLanguage": "ISO 639-1 code e.g. en, es, pt, fr",',
+    '  "hookSummary": "2-sentence editorial framing in English of the most compelling moment (max 280 chars)",',
     '  "featuredStartSec": number (seconds where the best sighting/clip begins; 0 if right away),',
     '  "featuredEndSec": number or null,',
     '  "clips": [{"title": "short label (max 70 chars)", "startSec": number, "endSec": number|null, "summary": "1 sentence", "creatorHandle": "@handle or null", "sourceUrl": "original TikTok/X URL if in description, else null", "platform": "tiktok"|"youtube"|"x"|"other"}],',
@@ -534,6 +540,14 @@ export async function analyzeVideoForClips(params: {
         : null
 
     return {
+      englishTitle:
+        typeof parsed.englishTitle === 'string' && parsed.englishTitle.trim()
+          ? parsed.englishTitle.trim().slice(0, 140)
+          : null,
+      detectedLanguage:
+        typeof parsed.detectedLanguage === 'string' && parsed.detectedLanguage.trim()
+          ? parsed.detectedLanguage.trim().toLowerCase().slice(0, 8)
+          : null,
       hookSummary:
         typeof parsed.hookSummary === 'string' && parsed.hookSummary.trim()
           ? parsed.hookSummary.trim().slice(0, 320)
@@ -919,7 +933,7 @@ export async function runVideoHarvesterForTenant(
     }
 
     const detail = detailsMap.get(cand.videoId)
-    const title = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
+    const rawTitle = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
     const description = detail?.description || ''
     const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
     if (
@@ -949,14 +963,15 @@ export async function runVideoHarvesterForTenant(
       // Proceed without transcript
     }
 
-    // AI framing + clip pointers + optional geo coordinates
+    // AI framing + clip pointers + on-the-spot English translation + optional geo coordinates
     const frame = await analyzeVideoForClips({
-      title,
+      title: rawTitle,
       description,
       durationSeconds,
       segments,
       editorialBrief: config.editorialBrief,
     })
+    const title = frame.englishTitle || rawTitle
 
     // Programmatically ensure & append to Unlisted YouTube Playlist for this category
     let playlistId: string | null = updatedPlaylists[cand.category] || null
@@ -1180,6 +1195,38 @@ export async function runVideoHarvesterForTenant(
         overrideAccess: true,
       })
 
+      // Auto-generate an editorial R2 cover image for the Daily Précis if it lacks one
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const existingDoc = existingPrecis.docs?.[0] as any
+      let precisMediaId: number | string | null =
+        existingDoc?.meta?.image ?? existingDoc?.hero?.media ?? null
+
+      if (!precisMediaId) {
+        try {
+          const leadTopics = createdItems
+            .slice(0, 3)
+            .map((it) => it.title)
+            .join('; ')
+          const coverGen = await generateImage(
+            {
+              prompt: `Editorial widescreen header illustration for "${precisTitle}". Themes: ${leadTopics}. Moody night sky over horizon with subtle luminous aerial anomaly and atmospheric radar aesthetic.`,
+              autoUpload: true,
+              tenantId: numTenantId,
+              enhancementContext: {
+                brandStyle:
+                  'cinematic 16:9 editorial journalism photography, moody deep slate & sky-blue palette, no text, no watermarks',
+              },
+            },
+            payload,
+          )
+          if (coverGen.success && coverGen.mediaId) {
+            precisMediaId = coverGen.mediaId
+          }
+        } catch (imgErr) {
+          logCaughtError('video-harvester/precis-cover-image', imgErr)
+        }
+      }
+
       const precisData = {
         title: precisTitle,
         slug: precisSlug,
@@ -1191,9 +1238,18 @@ export async function runVideoHarvesterForTenant(
         categories: precisCatId != null ? [precisCatId] : [],
         relatedPosts: createdItems.map((it) => it.postId),
         layout: [buildContentBlock(precisChildren, 'daily-precis-body')],
+        ...(precisMediaId
+          ? {
+              hero: {
+                type: 'lowImpact',
+                media: precisMediaId,
+              },
+            }
+          : {}),
         meta: {
           title: precisTitle,
           description: introText.slice(0, 160),
+          ...(precisMediaId ? { image: precisMediaId } : {}),
         },
       }
 

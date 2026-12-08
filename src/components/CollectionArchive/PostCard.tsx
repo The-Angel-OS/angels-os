@@ -117,8 +117,17 @@ export const PostCard: React.FC<{
               loading="lazy"
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              No image
+            <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950 p-4 text-slate-100">
+              <span className="inline-flex w-fit items-center rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                {normalizedVideoMeta?.isDailyPrecis
+                  ? 'Daily Précis'
+                  : hasCategories && typeof (categories as { title?: string }[])[0] === 'object'
+                    ? ((categories as { title?: string }[])[0]?.title || 'Editorial')
+                    : 'Editorial'}
+              </span>
+              <span className="line-clamp-3 text-sm font-bold leading-snug text-white/95">
+                {title}
+              </span>
             </div>
           )}
           {access && access !== 'public' && (

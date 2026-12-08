@@ -208,6 +208,7 @@ import { ensurePostsGeoColumnsHandler } from '@/endpoints/ensure-posts-geo-colum
 import { ensurePostsVideoColumnsHandler } from '@/endpoints/ensure-posts-video-columns'
 import {
   harvesterAiFilterHandler,
+  harvesterBackfillCoversHandler,
   harvesterConfigGetHandler,
   harvesterConfigPostHandler,
   harvesterCronHandler,
@@ -1896,6 +1897,11 @@ export default buildConfig({
       path: '/harvester-ops/cron',
       method: 'post',
       handler: harvesterCronHandler,
+    },
+    {
+      path: '/harvester-ops/backfill-covers',
+      method: 'post',
+      handler: harvesterBackfillCoversHandler,
     },
     // Net-new Transcript block tables (live + versioned on posts & pages) + post_transcript_chunks RAG table
     {

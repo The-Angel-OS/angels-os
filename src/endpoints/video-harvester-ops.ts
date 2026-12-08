@@ -22,6 +22,7 @@ import {
 } from '@/lib/youtube/videoHarvester'
 import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { canManagePortal } from '@/utilities/canManagePortal'
+import { generateImage } from '@/utilities/imageGeneration'
 import { logCaughtError } from '@/utilities/logError'
 
 async function resolveTargetTenantId(
@@ -223,6 +224,110 @@ export const harvesterCronHandler: PayloadHandler = async (req) => {
     logCaughtError('harvester-ops/cron', err)
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : 'Harvester cron failed' },
+      { status: 500 },
+    )
+  }
+}
+
+/**
+ * Generates & attaches R2 editorial cover images (`hero.media` + `meta.image`)
+ * for non-video published Posts in a tenant that lack a header/meta image.
+ * POST /api/harvester-ops/backfill-covers
+ */
+export const harvesterBackfillCoversHandler: PayloadHandler = async (req) => {
+  const url = new URL(req.url || '', 'http://localhost')
+  const body = (await req.json?.().catch(() => ({}))) as Record<string, unknown>
+  const tenantId = await resolveTargetTenantId(
+    req,
+    (body.tenantId as string | number | undefined) ?? url.searchParams.get('tenantId'),
+  )
+  if (!tenantId) {
+    return Response.json({ error: 'Unable to resolve tenant' }, { status: 400 })
+  }
+  if (!isCronAuthorized(req)) {
+    if (!req.user) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 })
+    }
+    if (!(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ error: 'Portal manager permission required' }, { status: 403 })
+    }
+  }
+
+  const limit = Math.max(1, Math.min(10, Number(body.limit ?? url.searchParams.get('limit')) || 5))
+
+  try {
+    const postsRes = await req.payload.find({
+      collection: 'posts',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { _status: { equals: 'published' } },
+        ],
+      },
+      sort: '-publishedOn',
+      limit: 50,
+      depth: 0,
+      overrideAccess: true,
+    })
+
+    const updated: Array<{ id: number | string; slug: string; mediaId: number | string }> = []
+    const errors: string[] = []
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const doc of (postsRes.docs || []) as any[]) {
+      if (updated.length >= limit) break
+      const hasYouTube =
+        typeof doc.sourceUrl === 'string' &&
+        (doc.sourceType === 'youtube' || doc.sourceUrl.includes('youtu'))
+      if (hasYouTube) continue
+      if (doc.meta?.image || doc.hero?.media) continue
+
+      try {
+        const title = String(doc.title || 'Editorial Briefing')
+        const desc = String(doc.meta?.description || '').slice(0, 200)
+        const gen = await generateImage(
+          {
+            prompt: `Editorial widescreen header illustration for "${title}". ${desc}`,
+            autoUpload: true,
+            tenantId,
+            enhancementContext: {
+              brandStyle:
+                'cinematic 16:9 editorial journalism photography, moody deep slate & sky-blue palette, no text, no watermarks',
+            },
+          },
+          req.payload,
+        )
+        if (!gen.success || !gen.mediaId) {
+          errors.push(`${doc.slug}: ${gen.error || 'image generation failed'}`)
+          continue
+        }
+        await req.payload.update({
+          collection: 'posts',
+          id: doc.id,
+          data: {
+            hero: {
+              ...(doc.hero && typeof doc.hero === 'object' ? doc.hero : {}),
+              type: doc.hero?.type && doc.hero.type !== 'none' ? doc.hero.type : 'lowImpact',
+              media: gen.mediaId,
+            },
+            meta: {
+              ...(doc.meta && typeof doc.meta === 'object' ? doc.meta : {}),
+              image: gen.mediaId,
+            },
+          } as never,
+          overrideAccess: true,
+        })
+        updated.push({ id: doc.id, slug: String(doc.slug || ''), mediaId: gen.mediaId })
+      } catch (e) {
+        errors.push(`${doc.slug}: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+
+    return Response.json({ ok: true, tenantId, updatedCount: updated.length, updated, errors })
+  } catch (err) {
+    logCaughtError('harvester-ops/backfill-covers', err)
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Cover backfill failed' },
       { status: 500 },
     )
   }
