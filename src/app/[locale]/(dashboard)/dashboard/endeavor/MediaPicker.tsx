@@ -54,7 +54,8 @@ export function MediaPicker({
   defaultSource?: 'library' | 'channel'
 }) {
   const hasChannel = !!(spaceId && channelSlug)
-  const [source, setSource] = useState<'library' | 'channel'>(
+  type PickerSource = 'library' | 'channel' | 'photos' | 'receipts' | 'screenshots'
+  const [source, setSource] = useState<PickerSource>(
     defaultSource === 'channel' && hasChannel ? 'channel' : defaultSource || 'library',
   )
   // Multi-select accumulator (keyed by media id). Unused in single-select mode.
@@ -95,11 +96,19 @@ export function MediaPicker({
         let pages = 1
         let total = 0
 
-        if (source === 'channel' && hasChannel) {
-          // Channel images = image attachments on this channel's messages.
+        if ((source === 'channel' && hasChannel) || source === 'photos' || source === 'receipts' || source === 'screenshots') {
+          // Channel images = image attachments on that channel's messages.
           const p = new URLSearchParams({ sort: '-createdAt', limit: '60', depth: '2' })
-          p.set('where[and][0][space][equals]', String(spaceId))
-          p.set('where[and][1][channel][equals]', String(channelSlug))
+          if (source === 'channel' && hasChannel) {
+            p.set('where[and][0][space][equals]', String(spaceId))
+            p.set('where[and][1][channel][equals]', String(channelSlug))
+          } else {
+            // Cross-space lookup within this tenant (e.g. #screenshots in AI Bus, #photos/#receipts in Community)
+            p.set('where[and][0][channel][equals]', source)
+            if (tenantId != null) {
+              p.set('where[and][1][tenant][equals]', String(tenantId))
+            }
+          }
           const res = await fetch(`/api/messages?${p.toString()}`, { credentials: 'include' })
           const data = await res.json()
           if (!res.ok) throw new Error(data?.errors?.[0]?.message || 'Failed to load channel media')
@@ -141,18 +150,18 @@ export function MediaPicker({
   }, [tenantId, spaceId, channelSlug, source, page, dq, hasChannel])
 
   const rangeLabel = useMemo(() => {
-    if (source === 'channel') return `${totalDocs} image${totalDocs !== 1 ? 's' : ''}`
+    if (source !== 'library') return `${totalDocs} image${totalDocs !== 1 ? 's' : ''}`
     if (totalDocs === 0) return '0'
     const start = (page - 1) * PAGE + 1
     const end = (page - 1) * PAGE + items.length
     return `${start}–${end} of ${totalDocs}`
   }, [source, page, items.length, totalDocs])
 
-  const tab = (key: 'library' | 'channel', label: string) => (
+  const tab = (key: PickerSource, label: string) => (
     <button
       type="button"
       onClick={() => setSource(key)}
-      className={`rounded px-3 py-1 text-xs font-medium ${source === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+      className={`rounded px-2.5 py-1 text-xs font-medium ${source === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
     >
       {label}
     </button>
@@ -161,14 +170,15 @@ export function MediaPicker({
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div onClick={(e) => e.stopPropagation()} className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border bg-background shadow-xl">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <h3 className="text-sm font-semibold">Select existing media</h3>
-          {hasChannel && (
-            <div className="flex items-center gap-1 rounded-md border border-border p-0.5">
-              {tab('library', 'Library')}
-              {tab('channel', 'This channel')}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-0.5">
+            {hasChannel && tab('channel', 'This channel')}
+            {tab('photos', '#photos')}
+            {tab('receipts', '#receipts')}
+            {tab('screenshots', '#screenshots')}
+            {tab('library', 'Library')}
+          </div>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -185,7 +195,7 @@ export function MediaPicker({
             <p className="p-6 text-center text-xs text-red-500">{error}</p>
           ) : items.length === 0 ? (
             <p className="p-6 text-center text-xs text-muted-foreground">
-              {dq ? 'No matches.' : source === 'channel' ? 'No images posted to this channel yet.' : 'No images in the library yet — upload one instead.'}
+              {dq ? 'No matches.' : source === 'library' ? 'No images in the library yet — upload one instead.' : `No images posted to ${source === 'channel' ? 'this channel' : `#${source}`} yet.`}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
