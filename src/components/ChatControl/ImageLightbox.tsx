@@ -13,6 +13,8 @@ import {
   CopyIcon,
   CheckIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
+  RotateCwIcon,
 } from 'lucide-react'
 import {
   Dialog,
@@ -93,6 +95,9 @@ export function ImageLightbox({
   const [current, setCurrent] = useState(initialIndex)
   const [infoOpen, setInfoOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const [rotateStatus, setRotateStatus] = useState<string | null>(null)
+  const [cacheBustByUrl, setCacheBustByUrl] = useState<Record<string, number>>({})
 
   useEffect(() => {
     if (open) {
@@ -166,6 +171,35 @@ export function ImageLightbox({
 
   const active = images[current] || images[0]
   const kind = classifyItem(active)
+  const bustTs = cacheBustByUrl[active.url]
+  const effectiveUrl = bustTs
+    ? `${active.url}${active.url.includes('?') ? '&' : '?'}v=${bustTs}`
+    : active.url
+
+  const handleRotate = async (degrees: 90 | -90) => {
+    if (!active.mediaId || rotating) return
+    setRotating(true)
+    setRotateStatus(null)
+    try {
+      const res = await fetch('/api/media-ops/rotate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaId: active.mediaId, degrees }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || !data.ok) {
+        setRotateStatus(data.error || `Rotate failed (${res.status})`)
+        return
+      }
+      setCacheBustByUrl((prev) => ({ ...prev, [active.url]: Date.now() }))
+      setRotateStatus(`Rotated ${degrees > 0 ? '+90°' : '-90°'} in R2 ✓`)
+      setTimeout(() => setRotateStatus(null), 2500)
+    } catch {
+      setRotateStatus('Network error rotating image')
+    } finally {
+      setRotating(false)
+    }
+  }
   const displayTitle = active.alt || active.filename || `Item ${current + 1}`
   const denominator = totalCount && totalCount > count ? totalCount : count
 
@@ -197,6 +231,35 @@ export function ImageLightbox({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              {kind === 'image' && active.mediaId && (
+                <>
+                  <button
+                    type="button"
+                    disabled={rotating}
+                    onClick={() => void handleRotate(-90)}
+                    className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors disabled:opacity-50"
+                    title="Rotate 90° counter-clockwise (saves permanently to R2)"
+                  >
+                    <RotateCcwIcon className="size-3.5" />
+                    <span className="hidden md:inline">-90°</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rotating}
+                    onClick={() => void handleRotate(90)}
+                    className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors disabled:opacity-50"
+                    title="Rotate 90° clockwise (saves permanently to R2)"
+                  >
+                    <RotateCwIcon className="size-3.5" />
+                    <span className="hidden md:inline">+90°</span>
+                  </button>
+                </>
+              )}
+              {rotateStatus && (
+                <span className="hidden sm:inline-flex items-center rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                  {rotateStatus}
+                </span>
+              )}
               {active.editHref && (
                 <a
                   href={active.editHref}
@@ -275,8 +338,8 @@ export function ImageLightbox({
             {kind === 'image' ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                key={active.url}
-                src={active.url}
+                key={effectiveUrl}
+                src={effectiveUrl}
                 alt={displayTitle}
                 className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg select-none"
                 draggable={false}

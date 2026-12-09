@@ -29,6 +29,7 @@ import type { EnterpriseStage, NodeRole } from '@/utilities/constitutional-promp
 import { leoLegacyEmail, leoSystemUserEmail } from '@/utilities/leoEmail'
 import { LEO_TOOLS, executeToolCall } from '@/utilities/leo-data-tools'
 import { extractAffectedUrls } from '@/utilities/affectedUrl'
+import { extractClientDirectives, stripClientDirectives } from '@/utilities/clientDirectives'
 import { truncateHistoryMessage } from '@/utilities/truncateHistoryMessage'
 import { assembleHistoryTurns, turnEchoesUserMessage } from '@/utilities/assembleHistoryTurns'
 import {
@@ -1746,9 +1747,10 @@ _Try a shorter message — this often means the request was too large or a provi
 
       // Send done event (even on error, if we have partial text)
       if (!hadError || fullText.trim()) {
-        // LEO Navigation Bridge — extract nav directive before stripping
+        // LEO Navigation Bridge & Pattern 1 Client Directives — extract before stripping
         const navDirective = extractNavDirective(fullText)
-        const cleanText = stripNavDirective(fullText)
+        const clientDirectives = extractClientDirectives(fullText)
+        const cleanText = stripClientDirectives(stripNavDirective(fullText))
 
         // Pheromone Grid — record the scent trail (fire-and-forget)
         // Note: toolName is unavailable here (tracked inside streamViaGateway).
@@ -1771,6 +1773,7 @@ _Try a shorter message — this often means the request was too large or a provi
               conversationId: resolvedConversationId,
               ...(hadError ? { partial: true } : {}),
               ...(navDirective ? { navigateTo: navDirective } : {}),
+              ...(clientDirectives.length > 0 ? { clientDirectives } : {}),
             }),
           ),
         )

@@ -15,6 +15,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { Payload } from 'payload'
 
+import { encodeClientDirectiveMarker, type ClientDirective } from '@/utilities/clientDirectives'
 import { getSetting, getSettings, setSetting } from '@/services/SettingService'
 import { getNavOverrides, setNavOverrides } from '@/utilities/navOverrides'
 import { normalizeParentId, wouldCreateCycle } from '@/utilities/pageTree'
@@ -429,6 +430,37 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'emit_client_directive',
+    description:
+      'Emit a live client-side UX directive to Nimue or the web app (e.g. navigate to a route, switch active portal, pin/remove a tile on Nimue’s Home Switchboard, open Snap & Camera Sync, refresh cached media/posts, or show a toast).',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        type: {
+          type: 'string',
+          enum: [
+            'navigate',
+            'switch_portal',
+            'switchboard_upsert',
+            'switchboard_remove',
+            'invalidate_cache',
+            'open_camera_sync',
+            'toast',
+          ],
+          description: 'Directive type to execute on the client device.',
+        },
+        route: { type: 'string', description: 'Target route (e.g. "/posts", "/works/read?soul=kjv", "/chat?...").' },
+        slug: { type: 'string', description: 'For switch_portal: target portal slug (e.g. "uap", "mlb").' },
+        itemText: { type: 'string', description: 'For switchboard_upsert: button label (e.g. "★ #UAP-WIRE").' },
+        pane: { type: 'string', enum: ['home', 'settings'], description: 'Target switchboard pane.' },
+        span: { type: 'string', enum: ['full', 'half'], description: 'Button width: full (100%) or half (50%).' },
+        routeOrId: { type: 'string', description: 'For switchboard_remove: route or item id to unpin.' },
+        text: { type: 'string', description: 'For toast: message text.' },
+      },
+      required: ['type'],
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -454,6 +486,11 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'manage_video_harvester') {
     return handleManageVideoHarvester(payload, input, ctx)
+  }
+  if (toolName === 'emit_client_directive') {
+    const dir = input as unknown as ClientDirective
+    const marker = encodeClientDirectiveMarker(dir)
+    return `Emitted client directive \`${dir.type}\`. Include this exact hidden marker at the end of your reply so the client executes it: ${marker}`
   }
   if (toolName === 'compile_photoblog') {
     const { compilePhotoblog } = await import('@/utilities/photoblogCompiler')
