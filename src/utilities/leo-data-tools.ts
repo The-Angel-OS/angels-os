@@ -3672,6 +3672,38 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
       required: ['title', 'details'],
     },
   },
+  {
+    name: 'notify_owner',
+    description:
+      'Send an instant push alert directly to the portal owner\'s Nimue mobile companion (replaces Gotify — zero third-party dependency). Use when a visitor wants to talk to a human, a VIP arrives, an important order/booking/signup occurs, or you want to alert the Captain immediately.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        title: {
+          type: 'string',
+          description: 'Short notification headline (e.g., "Visitor wants to chat", "New VIP Lead")',
+        },
+        message: {
+          type: 'string',
+          description: 'Concise summary of who spoke to you and what they need',
+        },
+        priority: {
+          type: 'string',
+          enum: ['normal', 'high', 'critical'],
+          description: 'Urgency level (default: high)',
+        },
+        deepLink: {
+          type: 'string',
+          description: 'Optional Nimue route to open on tap (e.g., "/browse" or "/?tab=ops")',
+        },
+        visitorName: {
+          type: 'string',
+          description: 'Name or email of the visitor if known',
+        },
+      },
+      required: ['title', 'message'],
+    },
+  },
   // ─── Sprint 24: LEO Enterprise Manager — Operational Intelligence ────
   {
     name: 'check_enterprise_health',
@@ -4861,6 +4893,36 @@ async function executeToolSwitch(
         return await handleDocumentIncident(payload, toolInput, ctx)
       case 'log_maintenance_note':
         return await handleLogMaintenanceNote(payload, toolInput, ctx)
+      case 'notify_owner': {
+        const title = String(toolInput.title || 'LEO Alert').trim().slice(0, 120)
+        const message = String(toolInput.message || '').trim().slice(0, 400)
+        const priority = ['normal', 'high', 'critical'].includes(String(toolInput.priority))
+          ? String(toolInput.priority)
+          : 'high'
+        const deepLink =
+          typeof toolInput.deepLink === 'string' && toolInput.deepLink.startsWith('/')
+            ? toolInput.deepLink
+            : '/browse'
+        const visitorName = typeof toolInput.visitorName === 'string' ? toolInput.visitorName.slice(0, 80) : undefined
+        const created = await payload.create({
+          collection: 'application-logs' as any,
+          data: {
+            level: priority === 'critical' ? 'error' : priority === 'high' ? 'warning' : 'info',
+            source: visitorName ? 'visitor-chat' : 'leo-handoff',
+            message: visitorName ? `${visitorName}: ${message}` : message,
+            details: JSON.stringify({ title, priority, deepLink, visitorName, spaceId: ctx.spaceId }),
+            ...(ctx.tenantId ? { tenant: Number(ctx.tenantId) } : {}),
+          } as never,
+          overrideAccess: true,
+        })
+        return JSON.stringify({
+          ok: true,
+          alertId: String(created.id),
+          deliveredTo: 'Nimue Native Alert Feed',
+          title,
+          priority,
+        })
+      }
       // Sprint 24: LEO Enterprise Manager — Operational Intelligence
       case 'check_enterprise_health':
         return await handleCheckEnterpriseHealth(payload, toolInput, ctx)

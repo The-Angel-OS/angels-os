@@ -316,9 +316,10 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
       ? screenshotsChannelSlug
       : mediaChannelSlug
 
-  // For #screenshots (if creating fresh), prefer the tenant's AI Bus space
+  // Route all auto-synced channels (#photos, #receipts, #screenshots) into the portal's
+  // AI Bus space by default when creating fresh, keeping Community spaces clean.
   let preferredFallbackSpaceId: number | string = spaceId
-  if (isScreenshot) {
+  if (!body.spaceId) {
     try {
       const allSpaces = await payload.find({
         collection: 'spaces' as any,
@@ -328,7 +329,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
         overrideAccess: true,
       })
       const aiBus = (allSpaces.docs as unknown as Array<{ id: number | string; slug?: string; name?: string }>).find(
-        (s) => /ai[-_\s]?bus/i.test(String(s.slug || '')) || /ai[-_\s]?bus/i.test(String(s.name || '')),
+        (s) => /ai[-_\s]?bus|system[-_\s]?bus/i.test(String(s.slug || '')) || /ai[-_\s]?bus|system[-_\s]?bus/i.test(String(s.name || '')),
       )
       if (aiBus?.id != null) preferredFallbackSpaceId = aiBus.id
     } catch {
