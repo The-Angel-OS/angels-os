@@ -23,10 +23,19 @@ export interface TriageResult {
   kind: AutoRouteKind
   title: string
   caption: string
+  /** Complete verbatim OCR transcription of all visible text in the image */
+  fullText?: string
   extracted?: {
     vendor?: string
     date?: string
+    time?: string
     total?: string
+    subtotal?: string
+    tax?: string
+    paymentMethod?: string
+    receiptNumber?: string
+    address?: string
+    phone?: string
     gallons?: string
     pricePerGallon?: string
     odometerMiles?: string
@@ -50,15 +59,23 @@ async function classifyImageWithGemini(imageUrl: string, mimeType: string): Prom
     const base64 = buf.toString('base64')
 
     const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
-    const prompt = `Classify this mobile camera photo and return STRICT JSON only (no markdown fences):
+    const prompt = `Analyze and classify this mobile camera photo and return STRICT JSON only (no markdown fences):
 {
   "kind": "receipt" | "fuel_pump" | "odometer" | "cdl_doc" | "photo",
   "title": "short 3-7 word title",
   "caption": "1 concise sentence describing what is shown",
+  "fullText": "COMPLETE verbatim transcription of EVERY visible word, number, line item, quantity, price, subtotal, tax, total, date/time, store address, phone number, receipt/invoice/order number, barcode/SKU, payment method, pump reading, sign, label, or handwritten note in reading order, preserving line breaks with \\n. Empty string ONLY if there is no readable text.",
   "extracted": {
     "vendor": "store or fuel station name if visible",
     "date": "YYYY-MM-DD if visible",
+    "time": "time if visible",
     "total": "$XX.XX if visible",
+    "subtotal": "$XX.XX if visible",
+    "tax": "$XX.XX if visible",
+    "paymentMethod": "card type/last4 or cash if visible",
+    "receiptNumber": "receipt, transaction, invoice, or order number if visible",
+    "address": "store/location address if visible",
+    "phone": "phone number if visible",
     "gallons": "XX.XXX gal if fuel pump/receipt",
     "pricePerGallon": "$X.XXX/gal if visible",
     "odometerMiles": "integer mileage if dashboard odometer",
@@ -67,6 +84,7 @@ async function classifyImageWithGemini(imageUrl: string, mimeType: string): Prom
   }
 }
 Rules:
+- ALWAYS maximally extract text into "fullText": transcribe EVERY line verbatim — NEVER summarize, paraphrase, or skip line items, prices, fees, totals, or fine print. A brief summary of a receipt or document is NOT acceptable.
 - Use "receipt" for store/restaurant/fuel/hotel paper or screen receipts and invoices.
 - Use "fuel_pump" for gas/diesel pump displays showing gallons and dollar amount.
 - Use "odometer" for vehicle dashboard odometer / trip meter photos.
@@ -90,11 +108,11 @@ Rules:
           ],
           generationConfig: {
             temperature: 0.1,
-            maxOutputTokens: 400,
+            maxOutputTokens: 4096,
             responseMimeType: 'application/json',
           },
         }),
-        signal: AbortSignal.timeout(18_000),
+        signal: AbortSignal.timeout(30_000),
       },
     )
     if (!geminiRes.ok) return null
@@ -113,6 +131,7 @@ Rules:
       kind,
       title: String(parsed.title || (kind === 'photo' ? 'Camera Photo' : 'Receipt / Log')).slice(0, 120),
       caption: String(parsed.caption || '').slice(0, 300),
+      fullText: typeof parsed.fullText === 'string' && parsed.fullText.trim() ? parsed.fullText.trim() : undefined,
       extracted: parsed.extracted && typeof parsed.extracted === 'object' ? parsed.extracted : undefined,
     }
   } catch {
@@ -176,13 +195,22 @@ function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): stri
     const kv: string[] = []
     if (ex.vendor) kv.push(`**Vendor:** ${ex.vendor}`)
     if (ex.total) kv.push(`**Total:** ${ex.total}`)
+    if (ex.subtotal) kv.push(`**Subtotal:** ${ex.subtotal}`)
+    if (ex.tax) kv.push(`**Tax:** ${ex.tax}`)
     if (ex.gallons) kv.push(`**Gallons:** ${ex.gallons}`)
     if (ex.pricePerGallon) kv.push(`**Rate:** ${ex.pricePerGallon}`)
     if (ex.odometerMiles) kv.push(`**Odometer:** ${ex.odometerMiles} mi`)
-    if (ex.date) kv.push(`**Date:** ${ex.date}`)
+    if (ex.date) kv.push(`**Date:** ${ex.date}${ex.time ? ` ${ex.time}` : ''}`)
+    if (ex.paymentMethod) kv.push(`**Payment:** ${ex.paymentMethod}`)
+    if (ex.receiptNumber) kv.push(`**Ref #:** ${ex.receiptNumber}`)
+    if (ex.address) kv.push(`**Address:** ${ex.address}`)
+    if (ex.phone) kv.push(`**Phone:** ${ex.phone}`)
     if (ex.state) kv.push(`**State:** ${ex.state}`)
     if (ex.category) kv.push(`**Category:** ${ex.category}`)
     if (kv.length) lines.push(kv.join(' · '))
+  }
+  if (triage.fullText) {
+    lines.push('', '**Extracted Text:**', '```text', triage.fullText, '```')
   }
   if (deviceLabel) lines.push(`_Synced from ${deviceLabel}_`)
   return lines.join('\n')
@@ -350,6 +378,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
           autoRouted: true,
           kind: triage.kind,
           extracted: triage.extracted ?? null,
+          fullText: triage.fullText ?? null,
           mediaId: mediaDoc.id,
           mediaUrl: mediaDoc.url,
         },
@@ -366,6 +395,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     spaceId: targetSpaceId,
     messageId: (message as { id: number | string }).id,
     title: triage.title,
+    fullText: triage.fullText ?? null,
     extracted: triage.extracted ?? null,
     ...(visionQuota
       ? {

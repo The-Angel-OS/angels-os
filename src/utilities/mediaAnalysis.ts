@@ -204,7 +204,7 @@ export async function analyzeImage(
 - "objects": string[] — list of distinct objects, subjects, or elements visible
 - "colors": string[] — dominant colors (max 5)
 - "sceneType": string — one of: "document", "product", "indoor", "outdoor", "portrait", "food", "abstract", "screenshot", "diagram", "inventory", "artwork", "other"
-- "textContent": string — any visible text (signs, labels, handwriting, printed text). Empty string if none.
+- "textContent": string — MAXIMAL, VERBATIM transcription of ALL visible text in the image (every word, number, line item, quantity, unit price, subtotal, tax, total, date/time, store address, phone number, receipt/invoice/order/tracking number, barcode/SKU, payment method, sign, label, screenshot text, and handwritten note) in reading order, preserving line breaks with \n. NEVER summarize, paraphrase, or omit visible text — for receipts, invoices, forms, documents, and screenshots, complete verbatim extraction is mandatory. Empty string ONLY if no readable text exists.
 - "confidence": number — 0.0 to 1.0, your confidence in the analysis
 - "tags": string[] — 5-15 descriptive tags for search/categorization
 - "entities": { "people": string[], "places": string[], "organizations": string[], "dates": string[], "amounts": string[] }
@@ -234,7 +234,7 @@ Return ONLY the JSON object, no markdown, no commentary.${customSection}`
 
         const response = await client.messages.create({
           model: VISION_MODEL,
-          max_tokens: 2048,
+          max_tokens: 4096,
           system: systemPrompt,
           messages: [{ role: 'user', content: imageContent }],
         })
@@ -409,7 +409,7 @@ Return ONLY a valid JSON object with these fields:
 - "objects": string[] — distinct objects/subjects across all images (de-duplicated)
 - "colors": string[] — dominant colors (max 5)
 - "sceneType": string — one of: "document", "product", "indoor", "outdoor", "portrait", "food", "abstract", "screenshot", "diagram", "inventory", "artwork", "other"
-- "textContent": string — combined readable text across all images (labels, screenshots, signs)
+- "textContent": string — MAXIMAL, VERBATIM transcription of ALL visible text across all images in reading order (de-duplicated across overlapping areas, preserving line breaks with \n). Transcribe every word, number, line item, price, quantity, subtotal, tax, total, date/time, address, receipt/order number, label, sign, and screenshot line — NEVER summarize or omit visible text. Empty string ONLY if no readable text exists.
 - "confidence": number — 0.0 to 1.0
 - "tags": string[] — 5-15 descriptive tags
 - "entities": { "people": string[], "places": string[], "organizations": string[], "dates": string[], "amounts": string[] }
@@ -441,7 +441,7 @@ Return ONLY the JSON object, no markdown, no commentary.${customSection}`
 
         const response = await client.messages.create({
           model: VISION_MODEL,
-          max_tokens: 4096,
+          max_tokens: 8192,
           system: systemPrompt,
           messages: [{ role: 'user', content }],
         })

@@ -10463,8 +10463,10 @@ async function handleCombineImages(
         const loc = it.location ? ` — ${it.location}` : ''
         lines.push(`- ${it.item}${qty}${loc}`)
       }
-    } else if (v?.textContent) {
-      lines.push('', `**Combined text:** ${String(v.textContent).slice(0, 1500)}`)
+    }
+    const combinedText = String(result.ocrText || v?.textContent || '').trim()
+    if (combinedText.length > 0) {
+      lines.push('', '**Extracted text:**', '```text', combinedText.slice(0, 16000), '```')
     }
 
     return lines.join('\n')
@@ -10534,12 +10536,16 @@ async function handleAnalyzeImage(
       ]
 
       if (meta.summary) lines.push(`**Summary:** ${meta.summary}`)
-      if (vision?.description) lines.push(`**Description:** ${String(vision.description).slice(0, 300)}`)
+      if (vision?.description) lines.push(`**Description:** ${String(vision.description)}`)
       if (vision?.sceneType) lines.push(`**Scene type:** ${vision.sceneType}`)
       if (Array.isArray(meta.tags) && meta.tags.length > 0)
         lines.push(`**Tags:** ${(meta.tags as string[]).join(', ')}`)
-      if (vision?.textContent && String(vision.textContent).length > 0)
-        lines.push(`**Visible text:** "${String(vision.textContent).slice(0, 200)}"`)
+      const ocrStr = typeof meta.ocrText === 'string' ? meta.ocrText.trim() : ''
+      const visionStr = vision?.textContent ? String(vision.textContent).trim() : ''
+      const fullText = ocrStr.length >= visionStr.length ? ocrStr : visionStr
+      if (fullText.length > 0) {
+        lines.push('', '**Extracted text:**', '```text', fullText.slice(0, 16000), '```')
+      }
 
       const entities = meta.entities as Record<string, string[]> | undefined
       if (entities) {
@@ -10548,6 +10554,8 @@ async function handleAnalyzeImage(
         if (entities.places?.length) parts.push(`Places: ${entities.places.join(', ')}`)
         if (entities.organizations?.length)
           parts.push(`Orgs: ${entities.organizations.join(', ')}`)
+        if (entities.dates?.length) parts.push(`Dates: ${entities.dates.join(', ')}`)
+        if (entities.amounts?.length) parts.push(`Amounts: ${entities.amounts.join(', ')}`)
         if (parts.length > 0) lines.push(`**Entities:** ${parts.join(' | ')}`)
       }
 

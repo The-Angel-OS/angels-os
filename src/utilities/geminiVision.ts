@@ -78,8 +78,9 @@ export async function analyzeImagesWithGemini(
           },
         ],
         generationConfig: {
-          // More images → more to describe; give the combine room to breathe.
-          maxOutputTokens: 4096,
+          // Generous budget so full verbatim OCR on dense receipts, documents,
+          // and multi-image combines never truncates.
+          maxOutputTokens: 8192,
           ...(opts.expectJson ? { responseMimeType: 'application/json' } : {}),
         },
       }),
