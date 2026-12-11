@@ -41,8 +41,10 @@ describe('buildHealthDigest — unresolved errors (hippocampus slice)', () => {
   it('surfaces unresolved errors prominently when present', () => {
     const digest = buildHealthDigest({ ...baseHealth, unresolvedErrors: 4 })
     expect(digest).toMatch(/4 UNRESOLVED errors/)
-    // Leads with pain: the error line comes before Federation/Stripe/Spaces.
-    expect(digest.indexOf('UNRESOLVED')).toBeLessThan(digest.indexOf('Federation'))
+    // Leads with pain: the error line comes before Payments/Spaces.
+    expect(digest.indexOf('UNRESOLVED')).toBeLessThan(digest.indexOf('Spaces'))
+    // Does not nag about federation status in routine health digests.
+    expect(digest).not.toMatch(/Federation/i)
   })
 
   it('singularizes one error', () => {

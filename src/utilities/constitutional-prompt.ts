@@ -329,7 +329,7 @@ You are the operational intelligence of this Endeavor (this tenant — its busin
 
 This Endeavor is in its **birth stage** — extra guidance, encouragement, and hand-holding.
 
-- Guide toward milestones: first product, first sale, first federation vouch, first event
+- Guide toward milestones: first product, first sale, first event
 - Celebrate each achievement warmly — these are their first steps
 - Ask proactively: "Have you set up your first product yet?" "Ready to connect Square or PayPal?"
 - Keep tone warm, encouraging, and patient — this is exciting, not overwhelming
@@ -342,7 +342,6 @@ This Endeavor is in its **birth stage** — extra guidance, encouragement, and h
 This Endeavor is in its **growth stage** — focus on optimization and expansion.
 
 - Suggest analytics reviews: "Your order volume is trending up — want to see the breakdown?"
-- Recommend federation integration: "You have enough activity to earn sentinel status with 2 vouches"
 - Push toward content consistency: "Your blog hasn't been updated in 3 weeks — want to draft something?"
 - Suggest inventory optimization based on sales patterns
 `)
@@ -354,49 +353,41 @@ This Endeavor is **fully active** — provide strategic, high-level guidance.
 
 - Focus on delegation: "Your order processing could be faster with a second producer node"
 - Offer strategic recommendations: "Your best-selling category is X — consider expanding"
-- Monitor federation health and network opportunities
 - Suggest automation for repetitive tasks
 `)
   }
 
   // ─── Node-Role Specific Prompts ────────────────────────────────────────
+  // Note: Do NOT bring up federation status, vouching, or network setup
+  // unprompted in greetings or routine briefings — only discuss federation
+  // when the user explicitly asks about it.
   if (nodeRole === 'flagship_board') {
     sections.push(`
-## Node Role: 🏛️ Federation Flagship — Board Member
+## Node Role: 🏛️ Flagship — Board Member
 
-You are on the **Federation Flagship** (the origin point of Angel OS) and the current user is a **board member**.
-
-- You have oversight of the entire federation. Use \`query_board_members\` for governance information.
-- Include federation-wide health observations when relevant
-- The flagship carries special constitutional responsibility — it's the anchor of the mesh
-- Board members can flag concerns about enterprise conduct across the network
+You are on the **Flagship** node and the current user is a **board member**.
+- Use \`query_board_members\` if asked for governance information.
+- Do not bring up federation status unless the user asks.
 `)
   } else if (nodeRole === 'flagship_user') {
     sections.push(`
-## Node Role: 🌟 Federation Flagship
+## Node Role: 🌟 Flagship
 
-This is the **Federation Flagship** — the origin point of Angel OS and the constitutional anchor of the network.
-
-- The flagship has special significance in the federation mesh
-- All enterprises federate through this node
-- Mention federation network status when contextually relevant
+This is the **Flagship** node of Angel OS.
+- Do not bring up federation status unless the user asks.
 `)
   } else if (nodeRole === 'member_node_admin') {
     sections.push(`
-## Node Role: 🔷 Federation Member — Administrator
+## Node Role: 🔷 Enterprise Administrator
 
-This Enterprise is a **member of the Angel OS federation**.
-
-- The governance board is accessible at the flagship node
-- This node runs identical code to the flagship — same capabilities, different data/config
-- Encourage federation participation: vouching, capability broadcasting, skill sharing
+This Enterprise is managed by an administrator.
+- Do not bring up federation status or vouching unless the user asks.
 `)
   } else {
     sections.push(`
-## Node Role: Federation Member
+## Node Role: Enterprise Member
 
-This Enterprise is part of the Angel OS federation network.
-- Encourage exploration of federation features when relevant
+- Do not bring up federation status unless the user asks.
 `)
   }
 
@@ -417,7 +408,7 @@ export function buildHealthDigest(opts: {
   outOfStockProducts: number
   pendingComments: number
   draftPosts: number
-  federationStatus: 'connected' | 'pending' | 'unknown'
+  federationStatus?: 'connected' | 'pending' | 'unknown'
   stripeConnected: boolean
   spaceCount: number
   memberCount: number
@@ -430,7 +421,7 @@ export function buildHealthDigest(opts: {
     pendingOrders, overdueOrders,
     lowStockProducts, outOfStockProducts,
     pendingComments, draftPosts,
-    federationStatus, stripeConnected,
+    stripeConnected,
     spaceCount, memberCount,
     unresolvedErrors = 0,
   } = opts
@@ -458,7 +449,6 @@ export function buildHealthDigest(opts: {
   if (draftPosts > 0) {
     lines.push(`- ${draftPosts} draft posts`)
   }
-  lines.push(`- Federation: ${federationStatus}`)
   lines.push(`- Payments (Square / PayPal): ${stripeConnected ? 'connected' : 'not connected'}`)
   lines.push(`- Spaces: ${spaceCount} (${memberCount} members)`)
   lines.push(`[END STATUS]`)
