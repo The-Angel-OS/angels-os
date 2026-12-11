@@ -43,6 +43,8 @@ interface SequenceStatusPayload {
   sentToday: number
   dailyCap: number
   remainingToday: number
+  betaJoinedCount?: number
+  betaGoal?: number
   sequences: SequenceSummary[]
 }
 
@@ -197,34 +199,56 @@ export function SequencesConsoleClient() {
         </div>
       )}
 
-      {/* Daily Warmup Pacing Meter */}
+      {/* Daily Warmup Pacing + Google Play 12-Tester Beta Goal */}
       {data && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Daily Warmup Pacing ({data.today} UTC)
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Daily Warmup Pacing ({data.today} UTC)
+                </div>
+                <div className="mt-1 text-lg font-bold">
+                  {data.sentToday} / {data.dailyCap} emails sent today
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    ({data.remainingToday} remaining)
+                  </span>
+                </div>
               </div>
-              <div className="mt-1 text-lg font-bold">
-                {data.sentToday} / {data.dailyCap} emails sent today
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  ({data.remainingToday} remaining today)
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted"
+              >
+                ↻ Refresh
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted"
-            >
-              ↻ Refresh
-            </button>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full transition-all ${pct >= 100 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                style={{ width: `${Math.max(2, pct)}%` }}
+              />
+            </div>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={`h-full transition-all ${pct >= 100 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-              style={{ width: `${Math.max(2, pct)}%` }}
-            />
+
+          <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Google Play Closed Beta Conversions (Auto-Tracked)
+            </div>
+            <div className="mt-1 text-lg font-bold">
+              {data.betaJoinedCount ?? 0} / {data.betaGoal ?? 12} beta testers joined
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                (auto-stops follow-up nudges on signup/login)
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full bg-blue-500 transition-all"
+                style={{
+                  width: `${Math.min(100, Math.max(2, Math.round(((data.betaJoinedCount ?? 0) / Math.max(1, data.betaGoal ?? 12)) * 100)))}%`,
+                }}
+              />
+            </div>
           </div>
         </div>
       )}

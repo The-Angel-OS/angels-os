@@ -331,6 +331,7 @@ import {
   sequenceTestSendHandler,
   sequenceToggleHandler,
 } from '@/endpoints/sequence-admin-ops'
+import { circleAddMemberHandler, circleDirectoryHandler } from '@/endpoints/circle-ops'
 import { stripeConnectOnboardHandler } from '@/endpoints/stripe-connect-onboard'
 import { stripeConnectCallbackHandler } from '@/endpoints/stripe-connect-callback'
 import { stripeConnectDashboardHandler } from '@/endpoints/stripe-connect-dashboard'
@@ -2210,6 +2211,16 @@ export default buildConfig({
       path: '/sequence-ops/run-now',
       method: 'post',
       handler: sequenceRunNowHandler,
+    },
+    {
+      path: '/circle-ops/directory',
+      method: 'get',
+      handler: circleDirectoryHandler,
+    },
+    {
+      path: '/circle-ops/add-member',
+      method: 'post',
+      handler: circleAddMemberHandler,
     },
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──

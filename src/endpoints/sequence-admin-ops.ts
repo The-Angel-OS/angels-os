@@ -151,6 +151,20 @@ export const sequenceStatusHandler: PayloadHandler = async (req) => {
     })
   }
 
+  const betaJoinedRes = await payload
+    .count({
+      collection: 'contacts',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { source: { equals: 'clerk-lms' } },
+          { contactStatus: { equals: 'accepted' } },
+        ],
+      },
+      overrideAccess: true,
+    })
+    .catch(() => ({ totalDocs: 0 }))
+
   return Response.json({
     ok: true,
     tenantId,
@@ -158,6 +172,8 @@ export const sequenceStatusHandler: PayloadHandler = async (req) => {
     sentToday,
     dailyCap,
     remainingToday: Math.max(0, dailyCap - sentToday),
+    betaJoinedCount: betaJoinedRes.totalDocs,
+    betaGoal: 12,
     sequences,
   })
 }

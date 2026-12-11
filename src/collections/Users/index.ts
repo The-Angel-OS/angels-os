@@ -15,13 +15,33 @@ import { autoJoinTenantSpaces } from './hooks/autoJoinTenantSpaces'
 import { baselineMemberships } from './hooks/baselineMemberships'
 import { claimVisitorConversation } from './hooks/claimVisitorConversation'
 import { notifyUserRegistered } from './hooks/notifyUserRegistered'
+import { markBetaContactConverted } from '@/utilities/trackBetaConversion'
 
 export const Users: CollectionConfig = {
   slug: 'users',
   hooks: {
     // Order matters: baselineMemberships creates the tenant memberships that
     // autoJoinTenantSpaces then reads to find spaces.
-    afterChange: [baselineMemberships, autoJoinTenantSpaces, claimVisitorConversation, notifyUserRegistered],
+    afterChange: [
+      baselineMemberships,
+      autoJoinTenantSpaces,
+      claimVisitorConversation,
+      notifyUserRegistered,
+      async ({ doc, operation, req }) => {
+        if (operation === 'create' && doc?.email) {
+          void markBetaContactConverted(req.payload, String(doc.email))
+        }
+        return doc
+      },
+    ],
+    afterLogin: [
+      async ({ user, req }) => {
+        if (user?.email) {
+          void markBetaContactConverted(req.payload, String(user.email))
+        }
+        return user
+      },
+    ],
   },
   access: {
     // super_admin: full platform access
