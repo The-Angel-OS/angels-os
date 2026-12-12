@@ -34,6 +34,17 @@
   * Permanently remove the 56 Play-rejected addresses (`C:\Dev\nimue\play-store-assets\testers\play-rejected-56.txt`) from Sequence `#1` (`contacts` + `sequence-enrollments`) so only the **442 Play-verified addresses** receive sends.
   * Send a test email from `/dashboard/admin/sequences`, verify `203 (1.3.3)` is live in Closed Testing, and activate at `40/day` to hit Google Play's **12 active testers × 14 days** gate. `261212`
 
+- **[P1 — 1-TO-1 LIVEKIT DIRECT CALLING & INTERRUPTING RING 261212] Full-featured user-to-user audio/video calling ("Subspace Hail") across Core Web & Nimue.**
+  * **Phase 1 — Core Signaling + In-App/Web Interrupting Ring (1st deploy):**
+    * Extend `src/endpoints/livekit-token.ts` with Mode C (`{ callId }`) minting scoped 2-party ephemeral rooms (`call-<callId>`).
+    * Add `src/endpoints/call-ops.ts`: `POST /api/call-ops/ring` (45s TTL, returns caller token), `GET /api/call-ops/stream` (SSE push + poll fallback for `incoming_call` / `accepted` / `declined` / `cancelled` / `missed`), `POST /api/call-ops/respond`.
+    * Mount global `IncomingCallOverlay` at root layout in both **Nimue** and **Core Web** (looping hail chime + Capacitor Haptics vibration + full-screen Caller ID / Answer / Decline that interrupts any active tab/modal and drops straight into `CallStage` / `LiveKitRoom`). Add audio/video Call buttons to user profiles, DM headers, and directory rows.
+  * **Phase 2 — Android Lock-Screen / Doze Wake (Option A — Free FCM High-Priority + `CallStyle`):**
+    * *Note:* FCM is free ($0, unlimited pushes) via Google Play Services — requires a free Firebase project (`google-services.json` in `C:\Dev\nimue\android\app` + Firebase Admin service account env var on Core) so Android wakes a locked/killed S23 out of Doze without a battery-draining foreground service.
+    * Register device FCM tokens via `POST /api/call-ops/register-device` (stored via 2-deploy `ensure-call-sessions.ts` migration alongside `call_sessions` history table).
+    * Add native `FirebaseMessagingService` in `C:\Dev\nimue\android` + `USE_FULL_SCREEN_INTENT` raising `NotificationCompat.CallStyle.forIncomingCall` with native `TYPE_RINGTONE` and lock-screen Answer/Decline actions.
+  * **Call History (Zero-Downtime 2-Deploy):** Ship `ensure-call-sessions.ts` (`call_sessions` + `device_push_tokens` tables) first, then wire persistent call log + missed-call badges in Nimue & Core. `261212`
+
 - **[P2 — FEATURES & WISHLIST BOARD 261212] Dashboard Wishlist / Roadmap + Shipped Changelog.**
   * Surface LEO's existing `log_maintenance_note` (`category: 'feature_request'`) entries in a clean Core Dashboard **Features & Wishlist** view (and Nimue shortcut) so beta testers can drop ideas directly to LEO and see what's shipped. `261212`
 
