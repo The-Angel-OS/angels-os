@@ -16,6 +16,23 @@
 
 ## 🔴 Bugs & broken (P0–P1)
 
+- **[P0 — DEPLOY PENDING 261211] Railway `Core` is still on `b11e0813` (Dec 10) — commit `5e861863` is not live yet.**
+  `/api/alerts-ops/feed` and `/api/alerts-ops/push` return `404` on prod, which is why Nimue's **Test Native Alert** button in Settings shows `404`. Also holds LEO's `notify_owner` tool and AI Bus default auto-route.
+  *Next action:* Trigger a fresh GitHub deploy of `Core` (`5e861863`) in Railway UI (avoid local `railway up` while concurrent threads edit local files), then verify `GET https://www.spacesangels.com/api/alerts-ops/feed` returns `401` (not `404`). `261211`
+
+- **[P1 — NIMUE UX 261211] Dynamic Home `Create Portal` CTA for 0-portal users.**
+  Users who own `0` portals should see a prominent **Create Your Portal** button directly on the Nimue Home screen; once they own 1+ portals (like Kenneth), it automatically hides from Home and stays tucked in **Settings** (`src/components/SwitchboardMenu.tsx` / `src/app/page.tsx`). `261211`
+
+- **[P1 — RECURSIVE UX & MONETIZATION AUDIT 261211] Automated end-to-end new-user → `/start` → Sync → IAP/Square audit.**
+  Nimue's `/start` portal creation wizard has not yet been exercised live end-to-end. Next quota stack: run an automated recursive enhancement pass (fresh test user → Google/Payload login → Create Portal → verify Guardian Angel + Spaces/Channels + AI Bus sync unlock → verify Free vs Creator/Pro/Studio feature gates & Play Billing / Square upgrade UX → inspect `application-logs` → fix every error → re-run until clean). `261211`
+
+- **[P1 — PLAY BETA LAUNCH 261211] Closed Beta & Monetization Checklist.**
+  1. Roll `203 (1.3.3)` `.aab` to Closed Testing (fixes Angel OS Platform in My Portals + adaptive icon safe-zone).
+  2. Flip `The-Angel-OS/nimue` GitHub repo to **Public** (MIT license + secret-scanned clean).
+  3. Prune the 56 Play-rejected addresses (`C:\Dev\nimue\play-store-assets\testers\play-rejected-56.txt`) from Sprint G Sequence `#1` and activate the `40/day` drip to the **442** Play-verified devs once `203` is live.
+  4. Create the 3 Play Billing subscriptions (`angel_creator_monthly` $10, `angel_pro_monthly` $29, `angel_studio_monthly` $79) in Play Console → **Monetize with Play → Products → Subscriptions** & connect RevenueCat.
+  5. Surface LEO's existing `log_maintenance_note` (`feature_request`) in a Dashboard **Features & Wishlist** board alongside a Shipped changelog. `261211`
+
 - **[P0→FIXED 260901] A free user could never create their first business portal.**
   The auto-provisioned guardian angel went through `provisionPortal` like any other portal
   and consumed the entire free allowance of 1, so the NEXT portal — the actual business —
