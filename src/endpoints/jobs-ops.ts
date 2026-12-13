@@ -452,7 +452,6 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
   }
 
   const durationMs = Date.now() - startedAt
-  const tenantId = await resolveScopeTenantId(req)
   const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
   const current = parseJobState(raw, def)
 
