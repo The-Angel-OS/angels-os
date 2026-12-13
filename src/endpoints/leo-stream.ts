@@ -913,9 +913,15 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     channelSlug,
     spaceId,
     images: bodyImages,
+    pageContext: rawPageContext,
     wizardStep,
     wizardContext: rawWizardContext,
   } = body
+
+  const pageContext: { pathname?: string; href?: string; title?: string } | null =
+    rawPageContext && typeof rawPageContext === 'object'
+      ? (rawPageContext as { pathname?: string; href?: string; title?: string })
+      : null
 
   const isWizardMode = typeof wizardStep === 'number'
   const wizardContext: WizardContext =
@@ -1259,6 +1265,112 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     }
   } else {
     systemPrompt = baseSystemPrompt
+  }
+
+  // Live Current-Page Awareness: resolve what page/post/admin doc the user is viewing
+  // right now so conversational requests like "add a gallery to this page" edit THIS
+  // exact page directly instead of guessing or creating an unrelated draft post.
+  try {
+    const referer = req.headers?.get?.('referer') || ''
+    let rawPath = typeof pageContext?.pathname === 'string' ? pageContext.pathname.trim() : ''
+    if (!rawPath && referer) {
+      try {
+        rawPath = new URL(referer).pathname
+      } catch {
+        /* ignore invalid referer */
+      }
+    }
+    if (rawPath) {
+      // Strip optional 2-letter locale prefix (e.g. /en/about -> /about)
+      const cleanPath = rawPath.replace(/^\/[a-z]{2}(?=\/|$)/i, '') || '/'
+      const screenTitle = typeof pageContext?.title === 'string' ? pageContext.title.trim() : ''
+      const contextLines: string[] = [
+        '## 📍 Current Screen / Page Context (LIVE)',
+        `- Current URL path: \`${cleanPath}\`${screenTitle ? ` (Browser title: "${screenTitle}")` : ''}`,
+      ]
+
+      let resolvedDocSummary: string | null = null
+      const adminMatch = cleanPath.match(/^\/admin\/collections\/(pages|posts)\/([^/?#]+)/i)
+      const postMatch = cleanPath.match(/^\/posts\/([^/?#]+)/i)
+
+      if (adminMatch && adminMatch[1] && adminMatch[2] && adminMatch[2] !== 'create') {
+        const col = adminMatch[1].toLowerCase() as 'pages' | 'posts'
+        const docId = adminMatch[2]
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const doc = (await (req.payload.findByID as any)({
+          collection: col,
+          id: /^\d+$/.test(docId) ? Number(docId) : docId,
+          depth: 0,
+          overrideAccess: true,
+        }).catch(() => null)) as Record<string, any> | null
+        if (doc) {
+          const blocks = Array.isArray(doc.layout)
+            ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
+            : 'none'
+          resolvedDocSummary = `- Active CMS Document: collection=\`${col}\`, id=\`${doc.id}\`, slug=\`${doc.slug || ''}\`, title="${doc.title || ''}", status=\`${doc._status || 'published'}\`, layout blocks=[${blocks}]`
+        }
+      } else if (postMatch && postMatch[1] && tenantId) {
+        const found = await req.payload.find({
+          collection: 'posts',
+          where: {
+            and: [
+              { tenant: { equals: tenantId } },
+              { slug: { equals: decodeURIComponent(postMatch[1]) } },
+            ],
+          } as never,
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        }).catch(() => null)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const doc = found?.docs?.[0] as Record<string, any> | undefined
+        if (doc) {
+          const blocks = Array.isArray(doc.layout)
+            ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
+            : 'none'
+          resolvedDocSummary = `- Active Blog Post: collection=\`posts\`, id=\`${doc.id}\`, slug=\`${doc.slug || ''}\`, title="${doc.title || ''}", status=\`${doc._status || 'published'}\`, layout blocks=[${blocks}]`
+        }
+      } else if (
+        tenantId &&
+        !cleanPath.startsWith('/dashboard') &&
+        !cleanPath.startsWith('/admin') &&
+        !cleanPath.startsWith('/api') &&
+        !cleanPath.startsWith('/spaces') &&
+        !cleanPath.startsWith('/login')
+      ) {
+        const candidateSlug = cleanPath === '/' ? 'home' : decodeURIComponent(cleanPath.replace(/^\/+|\/+$/g, ''))
+        const found = await req.payload.find({
+          collection: 'pages',
+          where: {
+            and: [
+              { tenant: { equals: tenantId } },
+              { slug: { equals: candidateSlug } },
+            ],
+          } as never,
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        }).catch(() => null)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const doc = found?.docs?.[0] as Record<string, any> | undefined
+        if (doc) {
+          const blocks = Array.isArray(doc.layout)
+            ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
+            : 'none'
+          resolvedDocSummary = `- Active Static Page: collection=\`pages\`, id=\`${doc.id}\`, slug=\`${doc.slug || ''}\`, title="${doc.title || ''}", status=\`${doc._status || 'published'}\`, layout blocks=[${blocks}]`
+        }
+      }
+
+      if (resolvedDocSummary) {
+        contextLines.push(resolvedDocSummary)
+        contextLines.push(
+          '- **ACTION RULE:** When the user says "this page", "on this page", "here", or asks to add a gallery/block/section to the current page, you ALREADY know the exact page/post above — edit THIS document directly (e.g. `add_gallery_to_page`, `update_page`, `update_post`) without saying you cannot see their screen and without creating a separate draft post unless they explicitly asked for a new post.',
+        )
+      }
+      systemPrompt += '\n\n' + contextLines.join('\n')
+    }
+  } catch {
+    // Non-fatal: never block LEO streaming if page context resolution fails
   }
 
   // Fetch conversation history

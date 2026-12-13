@@ -558,6 +558,15 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
         const controller = new AbortController()
         streamAbortRef.current = controller
 
+        const pageContext =
+          typeof window !== 'undefined'
+            ? {
+                pathname: window.location.pathname,
+                href: window.location.href,
+                title: document.title || '',
+              }
+            : undefined
+
         const res = await fetch(`${SERVER_URL}/api/leo/stream`, {
           method: 'POST',
           credentials: 'include',
@@ -567,6 +576,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
             conversationId: conversationIdRef.current,
             channelSlug: activeChannel,
             spaceId,
+            ...(pageContext ? { pageContext } : {}),
             ...(images && images.length > 0 ? { images } : {}),
           }),
           signal: controller.signal,
@@ -790,6 +800,15 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
       images?: Array<{ url: string; mediaId?: number; alt?: string }>,
     ) => {
       try {
+        const pageContext =
+          typeof window !== 'undefined'
+            ? {
+                pathname: window.location.pathname,
+                href: window.location.href,
+                title: document.title || '',
+              }
+            : undefined
+
         const leoRes = await fetch(`${SERVER_URL}/api/leo`, {
           method: 'POST',
           credentials: 'include',
@@ -799,6 +818,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
             conversationId: conversationIdRef.current,
             channelSlug: activeChannel,
             spaceId,
+            ...(pageContext ? { pageContext } : {}),
             ...(images && images.length > 0 ? { images } : {}),
           }),
         })
