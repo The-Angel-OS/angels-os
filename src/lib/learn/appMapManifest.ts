@@ -833,7 +833,7 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
     status: 'live_verified',
     summary: 'Located under **SETTINGS → Scheduled Jobs** (above Platform Ops). Role-scoped cron control plane (`Portal`, `Personal`, and `Platform` scopes) with inline **⚙ Configure** drawer (`sequence-tick`, `youtube-poll` with AI title + thumbnail overlay write-back, `spaces-digest`, and multi-instance `<VideoHarvesterPanel />` Daily Digests with Liked/Queue sources).',
     screenshotPath: '/docs/screenshots/ops-jobs.png',
-    roles: ['tenant_admin', 'tenant_manager', 'super_admin'],
+    roles: ['tenant_admin', 'super_admin'],
     capabilities: [
       'Processor Pattern (`+ Add Automation` / Delete): spin up unlimited named `Daily Digest`, `Liked Videos & Queue Digest`, or `YouTube Channel Feed` instances as first-class scheduled rows with their own cadence, Run Now, and custom `⚙ Configure` UI drawer',
       'Role-scoped visibility: Portal Managers see `Portal` & `Personal` automations; `super_admin` also sees `Platform` ops jobs & Payload Jobs Queue',

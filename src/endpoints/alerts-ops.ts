@@ -57,7 +57,9 @@ export const alertsFeedHandler: PayloadHandler = async (req) => {
 
   const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
   const rawTenantId = url.searchParams.get('tenantId') || headerTenantId || 1
-  const tenantId: number | string = Number.isFinite(Number(rawTenantId)) ? Number(rawTenantId) : rawTenantId
+  const tenantId: number | string = Number.isFinite(Number(rawTenantId))
+    ? Number(rawTenantId)
+    : String(rawTenantId)
 
   const allowed = await canManagePortal(payload, user, tenantId)
   if (!allowed) {
@@ -185,7 +187,9 @@ export const alertsPushHandler: PayloadHandler = async (req) => {
 
   const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
   const rawTenantId = body.tenantId ?? headerTenantId ?? 1
-  const tenantId: number | string = Number.isFinite(Number(rawTenantId)) ? Number(rawTenantId) : rawTenantId
+  const tenantId: number | string = Number.isFinite(Number(rawTenantId))
+    ? Number(rawTenantId)
+    : String(rawTenantId)
 
   const allowed = await canManagePortal(payload, user, tenantId)
   if (!allowed) {
@@ -205,7 +209,12 @@ export const alertsPushHandler: PayloadHandler = async (req) => {
       level: priority === 'critical' ? 'error' : priority === 'high' ? 'warning' : 'info',
       source: 'owner-alert',
       message,
-      details: JSON.stringify({ title, priority, deepLink, triggeredBy: user.email || user.id }),
+      details: JSON.stringify({
+        title,
+        priority,
+        deepLink,
+        triggeredBy: (user as { email?: string }).email || user.id,
+      }),
       tenant: Number(tenantId),
     } as never,
     overrideAccess: true,
