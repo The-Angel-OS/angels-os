@@ -1364,7 +1364,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
       if (resolvedDocSummary) {
         contextLines.push(resolvedDocSummary)
         contextLines.push(
-          '- **ACTION RULE:** When the user says "this page", "on this page", "here", or asks to add a gallery/block/section to the current page, you ALREADY know the exact page/post above — edit THIS document directly (e.g. `add_gallery_to_page`, `update_page`, `update_post`) without saying you cannot see their screen and without creating a separate draft post unless they explicitly asked for a new post.',
+          '- **ACTION RULE:** When the user says "this page", "this post", "on this page", "here", or asks to add/append/prune a gallery, swap the hero image (`generateHeroImage: true`), or revert a bad take (`manage_revisions`), you ALREADY know the exact `collection` and `id` above — act on THIS document directly without saying you cannot see their screen. After modifying the active page/post, emit `emit_client_directive({ type: "refresh_page" })` so their browser updates live.',
         )
       }
       systemPrompt += '\n\n' + contextLines.join('\n')

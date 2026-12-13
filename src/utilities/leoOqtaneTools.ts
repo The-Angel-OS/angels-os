@@ -163,6 +163,39 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'manage_revisions',
+    description:
+      'List revision history or revert/undo a bad take on any Page or Blog Post using Payload CMS built-in version history (_pages_v / _posts_v). Use when the user says "revert this page", "undo that change", "bad take — roll back", or "show revision history". Automatically refreshes the user\'s live browser on restore.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list_versions', 'restore_version'],
+          description: 'list_versions = inspect recent saved revisions; restore_version = roll back to a specific versionId (or the immediately previous revision if versionId is omitted).',
+        },
+        collection: {
+          type: 'string',
+          enum: ['pages', 'posts'],
+          description: 'Target collection ("pages" or "posts").',
+        },
+        docId: {
+          type: 'number',
+          description: 'ID of the Page or Post (from Current Screen Context or query).',
+        },
+        versionId: {
+          type: 'number',
+          description: 'Optional specific version ID from list_versions. If omitted during restore_version, automatically restores the immediately previous saved revision!',
+        },
+        limit: {
+          type: 'number',
+          description: 'Max versions to return for list_versions (default 8).',
+        },
+      },
+      required: ['action', 'collection', 'docId'],
+    },
+  },
+  {
     name: 'manage_recycle_bin',
     description:
       "Manage this portal's soft-delete Recycle Bin (Dr. Crusher's Healing Wand): list recently deleted Pages, Posts, Products, or Spaces, restore a deleted item in one step, or permanently purge it.",
@@ -491,6 +524,9 @@ export async function executeOqtaneTool(
 ): Promise<string | null> {
   if (toolName === 'manage_scheduled_jobs') {
     return handleManageScheduledJobs(payload, input, ctx)
+  }
+  if (toolName === 'manage_revisions') {
+    return handleManageRevisions(payload, input)
   }
   if (toolName === 'manage_recycle_bin') {
     return handleManageRecycleBin(payload, input, ctx)
@@ -851,6 +887,67 @@ async function handleManageScheduledJobs(
   } catch (err) {
     return `Failed running **${def.id}**: ${err instanceof Error ? err.message : String(err)}`
   }
+}
+
+async function handleManageRevisions(
+  payload: Payload,
+  input: Record<string, unknown>,
+): Promise<string> {
+  const collection: 'pages' | 'posts' = input.collection === 'posts' ? 'posts' : 'pages'
+  const action = String(input.action || 'list_versions').trim()
+  const docId = Number(input.docId)
+  if (!Number.isFinite(docId) || docId <= 0) {
+    return 'Please provide a valid `docId` for the Page or Post.'
+  }
+
+  const limit = Math.max(2, Math.min(20, Number(input.limit) || 8))
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const versionsRes = (await (payload.findVersions as any)({
+    collection,
+    where: { parent: { equals: docId } },
+    sort: '-updatedAt',
+    limit,
+    depth: 0,
+    overrideAccess: true,
+  })) as { docs?: Array<{ id: number | string; updatedAt?: string; version?: { title?: string; _status?: string } }> }
+
+  const docs = versionsRes?.docs || []
+  if (docs.length === 0) {
+    return `No saved revision history found for ${collection} #${docId}.`
+  }
+
+  if (action === 'list_versions') {
+    const lines = docs.map(
+      (v, idx) =>
+        `${idx === 0 ? '● (latest)' : `○`} **Version ${v.id}** · ${v.updatedAt ? new Date(v.updatedAt).toLocaleString() : 'unknown time'} · "${v.version?.title || 'Untitled'}" (${v.version?._status || 'draft'})`,
+    )
+    return `Revision history for ${collection} #${docId} (${docs.length} shown):\n${lines.join('\n')}`
+  }
+
+  // restore_version — use explicit versionId or fall back to docs[1] (the immediately previous take)
+  let targetVersionId: number | string | null =
+    input.versionId != null && String(input.versionId).trim() !== ''
+      ? /^\d+$/.test(String(input.versionId))
+        ? Number(input.versionId)
+        : String(input.versionId)
+      : null
+
+  if (targetVersionId == null) {
+    if (docs.length < 2) {
+      return `Only 1 revision exists for ${collection} #${docId} — nothing older to revert to.`
+    }
+    targetVersionId = docs[1]!.id
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (payload.restoreVersion as any)({
+    collection,
+    id: targetVersionId,
+    overrideAccess: true,
+  })
+
+  const marker = encodeClientDirectiveMarker({ type: 'refresh_page', reason: 'version_restored' })
+  return `Reverted ${collection} #${docId} back to **Version ${targetVersionId}** ✓ (refreshing your view now).${marker}`
 }
 
 async function handleManageRecycleBin(

@@ -21,6 +21,7 @@ export type ClientDirective =
   | { type: 'switchboard_remove'; routeOrId: string }
   | { type: 'invalidate_cache'; scopes: Array<'posts' | 'media' | 'switchboard' | 'portals'> }
   | { type: 'open_camera_sync'; autoScan?: boolean }
+  | { type: 'refresh_page'; reason?: string }
   | { type: 'toast'; level?: 'ok' | 'info' | 'err'; text: string }
 
 const MARKER_PREFIX = '<!--CLIENT_DIRECTIVE:'

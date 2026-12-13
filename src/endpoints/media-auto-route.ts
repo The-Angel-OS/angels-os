@@ -17,7 +17,13 @@ import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
 import { consumeAiVisionQuota } from '@/utilities/mediaQuotas'
 
-export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'screenshot' | 'photo'
+export type AutoRouteKind = 'receipt' | 'fuel_pump' | 'odometer' | 'cdl_doc' | 'handwritten_note' | 'screenshot' | 'photo'
+
+export interface ReceiptLineItem {
+  item: string
+  qty?: string
+  price?: string
+}
 
 export interface TriageResult {
   kind: AutoRouteKind
@@ -41,6 +47,7 @@ export interface TriageResult {
     odometerMiles?: string
     state?: string
     category?: string
+    lineItems?: ReceiptLineItem[]
   }
 }
 
@@ -58,13 +65,13 @@ async function classifyImageWithGemini(imageUrl: string, mimeType: string): Prom
     if (buf.byteLength === 0 || buf.byteLength > 8 * 1024 * 1024) return null
     const base64 = buf.toString('base64')
 
-    const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+    const model = process.env.GEMINI_VISION_MODEL || process.env.GOOGLE_MODEL || 'gemini-flash-latest'
     const prompt = `Analyze and classify this mobile camera photo and return STRICT JSON only (no markdown fences):
 {
-  "kind": "receipt" | "fuel_pump" | "odometer" | "cdl_doc" | "photo",
+  "kind": "receipt" | "fuel_pump" | "odometer" | "cdl_doc" | "handwritten_note" | "photo",
   "title": "short 3-7 word title",
   "caption": "1 concise sentence describing what is shown",
-  "fullText": "COMPLETE verbatim transcription of EVERY visible word, number, line item, quantity, price, subtotal, tax, total, date/time, store address, phone number, receipt/invoice/order number, barcode/SKU, payment method, pump reading, sign, label, or handwritten note in reading order, preserving line breaks with \\n. Empty string ONLY if there is no readable text.",
+  "fullText": "COMPLETE verbatim transcription of EVERY visible word, number, handwritten line, shopping list item, checklist, sign, label, receipt line item, quantity, price, subtotal, tax, total, date/time, store address, phone number, receipt/invoice/order number, barcode/SKU, payment method, or pump reading in reading order, preserving line breaks with \\n. Empty string ONLY if there is genuinely zero readable text anywhere in the image.",
   "extracted": {
     "vendor": "store or fuel station name if visible",
     "date": "YYYY-MM-DD if visible",
@@ -80,16 +87,18 @@ async function classifyImageWithGemini(imageUrl: string, mimeType: string): Prom
     "pricePerGallon": "$X.XXX/gal if visible",
     "odometerMiles": "integer mileage if dashboard odometer",
     "state": "2-letter US state if visible",
-    "category": "Fuel | Groceries | Dining | Maintenance | Lodging | Supplies | Mileage | CDL | Travel"
+    "category": "Fuel | Groceries | Dining | Maintenance | Lodging | Supplies | Mileage | CDL | Travel | Shopping | Personal",
+    "lineItems": [{ "item": "item name", "qty": "1", "price": "$X.XX" }]
   }
 }
 Rules:
-- ALWAYS maximally extract text into "fullText": transcribe EVERY line verbatim — NEVER summarize, paraphrase, or skip line items, prices, fees, totals, or fine print. A brief summary of a receipt or document is NOT acceptable.
-- Use "receipt" for store/restaurant/fuel/hotel paper or screen receipts and invoices.
+- ALWAYS transcribe ALL readable text verbatim into "fullText" — including handwritten shopping lists, notebooks, whiteboards, signs, product labels, and receipts. NEVER summarize or skip lines.
+- Use "handwritten_note" for handwritten shopping lists, to-do lists, sticky notes, notebooks, or whiteboard notes.
+- Use "receipt" for store/restaurant/fuel/hotel paper or screen receipts and invoices — and populate "extracted.lineItems" with every purchased item and price for spending analytics.
 - Use "fuel_pump" for gas/diesel pump displays showing gallons and dollar amount.
 - Use "odometer" for vehicle dashboard odometer / trip meter photos.
 - Use "cdl_doc" for bills of lading (BOL), scale tickets, logbooks, or DOT/CDL inspection sheets.
-- Use "photo" for all normal photography (scenery, people, pets, vehicles, travel moments).
+- Use "photo" for all normal photography (scenery, people, pets, vehicles, travel moments), STILL extracting any visible sign/text into "fullText".
 - Omit any keys in "extracted" that are not clearly visible.`
 
     const geminiRes = await fetch(
@@ -123,7 +132,14 @@ Rules:
     if (!text) return null
     const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()
     const parsed = JSON.parse(cleaned) as Partial<TriageResult>
-    const validKinds: AutoRouteKind[] = ['receipt', 'fuel_pump', 'odometer', 'cdl_doc', 'photo']
+    const validKinds: AutoRouteKind[] = [
+      'receipt',
+      'fuel_pump',
+      'odometer',
+      'cdl_doc',
+      'handwritten_note',
+      'photo',
+    ]
     const kind: AutoRouteKind = validKinds.includes(parsed.kind as AutoRouteKind)
       ? (parsed.kind as AutoRouteKind)
       : 'photo'
@@ -185,6 +201,7 @@ function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): stri
     fuel_pump: '⛽ **Fuel Pump**',
     odometer: '🛣️ **Odometer**',
     cdl_doc: '🚛 **CDL / Logistics Doc**',
+    handwritten_note: '📝 **Handwritten Note / List**',
     screenshot: '📱 **Screenshot**',
     photo: '📷 **Photo**',
   }
@@ -208,6 +225,17 @@ function formatMessageMarkdown(triage: TriageResult, deviceLabel?: string): stri
     if (ex.state) kv.push(`**State:** ${ex.state}`)
     if (ex.category) kv.push(`**Category:** ${ex.category}`)
     if (kv.length) lines.push(kv.join(' · '))
+    if (Array.isArray(ex.lineItems) && ex.lineItems.length > 0) {
+      const itemLines = ex.lineItems
+        .slice(0, 40)
+        .filter((li) => li && typeof li.item === 'string' && li.item.trim())
+        .map((li) => {
+          const qty = li.qty ? `${li.qty}× ` : ''
+          const price = li.price ? ` — ${li.price}` : ''
+          return `- ${qty}${li.item.trim()}${price}`
+        })
+      if (itemLines.length) lines.push('', '**Line Items:**', ...itemLines)
+    }
   }
   if (triage.fullText) {
     lines.push('', '**Extracted Text:**', '```text', triage.fullText, '```')

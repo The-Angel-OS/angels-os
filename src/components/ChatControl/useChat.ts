@@ -706,6 +706,18 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
                       ...textImages.filter((img) => !seenUrls.has(img.url)),
                     ]
 
+                    if (
+                      typeof window !== 'undefined' &&
+                      Array.isArray(data.clientDirectives) &&
+                      (data.clientDirectives as Array<{ type?: string }>).some(
+                        (d) => d?.type === 'refresh_page',
+                      )
+                    ) {
+                      setTimeout(() => {
+                        window.location.reload()
+                      }, 700)
+                    }
+
                     setMessages((prev) =>
                       prev.map((m) =>
                         m.id === leoMsgId

@@ -35,7 +35,7 @@ export const ADMIN_ONLY_TOOLS = new Set<string>([
   'broadcast_capability', 'broadcast_federation_message', 'route_federated_request',
   // observability & Oqtane ops
   'query_application_logs', 'connector_health_summary',
-  'manage_scheduled_jobs', 'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
+  'manage_scheduled_jobs', 'manage_revisions', 'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
   'manage_video_harvester', 'emit_client_directive', 'broadcast_to_members', 'compile_photoblog',
 ])
 

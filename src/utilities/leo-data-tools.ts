@@ -1472,15 +1472,29 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'add_gallery_to_page',
     description:
-      'Add a photo gallery to a page. Resolves images (existing media ids and/or image URLs to upload) into a gallery block and PREPENDS it to the page (newest gallery on top). Creates the page — shown in nav — if it does not exist (defaults to a "galleries" page). Use for "add these photos to a new gallery on my galleries page".',
+      'Add, append to, or prune a photo gallery on ANY Page OR Blog Post. Works on the active page/post from Current Screen Context (`collection: "pages" | "posts"`, `docId` or `pageSlug`). Supports `mode`: "new_block" (default, prepends a new Gallery block), "append" (adds images to the existing Gallery block on this page/post), or "remove_ids" (prunes specific media IDs from the existing Gallery block). Emits a live page refresh directive automatically.',
     input_schema: {
       type: 'object' as const,
       properties: {
-        pageSlug: { type: 'string', description: 'Target page slug. Default "galleries". Created in nav if missing.' },
+        collection: {
+          type: 'string',
+          enum: ['pages', 'posts'],
+          description: 'Target collection ("pages" or "posts"). Default "pages".',
+        },
+        docId: {
+          type: 'number',
+          description: 'Exact Page or Post ID (preferred when editing the active page/post from Current Screen Context).',
+        },
+        pageSlug: { type: 'string', description: 'Target page or post slug (fallback if docId is not supplied). Default "galleries".' },
+        mode: {
+          type: 'string',
+          enum: ['new_block', 'append', 'remove_ids'],
+          description: 'new_block = add new Gallery block; append = add images to existing Gallery block (or create if missing); remove_ids = prune imageIds from existing Gallery block.',
+        },
         heading: { type: 'string', description: 'Optional heading shown above this gallery.' },
         columns: { type: 'string', enum: ['2', '3', '4'], description: 'Desktop columns. Default 3.' },
         imageUrls: { type: 'array', items: { type: 'string' }, description: 'Image URLs to upload into the Media library and include.' },
-        imageIds: { type: 'array', items: { type: 'number' }, description: 'Existing Media doc ids to include.' },
+        imageIds: { type: 'array', items: { type: 'number' }, description: 'Existing Media doc ids to include (or remove when mode="remove_ids").' },
       },
     },
   },
@@ -4980,6 +4994,7 @@ async function executeToolSwitch(
       case 'open_passage':
         return await handleOpenPassage(toolInput)
       case 'manage_scheduled_jobs':
+      case 'manage_revisions':
       case 'manage_recycle_bin':
       case 'manage_portal_ops':
       case 'manage_youtube_thumbnails':
@@ -18600,23 +18615,66 @@ async function addGalleryToPage(
   const tenantId = await resolveWriteTenant(payload, ctx)
   if (!tenantId) return "Error: I couldn't determine which site to add the gallery to."
 
-  const pageSlug = ((input.pageSlug as string) || 'galleries').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const collection: 'pages' | 'posts' = input.collection === 'posts' ? 'posts' : 'pages'
+  const mode: 'new_block' | 'append' | 'remove_ids' =
+    input.mode === 'append' || input.mode === 'remove_ids' ? input.mode : 'new_block'
+  const rawDocId = input.docId ?? input.postId ?? input.pageId
+  const docId = rawDocId != null && /^\d+$/.test(String(rawDocId)) ? Number(rawDocId) : null
+  const pageSlug = ((input.pageSlug as string) || 'galleries')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
   const heading = (input.heading as string)?.trim()
   const columns = ['2', '3', '4'].includes(String(input.columns)) ? String(input.columns) : '3'
   const imageUrls = Array.isArray(input.imageUrls) ? (input.imageUrls as string[]) : []
   const imageIds = Array.isArray(input.imageIds) ? (input.imageIds as number[]) : []
-  if (imageUrls.length === 0 && imageIds.length === 0) return 'Error: provide imageUrls (to upload) and/or imageIds (existing media).'
+  if (imageUrls.length === 0 && imageIds.length === 0) {
+    return 'Error: provide imageUrls (to upload) and/or imageIds (existing media).'
+  }
 
   const { resolveMediaSource } = await import('@/utilities/setMediaField')
+  const { encodeClientDirectiveMarker } = await import('@/utilities/clientDirectives')
   const resolved: number[] = []
   const failures: string[] = []
-  for (const id of imageIds) resolved.push(Number(id))
-  for (const url of imageUrls) {
-    const r = await resolveMediaSource(payload, { imageUrl: url }, { tenantId: tenantId as number, alt: heading || 'Gallery image' })
-    if ('error' in r) failures.push(`${url}: ${r.error}`)
-    else resolved.push(r.mediaId)
+  for (const id of imageIds) {
+    const n = Number(id)
+    if (Number.isFinite(n) && n > 0) resolved.push(n)
+  }
+  if (mode !== 'remove_ids') {
+    for (const url of imageUrls) {
+      const r = await resolveMediaSource(
+        payload,
+        { imageUrl: url },
+        { tenantId: tenantId as number, alt: heading || 'Gallery image' },
+      )
+      if ('error' in r) failures.push(`${url}: ${r.error}`)
+      else resolved.push(r.mediaId)
+    }
   }
   if (resolved.length === 0) return `Error: no images could be resolved.\n${failures.join('\n')}`
+
+  // Resolve target Page or Post (by explicit docId first, then by tenant + slug)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let targetDoc: Record<string, any> | null = null
+  if (docId != null) {
+    targetDoc = (await (payload.findByID as any)({
+      collection,
+      id: docId,
+      depth: 0,
+      overrideAccess: true,
+    }).catch(() => null)) as Record<string, any> | null
+  }
+  if (!targetDoc) {
+    const existing = await payload.find({
+      collection,
+      where: { and: [{ tenant: { equals: tenantId } }, { slug: { equals: pageSlug } }] },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    targetDoc = (existing.docs[0] as Record<string, any>) || null
+  }
 
   const galleryBlock = {
     blockType: 'gallery',
@@ -18625,27 +18683,74 @@ async function addGalleryToPage(
     images: resolved.map((mediaId) => ({ image: mediaId })),
   }
 
-  const existing = await payload.find({
-    collection: 'pages',
-    where: { and: [{ tenant: { equals: tenantId } }, { slug: { equals: pageSlug } }] },
-    limit: 1,
-    depth: 0,
-    overrideAccess: true,
-  })
-
   let action: string
-  if (existing.docs[0]) {
-    const page = existing.docs[0] as any
-    const layout = Array.isArray(page.layout) ? page.layout : []
-    await payload.update({
-      collection: 'pages',
-      id: page.id,
-      // Prepend → newest gallery on top.
-      data: { layout: [galleryBlock, ...layout] } as any,
-      overrideAccess: true,
-      overrideLock: true,
-    })
-    action = `Added a gallery (${resolved.length} images) to the top of /${pageSlug}.`
+  let resolvedSlug = pageSlug
+  if (targetDoc) {
+    resolvedSlug = String(targetDoc.slug || pageSlug)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const layout: Array<Record<string, any>> = Array.isArray(targetDoc.layout) ? [...targetDoc.layout] : []
+    const existingIdx = layout.findIndex((b) => b?.blockType === 'gallery')
+
+    if (mode === 'append' && existingIdx >= 0) {
+      const blk = layout[existingIdx]!
+      const prevImgs: Array<{ image: number | string | { id: number | string } }> = Array.isArray(blk.images)
+        ? blk.images
+        : []
+      const seen = new Set(
+        prevImgs.map((row) =>
+          typeof row.image === 'object' && row.image !== null ? String(row.image.id) : String(row.image),
+        ),
+      )
+      const toAdd = resolved.filter((id) => !seen.has(String(id))).map((mediaId) => ({ image: mediaId }))
+      layout[existingIdx] = {
+        ...blk,
+        ...(heading ? { heading } : {}),
+        images: [...prevImgs, ...toAdd],
+      }
+      await payload.update({
+        collection,
+        id: targetDoc.id,
+        data: { layout } as any,
+        overrideAccess: true,
+        overrideLock: true,
+      })
+      action = `Appended ${toAdd.length} new image(s) to the existing Gallery on ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`} (${prevImgs.length + toAdd.length} total).`
+    } else if (mode === 'remove_ids' && existingIdx >= 0) {
+      const blk = layout[existingIdx]!
+      const removeSet = new Set(resolved.map((id) => String(id)))
+      const prevImgs: Array<{ image: number | string | { id: number | string } }> = Array.isArray(blk.images)
+        ? blk.images
+        : []
+      const kept = prevImgs.filter((row) => {
+        const rid = typeof row.image === 'object' && row.image !== null ? String(row.image.id) : String(row.image)
+        return !removeSet.has(rid)
+      })
+      if (kept.length === 0) {
+        layout.splice(existingIdx, 1)
+      } else {
+        layout[existingIdx] = { ...blk, images: kept }
+      }
+      await payload.update({
+        collection,
+        id: targetDoc.id,
+        data: { layout } as any,
+        overrideAccess: true,
+        overrideLock: true,
+      })
+      action = `Removed ${prevImgs.length - kept.length} image(s) from the Gallery on ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`} (${kept.length} remaining).`
+    } else {
+      const nextLayout = collection === 'posts' ? [...layout, galleryBlock] : [galleryBlock, ...layout]
+      await payload.update({
+        collection,
+        id: targetDoc.id,
+        data: { layout: nextLayout } as any,
+        overrideAccess: true,
+        overrideLock: true,
+      })
+      action = `Added a Gallery block (${resolved.length} images) to ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`}.`
+    }
+  } else if (collection === 'posts') {
+    return `Error: could not find Post (${docId ? `id=${docId}` : `slug="${pageSlug}"`}).`
   } else {
     await payload.create({
       collection: 'pages',
@@ -18662,9 +18767,13 @@ async function addGalleryToPage(
     action = `Created /${pageSlug} (in nav) with a gallery of ${resolved.length} images.`
   }
 
-  return [action, failures.length ? `⚠️ Skipped: ${failures.join('; ')}` : '']
-    .filter(Boolean)
-    .join('\n') + navDirective(`/${pageSlug}`, 'View page')
+  const refreshMarker = encodeClientDirectiveMarker({ type: 'refresh_page', reason: 'gallery_updated' })
+  const targetUrl = collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`
+  return (
+    [action, failures.length ? `⚠️ Skipped: ${failures.join('; ')}` : ''].filter(Boolean).join('\n') +
+    navDirective(targetUrl, collection === 'posts' ? 'View post' : 'View page') +
+    refreshMarker
+  )
 }
 
 /**
