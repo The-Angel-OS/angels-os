@@ -346,6 +346,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         isActive: active('/dashboard/admin/redirects'),
         visible: always,
       },
+      {
+        key: 'scheduled-jobs',
+        label: 'Scheduled Jobs',
+        icon: 'activity',
+        href: (p) => `${p}/dashboard/admin/jobs`,
+        isActive: active('/dashboard/admin/jobs'),
+        visible: always,
+      },
     ],
   },
 
@@ -386,24 +394,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         icon: 'book-open',
         href: (p) => `${p}/dashboard/learn`,
         isActive: active('/dashboard/learn'),
-        visible: always,
-      },
-    ],
-  },
-
-  // ── AUTOMATIONS (Portal & Personal Scheduled Jobs — above Platform Ops) ──
-  {
-    key: 'automations',
-    label: 'AUTOMATIONS',
-    collapsible: false,
-    visible: portalManager,
-    items: [
-      {
-        key: 'scheduled-jobs',
-        label: 'Scheduled Jobs',
-        icon: 'activity',
-        href: (p) => `${p}/dashboard/admin/jobs`,
-        isActive: active('/dashboard/admin/jobs'),
         visible: always,
       },
     ],

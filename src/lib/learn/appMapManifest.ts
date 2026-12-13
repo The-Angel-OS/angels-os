@@ -831,7 +831,7 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
     title: 'Scheduled Jobs & Scoped Automations',
     route: '/dashboard/admin/jobs',
     status: 'live_verified',
-    summary: 'Promoted above Platform Ops (`AUTOMATIONS` nav). Role-scoped cron control plane (`Portal`, `Personal`, and `Platform` scopes) with inline **⚙ Configure** drawer (`sequence-tick`, `youtube-poll` with AI title + thumbnail overlay write-back, `spaces-digest`, and multi-instance `<VideoHarvesterPanel />` Daily Digests with Liked/Queue sources).',
+    summary: 'Located under **SETTINGS → Scheduled Jobs** (above Platform Ops). Role-scoped cron control plane (`Portal`, `Personal`, and `Platform` scopes) with inline **⚙ Configure** drawer (`sequence-tick`, `youtube-poll` with AI title + thumbnail overlay write-back, `spaces-digest`, and multi-instance `<VideoHarvesterPanel />` Daily Digests with Liked/Queue sources).',
     screenshotPath: '/docs/screenshots/ops-jobs.png',
     roles: ['tenant_admin', 'tenant_manager', 'super_admin'],
     capabilities: [
