@@ -108,18 +108,38 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'manage_scheduled_jobs',
     description:
-      'Inspect, enable/pause, change cadence/schedule (5m, 15m, 30m, hourly, 6h, 12h, daily, weekly, or custom intervalMinutes), or run Angel OS scheduled cron jobs (youtube-poll, spaces-digest, sequence-tick, log-consolidate, connector-health-cron, events-complete-cron, heal-stalled-messages, etc.) and run site maintenance (prune bot site_visits, aged application logs, and aged payload_jobs). Platform admin only.',
+      'Inspect, add/remove custom automations (Processor Pattern: daily-digest, liked-videos-harvest, youtube-channel-sync), enable/pause, change cadence/schedule (5m..weekly or custom intervalMinutes), or run Angel OS scheduled jobs (youtube-poll, video-harvester, spaces-digest, sequence-tick, log-consolidate, etc.) and run site maintenance.',
     input_schema: {
       type: 'object' as const,
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'toggle', 'set_schedule', 'run', 'prune_logs'],
+          enum: [
+            'list',
+            'list_processors',
+            'create_automation',
+            'delete_automation',
+            'toggle',
+            'set_schedule',
+            'run',
+            'prune_logs',
+          ],
           description: 'Action to perform.',
         },
         jobId: {
           type: 'string',
-          description: 'Job slug (required for toggle/set_schedule/run), e.g. "youtube-poll", "spaces-digest", "sequence-tick", "log-consolidate".',
+          description:
+            'Job slug or dynamic instance ID (required for toggle/set_schedule/run/delete_automation), e.g. "youtube-poll" or "inst:daily-digest:paranormal".',
+        },
+        processorType: {
+          type: 'string',
+          enum: ['daily-digest', 'liked-videos-harvest', 'youtube-channel-sync'],
+          description: 'Processor type for action="create_automation".',
+        },
+        name: {
+          type: 'string',
+          description:
+            'Human name for action="create_automation" (e.g. "Paranormal Digest", "Liked Videos Digest").',
         },
         enabled: {
           type: 'boolean',
@@ -128,11 +148,11 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
         preset: {
           type: 'string',
           enum: ['5m', '10m', '15m', '30m', 'hourly', '6h', '12h', 'daily', 'weekly', 'default'],
-          description: 'Schedule cadence preset (for action="set_schedule").',
+          description: 'Schedule cadence preset (for action="set_schedule" or "create_automation").',
         },
         intervalMinutes: {
           type: 'number',
-          description: 'Optional custom cadence in minutes (5 to 43200) for action="set_schedule".',
+          description: 'Optional custom cadence in minutes (5 to 43200).',
         },
         pruneBotsNow: {
           type: 'boolean',
@@ -626,12 +646,115 @@ async function handleManageScheduledJobs(
   const action = String(input.action || 'list')
   const tenantId = ctx.tenantId ?? 1
 
+  if (action === 'list_processors') {
+    const { JOB_PROCESSOR_TYPES } = await import('@/utilities/scheduledJobs')
+    const lines = JOB_PROCESSOR_TYPES.map(
+      (p) => `- **${p.processorType}** (${p.label} · ${p.scope} scope): ${p.description}`,
+    )
+    return `Available Automation Processor Types (${JOB_PROCESSOR_TYPES.length}):\n${lines.join('\n')}`
+  }
+
+  if (action === 'create_automation') {
+    const {
+      buildDynamicJobView,
+      getJobProcessorDef,
+      resolveIntervalMinutes: resolveMins,
+    } = await import('@/utilities/scheduledJobs')
+    const { loadDynamicJobInstances } = await import('@/endpoints/jobs-ops')
+    const { sanitizeHarvesterProfileId, saveHarvesterConfig } = await import('@/lib/youtube/videoHarvester')
+    const { setJsonSetting } = await import('@/services/SettingService')
+
+    const procType = String(input.processorType || 'daily-digest').trim()
+    const proc = getJobProcessorDef(procType)
+    if (!proc) return `Unknown processorType "${procType}". Use daily-digest, liked-videos-harvest, or youtube-channel-sync.`
+    const name = String(input.name || '').trim()
+    if (!name) return 'Please provide a `name` for the new automation (e.g. "Paranormal Digest").'
+
+    const list = await loadDynamicJobInstances(payload, tenantId)
+    const baseSlug = sanitizeHarvesterProfileId(name)
+    const uniqueSlug =
+      baseSlug === 'default' || list.some((i) => i.profileId === baseSlug)
+        ? `${baseSlug}-${Date.now().toString(36).slice(-4)}`
+        : baseSlug
+    const resolved = resolveMins({ preset: input.preset, intervalMinutes: input.intervalMinutes })
+    const intervalMinutes = resolved && resolved > 0 ? resolved : proc.defaultIntervalMinutes
+
+    const instance = {
+      id: `inst:${proc.processorType}:${uniqueSlug}`,
+      processorType: proc.processorType,
+      name,
+      description: proc.description,
+      scope: proc.scope,
+      tenantId: Number(tenantId),
+      profileId: uniqueSlug,
+      enabled: true,
+      intervalMinutes,
+      lastRunAt: null,
+      lastStatus: 'idle' as const,
+      lastDurationMs: null,
+      lastSummary: null,
+      runCount: 0,
+      lastRunBy: null,
+      createdAt: new Date().toISOString(),
+    }
+
+    await saveHarvesterConfig(
+      payload,
+      tenantId,
+      {
+        profileId: uniqueSlug,
+        profileName: name,
+        enabled: true,
+        precisCategoryName: name,
+        includeLikedVideos: proc.processorType === 'liked-videos-harvest',
+        channels: [],
+        searchQueries: [],
+      },
+      uniqueSlug,
+    )
+    await setJsonSetting(
+      payload,
+      { entityName: 'ScheduledJobs', entityId: 'instances', tenantId: Number(tenantId) },
+      'list',
+      [instance, ...list],
+      { isPrivate: false },
+    )
+    const view = buildDynamicJobView(instance)
+    return `Created scheduled automation **${view.name}** (\`${view.id}\` · ${proc.label} · ${view.scheduleLabel}). Configure its channels & filters under **Settings → Scheduled Jobs**.`
+  }
+
+  if (action === 'delete_automation') {
+    const { isDynamicJobId } = await import('@/utilities/scheduledJobs')
+    const { loadDynamicJobInstances } = await import('@/endpoints/jobs-ops')
+    const { setJsonSetting } = await import('@/services/SettingService')
+
+    const jobId = String(input.jobId || '').trim()
+    if (!jobId || !isDynamicJobId(jobId)) {
+      return 'Provide a valid dynamic automation `jobId` (starts with `inst:`). Run action="list" to see IDs.'
+    }
+    const list = await loadDynamicJobInstances(payload, tenantId)
+    const found = list.find((i) => i.id === jobId)
+    if (!found) return `Automation "${jobId}" not found on this portal.`
+    await setJsonSetting(
+      payload,
+      { entityName: 'ScheduledJobs', entityId: 'instances', tenantId: Number(tenantId) },
+      'list',
+      list.filter((i) => i.id !== jobId),
+      { isPrivate: false },
+    )
+    return `Removed scheduled automation **${found.name}** (\`${jobId}\`).`
+  }
+
   if (action === 'list') {
+    const { buildDynamicJobView } = await import('@/utilities/scheduledJobs')
+    const { loadDynamicJobInstances } = await import('@/endpoints/jobs-ops')
     const saved = await getSettings(payload, JOBS_SCOPE, { includePrivate: true })
-    const jobs = mergeJobStates(saved)
+    const builtIn = mergeJobStates(saved)
+    const dynamic = (await loadDynamicJobInstances(payload, tenantId)).map(buildDynamicJobView)
+    const jobs = [...dynamic, ...builtIn]
     const lines = jobs.map(
       (j) =>
-        `- **${j.id}** (${j.name}) · ${j.enabled ? 'Enabled' : 'Paused'} · ${j.scheduleLabel} · Last: ${j.lastStatus}${j.lastDurationMs != null ? ` (${formatDurationMs(j.lastDurationMs)})` : ''}`,
+        `- **${j.id}** (${j.name}${j.isDynamic ? ' · Custom' : ''}) · ${j.enabled ? 'Enabled' : 'Paused'} · ${j.scheduleLabel} · Last: ${j.lastStatus}${j.lastDurationMs != null ? ` (${formatDurationMs(j.lastDurationMs)})` : ''}`,
     )
     return `Scheduled Jobs (${jobs.length}):\n${lines.join('\n')}`
   }
