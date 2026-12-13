@@ -117,7 +117,14 @@ export async function resolveEmailSender(
               if (msg.replyTo) opts.replyTo = msg.replyTo
               const cc = ccArray(msg.cc)
               if (cc) opts.cc = cc
-              await withRetry(() => resend.emails.send(opts as any)) // eslint-disable-line @typescript-eslint/no-explicit-any
+              const sendResult = (await withRetry(() => resend.emails.send(opts as any))) as {
+                error?: { message?: string; name?: string } | null
+              } // eslint-disable-line @typescript-eslint/no-explicit-any
+              if (sendResult?.error) {
+                const msgText = sendResult.error.message || sendResult.error.name || 'Resend rejected email'
+                await markConnectorError(payload, connector.id, msgText)
+                throw new Error(`Resend API error: ${msgText}`)
+              }
               await updateConnectorActivity(payload, connector.id).catch(() => {})
             },
             fromAddress,

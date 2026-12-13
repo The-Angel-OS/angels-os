@@ -27,42 +27,59 @@ function isAuthorized(req: Parameters<PayloadHandler>[0]): boolean {
 }
 
 function buildSteps(playOptInUrl: string) {
-  const optInLine = playOptInUrl
-    ? `<p><strong>Join the Nimue Android Closed Beta (Google Play):</strong> <a href="${playOptInUrl}">${playOptInUrl}</a></p>`
-    : `<p><strong>Want to be one of our 12 Android closed-beta testers?</strong> Just reply to this email with your Google Play Gmail address and I will send your 1-tap Play Store opt-in link as soon as our new build clears Google review.</p>`
+  const effectivePlayUrl = playOptInUrl || 'https://play.google.com/apps/testing/com.angels.nimue'
+  const ctaButton = `<div style="margin:24px 0;">
+  <a href="${effectivePlayUrl}" style="display:inline-block;padding:13px 24px;border-radius:999px;background:#f5a623;color:#0a0a14;font-weight:700;font-size:15px;text-decoration:none;letter-spacing:0.02em;">Join Nimue Closed Beta on Google Play →</a>
+</div>`
 
   return [
     {
       delayHours: 0,
-      subject: 'Need 12 Android beta testers for Nimue (open-source Angel OS app)',
-      body: `<p>Hey {{name}},</p>
-<p>A while back you signed up on the Next.js + Clerk Video LMS I built by hand. That project kept growing and turned into <strong>The Angel OS</strong> (<a href="https://spacesangels.com">spacesangels.com</a>) and its native Android companion app, <strong>Nimue</strong> — a pretty sophisticated multi-tenant app with real-time Spaces chat, voice rooms, LEO AI, camera/receipt sync, Bible Reader 2.0, and a 60fps arcade.</p>
-<p>Right now we need <strong>12 active Android beta testers</strong> to clear Google Play's 14-day closed testing gate.</p>
-${optInLine}
-<p>No pitch and no strings attached: if you like what we built, <strong>the whole thing is open source</strong> — feel free to copy it, fork it, or tear into the code (<a href="https://github.com/The-Angel-OS/angels-os">angels-os</a> · <a href="https://github.com/The-Angel-OS/nimue">nimue</a>), or spin up something free on our site at <a href="https://spacesangels.com/start">spacesangels.com/start</a>. Even if you don't build anything on it, I'd genuinely appreciate it if you'd at least download and try Nimue and let me know what you think.</p>
-<p>Thanks for being part of the journey,<br/>Kenneth Courtney<br/>Founder, The Angel OS</p>`,
+      subject: 'Need 12 Android testers for Nimue (open-source Next.js + Capacitor companion)',
+      body: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;color:#1f2937;line-height:1.6;font-size:15px;">
+<p>Hey {{name}},</p>
+<p>A while back you signed up on the Next.js + Clerk Video LMS I built by hand. That project kept evolving and turned into <strong>The Angel OS</strong> (<a href="https://spacesangels.com" style="color:#0ea5e9;text-decoration:none;">spacesangels.com</a>) and its now-public, MIT-licensed Android companion app, <strong>Nimue</strong>.</p>
+<p>Right now we need <strong>12 active Android beta testers</strong> to clear Google Play's 14-day closed testing gate — and your Google email is already pre-authorized on our tester list.</p>
+${ctaButton}
+<div style="margin:20px 0;padding:18px 20px;border-radius:12px;background:#0f172a;color:#e2e8f0;border-left:5px solid #f5a623;">
+  <div style="font-size:12px;font-weight:700;letter-spacing:0.14em;color:#f5a623;text-transform:uppercase;margin-bottom:10px;">What's Inside Nimue (MIT Open Source)</div>
+  <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.65;color:#cbd5e1;">
+    <li><strong style="color:#f8fafc;">4K On-Device Media3 Video Stitcher</strong> — stitch clips natively on Android with zero cloud render bills.</li>
+    <li><strong style="color:#f8fafc;">5-Tab LCARS Applet Strip &amp; SQLite Switchboard</strong> — streaming LEO AI voice/text, 1-tap Spaces channels, LiveKit voice/video, and a customizable SQLite home menu.</li>
+    <li><strong style="color:#f8fafc;">Gotify-Free Instant Owner Alerts</strong> — native Android notifications for visitor handoffs &amp; portal ops with zero third-party push servers.</li>
+    <li><strong style="color:#f8fafc;">Snap &amp; Camera Auto-Sync + OCR</strong> — snap receipts or handwritten notes and Gemini Vision transcribes them straight into <code>#receipts</code> / <code>#photos</code>.</li>
+    <li><strong style="color:#f8fafc;">Full Multi-Tenant Stack</strong> — Next.js 16 + Payload CMS + Postgres/pgvector RAG + Stripe/Square + OAuth 2.1 Remote MCP.</li>
+  </ul>
+</div>
+<p><strong>No pitch, no strings attached:</strong> the entire stack is open source — feel free to fork it, tear into the code (<a href="https://github.com/The-Angel-OS/nimue" style="color:#0ea5e9;">github.com/The-Angel-OS/nimue</a> · <a href="https://github.com/The-Angel-OS/angels-os" style="color:#0ea5e9;">angels-os</a>), or spin up your own free portal in 60 seconds at <a href="https://spacesangels.com/start" style="color:#0ea5e9;">spacesangels.com/start</a>. Even if you just install Nimue and kick the tires for a minute, I'd genuinely appreciate it — hit reply anytime with feedback!</p>
+<p>Thanks for being part of the journey,<br/><strong>Kenneth Courtney</strong><br/><span style="color:#64748b;font-size:13px;">Founder, The Angel OS · spacesangels.com</span></p>
+</div>`,
     },
     {
       delayHours: 72,
-      subject: "What's inside Nimue + why we built Angel OS as a project foundation",
-      body: `<p>Hey {{name}},</p>
-<p>Quick peek at what we're testing in <strong>Nimue Android</strong> right now:</p>
-<ul>
-  <li><strong>Spaces &amp; Private LEO AI</strong> — real-time channels, voice rooms, and your personal Guardian Angel assistant.</li>
-  <li><strong>Snap &amp; Camera Sync</strong> — snap a receipt or photo and Gemini routes receipts to <code>#receipts</code>, photos to <code>#photos</code>, and drafts a blog post in 1 tap.</li>
-  <li><strong>Bible Reader 2.0 &amp; Sanctuary Match-3</strong> — offline-friendly reading with on-device voice picker + 60fps arcade.</li>
-  <li><strong>Open-source Capacitor + Next.js client</strong> — built cleanly on top of Angel OS Core.</li>
-</ul>
-<p>If you're spinning up a side project, community, or course next, Angel OS gives you auth, multi-tenant CMS, Spaces chat, Square/PayPal payments, and OAuth 2.1 Remote MCP out of the box so you don't have to hand-code boilerplate again: <a href="https://spacesangels.com/start">Start a free portal →</a></p>
-${optInLine}
-<p>— Kenneth</p>`,
+      subject: "Quick peek under Nimue's hood (4K on-device stitching + SQLite Switchboard)",
+      body: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;color:#1f2937;line-height:1.6;font-size:15px;">
+<p>Hey {{name}},</p>
+<p>A few builders asked what's actually running inside <strong>Nimue</strong> and <strong>Angel OS Core</strong> — here's the quick architecture tour:</p>
+<div style="margin:18px 0;padding:16px 20px;border-radius:12px;background:#0f172a;color:#e2e8f0;border-left:5px solid #22cc88;">
+  <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.65;color:#cbd5e1;">
+    <li><strong style="color:#f8fafc;">Native-First Capacitor + Next.js 16:</strong> Static-exported UI backed by native Android Media3 4K stitching, local SQLite Switchboard, and native Google OAuth.</li>
+    <li><strong style="color:#f8fafc;">Zero-Boilerplate Multi-Tenant Core:</strong> Auth, Spaces chat, LiveKit voice/video, Stripe/Square commerce, 21-language YouTube Auto-Dub SEO, and OAuth 2.1 Remote MCP out of the box.</li>
+    <li><strong style="color:#f8fafc;">LEO Co-Pilot:</strong> Sees the live page you're editing, builds galleries from your synced phone photos, and reverts revisions conversationally.</li>
+  </ul>
+</div>
+<p>If you haven't grabbed the Closed Beta yet, a quick install helps us cross Google Play's 12-tester / 14-day finish line:</p>
+${ctaButton}
+<p>Repo: <a href="https://github.com/The-Angel-OS/nimue" style="color:#0ea5e9;">github.com/The-Angel-OS/nimue</a> · Free portal: <a href="https://spacesangels.com/start" style="color:#0ea5e9;">spacesangels.com/start</a></p>
+<p>— Kenneth</p>
+</div>`,
     },
     {
       delayHours: 168,
       subject: "Quick bump: help us cross Google Play's 12-tester finish line",
       body: `<p>Hey {{name}},</p>
 <p>Short follow-up — if you have an Android phone and 2 minutes to install Nimue from Google Play Closed Testing, it genuinely helps us clear Google's 12-tester / 14-day gate and launch publicly.</p>
-${optInLine}
+${ctaButton}
 <p>Drop into our live Builders Space anytime at <a href="https://spacesangels.com/spaces">spacesangels.com/spaces</a> — I'm in there daily.</p>
 <p>— Kenneth</p>`,
     },
@@ -95,6 +112,11 @@ export const stageSprintGHandler: PayloadHandler = async (req) => {
   const activate = body.activate === true
   const rawContacts = Array.isArray(body.contacts)
     ? (body.contacts as Array<{ name?: string; email?: string }>)
+    : []
+  const pruneEmails = Array.isArray(body.pruneEmails)
+    ? (body.pruneEmails as unknown[])
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter(Boolean)
     : []
 
   // 1. Upsert the 4-email Sequence (paused by default unless activate=true)
@@ -233,6 +255,44 @@ export const stageSprintGHandler: PayloadHandler = async (req) => {
     }
   }
 
+  // 3. Permanently prune Play-rejected / invalid addresses from sequence-enrollments + contacts
+  let prunedContacts = 0
+  let prunedEnrollments = 0
+  for (const rawEmail of pruneEmails) {
+    const found = await payload.find({
+      collection: 'contacts',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { email: { equals: rawEmail } },
+        ],
+      },
+      limit: 10,
+      depth: 0,
+      overrideAccess: true,
+    })
+    for (const c of found.docs || []) {
+      const enrs = await payload.find({
+        collection: 'sequence-enrollments',
+        where: {
+          and: [
+            { sequence: { equals: sequenceId } },
+            { contact: { equals: c.id } },
+          ],
+        },
+        limit: 20,
+        depth: 0,
+        overrideAccess: true,
+      })
+      for (const e of enrs.docs || []) {
+        await payload.delete({ collection: 'sequence-enrollments', id: e.id, overrideAccess: true })
+        prunedEnrollments++
+      }
+      await payload.delete({ collection: 'contacts', id: c.id, overrideAccess: true })
+      prunedContacts++
+    }
+  }
+
   return Response.json({
     ok: true,
     tenantId,
@@ -245,5 +305,7 @@ export const stageSprintGHandler: PayloadHandler = async (req) => {
     enrolledCreated,
     enrolledExisting,
     invalidSkipped,
+    prunedContacts,
+    prunedEnrollments,
   })
 }

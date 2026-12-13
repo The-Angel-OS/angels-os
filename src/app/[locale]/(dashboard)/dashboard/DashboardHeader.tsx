@@ -4,6 +4,7 @@ import React, { useState, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { useClickOutside } from '@/hooks/useClickOutside'
 import { usePresence } from '@/hooks/usePresence'
+import { DashboardHelpModal } from './DashboardHelpModal'
 
 /**
  * DashboardHeader — LCARS-accented header bar with site title and user dropdown menu.
@@ -71,6 +72,8 @@ export function DashboardHeader({ prefix, userName, userInitials, isAuthenticate
                 {onlineCount} online
               </span>
             )}
+            {/* Contextual "?" Help Modal — first-visit guide + always-accessible help */}
+            <DashboardHelpModal prefix={prefix} />
             {/* User avatar button */}
             <button
               onClick={() => setMenuOpen(!menuOpen)}
