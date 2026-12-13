@@ -24,6 +24,8 @@ import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
 import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
+import { enhanceSingleVideoThumbnail } from '@/lib/youtube/thumbnailEnhancer'
+import { getJsonSetting } from '@/services/SettingService'
 import { logCaughtError } from '@/utilities/logError'
 import {
   buildYouTubePostContentBlocks,
@@ -38,6 +40,7 @@ interface ConnectorConfig {
   status?: 'draft' | 'published'
   categories?: string[]
   autoUpdateYouTubeDescription?: boolean
+  autoGenerateThumbnailOverlay?: boolean
 }
 
 interface PollResult {
@@ -48,6 +51,7 @@ interface PollResult {
   titlesUpdated?: number
   descriptionsFormatted?: number
   youtubeUpdated?: number
+  thumbnailsUpdated?: number
   skipped: number
   failed: number
   error?: string
@@ -137,14 +141,29 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
     }
   }
 
-  // ── Find all enabled youtube_channel connectors ───────────────
+  // ── Find all enabled youtube_channel connectors (optionally scoped to ?tenantId=) ──
+  const filterTenantRaw = reqUrl.searchParams.get('tenantId')
+  const filterTenantId = filterTenantRaw && /^\d+$/.test(filterTenantRaw) ? Number(filterTenantRaw) : null
+
   let connectors: Awaited<ReturnType<typeof findAllConnectors>>
   try {
-    connectors = await findAllConnectors(payload, 'youtube_channel')
+    const allConnectors = await findAllConnectors(payload, 'youtube_channel')
+    connectors =
+      filterTenantId != null
+        ? allConnectors.filter((c) => Number(c.tenantId) === filterTenantId)
+        : allConnectors
   } catch (err) {
     logCaughtError('youtube-poll/fetch-connectors', err)
     return Response.json({ error: 'Failed to fetch connectors' }, { status: 500 })
   }
+
+  // Read global ScheduledJobs config for youtube-poll (optional autoGenerateThumbnailOverlay)
+  const jobCfg =
+    (await getJsonSetting<Record<string, unknown>>(
+      payload,
+      { entityName: 'ScheduledJobs', entityId: 'global' },
+      'config:youtube-poll',
+    ).catch(() => null)) || {}
 
   if (connectors.length === 0) {
     return Response.json({ message: 'No youtube_channel connectors found', results: [] })
@@ -178,6 +197,10 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
         limit: Math.min(Math.max(Number(cfg.limit) || 10, 1), 15),
         status: cfg.status === 'draft' ? 'draft' : 'published',
         categoryNames: cfg.categories,
+        autoGenerateThumbnailOverlay:
+          typeof cfg.autoGenerateThumbnailOverlay === 'boolean'
+            ? cfg.autoGenerateThumbnailOverlay
+            : Boolean(jobCfg.autoGenerateThumbnailOverlay),
         autoUpdateYouTubeDescription: cfg.autoUpdateYouTubeDescription !== false,
       })
 
@@ -234,9 +257,19 @@ async function pollSingleChannel(
     status: 'draft' | 'published'
     categoryNames?: string[]
     autoUpdateYouTubeDescription?: boolean
+    autoGenerateThumbnailOverlay?: boolean
   },
 ): Promise<PollResult> {
-  const { connectorId, tenantId, channelId, limit, status, categoryNames, autoUpdateYouTubeDescription = true } = opts
+  const {
+    connectorId,
+    tenantId,
+    channelId,
+    limit,
+    status,
+    categoryNames,
+    autoUpdateYouTubeDescription = true,
+    autoGenerateThumbnailOverlay = false,
+  } = opts
 
   // Fetch the RSS feed (no API key required)
   const feed = await fetchYouTubeChannelFeed(channelId, limit)
@@ -279,6 +312,7 @@ async function pollSingleChannel(
   let titlesUpdated = 0
   let descriptionsFormatted = 0
   let youtubeUpdated = 0
+  let thumbnailsUpdated = 0
   let skipped = 0
   let failed = 0
   const errors: string[] = []
@@ -505,7 +539,7 @@ async function pollSingleChannel(
 
       if (categoryIds.length) postData.categories = categoryIds
 
-      await (payload as any).create({
+      const createdDoc = await (payload as any).create({
         collection: 'posts',
         data: postData,
         overrideAccess: true,
@@ -520,6 +554,18 @@ async function pollSingleChannel(
           description: reciprocal.youtubeDescription,
         }).catch(() => ({ ok: false, skipped: true }))
         if (ytRes.ok && !ytRes.skipped) youtubeUpdated++
+      }
+
+      // Optional brand overlay + title thumbnail writeback to YouTube (thumbnails.set)
+      if (autoGenerateThumbnailOverlay && video.videoId) {
+        const thumbRes = await enhanceSingleVideoThumbnail(payload, {
+          tenantId: numericTenantId,
+          postId: createdDoc?.id,
+          videoId: video.videoId,
+          rawTitle: cleanTitle,
+          dryRun: false,
+        }).catch(() => ({ ok: false }))
+        if (thumbRes.ok) thumbnailsUpdated++
       }
     } catch (err) {
       logCaughtError('youtube-poll/create-post', err)
@@ -536,6 +582,7 @@ async function pollSingleChannel(
     titlesUpdated,
     descriptionsFormatted,
     youtubeUpdated,
+    thumbnailsUpdated,
     skipped,
     failed,
     ...(errors.length ? { errors } : {}),

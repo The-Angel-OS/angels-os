@@ -17,6 +17,7 @@ import {
   buildAiHarvesterFilter,
   getHarvesterConfig,
   getLastHarvesterReceipt,
+  listHarvesterProfiles,
   runVideoHarvesterForTenant,
   saveHarvesterConfig,
 } from '@/lib/youtube/videoHarvester'
@@ -102,13 +103,15 @@ export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
     }
   }
 
-  const [config, youtube, lastReceipt] = await Promise.all([
-    getHarvesterConfig(req.payload, tenantId),
+  const profileId = url.searchParams.get('profileId') || 'default'
+  const [config, youtube, lastReceipt, profiles] = await Promise.all([
+    getHarvesterConfig(req.payload, tenantId, profileId),
     getYouTubeConnectionStatus(req.payload, tenantId),
-    getLastHarvesterReceipt(req.payload, tenantId),
+    getLastHarvesterReceipt(req.payload, tenantId, profileId),
+    listHarvesterProfiles(req.payload, tenantId),
   ])
 
-  return Response.json({ ok: true, tenantId, config, youtube, lastReceipt })
+  return Response.json({ ok: true, tenantId, profileId, config, youtube, lastReceipt, profiles })
 }
 
 export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
@@ -129,8 +132,11 @@ export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
     }
   }
 
-  const saved = await saveHarvesterConfig(req.payload, tenantId, body)
-  return Response.json({ ok: true, tenantId, config: saved })
+  const profileId =
+    typeof body.profileId === 'string' && body.profileId.trim() ? body.profileId.trim() : 'default'
+  const saved = await saveHarvesterConfig(req.payload, tenantId, body, profileId)
+  const profiles = await listHarvesterProfiles(req.payload, tenantId)
+  return Response.json({ ok: true, tenantId, profileId: saved.profileId, config: saved, profiles })
 }
 
 export const harvesterAiFilterHandler: PayloadHandler = async (req) => {

@@ -391,6 +391,24 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     ],
   },
 
+  // ── AUTOMATIONS (Portal & Personal Scheduled Jobs — above Platform Ops) ──
+  {
+    key: 'automations',
+    label: 'AUTOMATIONS',
+    collapsible: false,
+    visible: portalManager,
+    items: [
+      {
+        key: 'scheduled-jobs',
+        label: 'Scheduled Jobs',
+        icon: 'activity',
+        href: (p) => `${p}/dashboard/admin/jobs`,
+        isActive: active('/dashboard/admin/jobs'),
+        visible: always,
+      },
+    ],
+  },
+
   // ── PLATFORM OPS (super_admin only, collapsed by default) ──
   {
     key: 'platform-ops',
@@ -472,14 +490,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         icon: 'history',
         href: (p) => `${p}/dashboard/admin/backups`,
         isActive: active('/dashboard/admin/backups'),
-        visible: always,
-      },
-      {
-        key: 'scheduled-jobs',
-        label: 'Scheduled Jobs',
-        icon: 'activity',
-        href: (p) => `${p}/dashboard/admin/jobs`,
-        isActive: active('/dashboard/admin/jobs'),
         visible: always,
       },
       {

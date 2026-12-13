@@ -16,6 +16,7 @@ type BusyAction =
   | 'preview'
   | 'apply_one'
   | 'full_pipeline'
+  | 'sync_channel'
 
 const VIBE_PRESETS = [
   { label: 'SXM Chill Ch 55', value: 'SXM CHILL CH 55' },
@@ -369,6 +370,34 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
     }
   }
 
+  // Quick 1-click Channel Sync (ingests newly uploaded YouTube batch for this portal)
+  const handleSyncChannel = async () => {
+    setBusy('sync_channel')
+    setStatusMsg(null)
+    try {
+      const { ok, json, status } = await postApi({ action: 'sync_channel' })
+      if (!ok) {
+        setStatusMsg({
+          kind: 'err',
+          text: String(json.error || `Channel sync failed (HTTP ${status})`),
+        })
+        return
+      }
+      const created = Number(json.created || 0)
+      const skipped = Number(json.skipped || 0)
+      const thumbs = Number(json.thumbnailsUpdated || 0)
+      setStatusMsg({
+        kind: 'ok',
+        text: `Channel Sync complete: ${created} new video${created === 1 ? '' : 's'} ingested${thumbs > 0 ? `, ${thumbs} thumbnail overlay${thumbs === 1 ? '' : 's'} pushed` : ''}, ${skipped} already synced.`,
+      })
+      if (created > 0) router.refresh()
+    } catch (e) {
+      setStatusMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Network error.' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   // Stage 5: Thumbnail Enhancer
   const handleThumbnail = async (action: 'preview' | 'apply_one') => {
     setBusy(action)
@@ -438,14 +467,36 @@ export const YouTubeThumbnailUpdater: React.FC<YouTubeThumbnailUpdaterProps> = (
             <Pill done={isLocalized} label="20-Lang SEO" />
             <Pill done={enhanced} label="Thumbnail" />
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
-          >
-            {open ? 'Hide Studio Controls' : 'Enhance Video & Thumbnail'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handleSyncChannel()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              {busy === 'sync_channel' ? 'Syncing Channel…' : '↻ Run Sync Now'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
+            >
+              {open ? 'Hide Studio Controls' : 'Enhance Video & Thumbnail'}
+            </button>
+          </div>
         </div>
+
+        {!open && statusMsg && (
+          <div
+            className={`mt-3 rounded-lg px-3 py-2 text-xs font-medium ${
+              statusMsg.kind === 'ok'
+                ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                : 'border border-destructive/30 bg-destructive/10 text-destructive'
+            }`}
+          >
+            {statusMsg.text}
+          </div>
+        )}
 
         {open && (
           <div className="mt-4 space-y-5 border-t border-border pt-4">

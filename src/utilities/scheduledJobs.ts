@@ -8,6 +8,7 @@
  */
 
 export type JobCategory = 'content' | 'comms' | 'ops' | 'commerce'
+export type JobScope = 'platform' | 'portal' | 'user'
 export type JobRunStatus = 'idle' | 'ok' | 'error'
 
 export interface SchedulePreset {
@@ -53,6 +54,8 @@ export interface ScheduledJobDef {
   name: string
   description: string
   category: JobCategory
+  /** Execution & visibility scope: platform (super_admin), portal (tenant manager), or user (personal). */
+  scope?: JobScope
   scheduleLabel: string
   defaultIntervalMinutes: number
   endpointPath: string
@@ -78,6 +81,10 @@ export interface ScheduledJobState {
 export interface ScheduledJobView extends ScheduledJobDef, ScheduledJobState {
   effectiveIntervalMinutes: number
   isCustomSchedule: boolean
+}
+
+export function getJobScope(def: Pick<ScheduledJobDef, 'scope'>): JobScope {
+  return def.scope ?? 'platform'
 }
 
 export function formatIntervalLabel(minutes: number): string {
@@ -188,8 +195,10 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
   {
     id: 'youtube-poll',
     name: 'YouTube Channel Poller',
-    description: 'Polls connected YouTube channels for new uploads and mirrors them into Posts.',
+    description:
+      'Polls connected YouTube channels for new uploads, mirrors them into Posts, and optionally generates AI titles, chapters, and branded thumbnail overlays.',
     category: 'content',
+    scope: 'portal',
     scheduleLabel: 'Daily',
     defaultIntervalMinutes: 1440,
     endpointPath: '/api/youtube/poll',
@@ -213,15 +222,31 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
           defaultValue: true,
           description: 'Push generated 00:00 chapters back to YouTube when OAuth is connected.',
         },
+        {
+          key: 'autoGenerateTitle',
+          label: 'Generate AI Title on New Videos',
+          type: 'boolean',
+          defaultValue: false,
+          description: 'Optionally generate a polished title and sync it back to YouTube.',
+        },
+        {
+          key: 'autoGenerateThumbnailOverlay',
+          label: 'Apply Thumbnail Overlay & Title on New Videos',
+          type: 'boolean',
+          defaultValue: false,
+          description:
+            'Composite the portal brand overlay + title onto new video thumbnails and push to YouTube (thumbnails.set).',
+        },
       ],
     },
   },
   {
     id: 'video-harvester',
-    name: 'Daily Video Harvester & Précis',
+    name: 'Daily Video Harvester & Digests',
     description:
-      'Polls per-tenant YouTube channels & search filters, frames best clips, syncs Unlisted playlists, and publishes the Daily Précis.',
+      'Runs one or more named Daily Digests per portal/user (channels, topics, Liked videos, or Queue playlists), frames best clips, syncs Unlisted playlists, and publishes Daily Digests.',
     category: 'content',
+    scope: 'portal',
     scheduleLabel: 'Daily',
     defaultIntervalMinutes: 1440,
     endpointPath: '/api/harvester-ops/cron',
@@ -238,6 +263,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Spaces Guardian Digest',
     description: 'Sends daily or weekly email rollups of Spaces activity and unread mentions to opted-in members.',
     category: 'comms',
+    scope: 'user',
     scheduleLabel: 'Daily',
     defaultIntervalMinutes: 1440,
     endpointPath: '/api/spaces-ops/digest-cron',
@@ -270,6 +296,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Inbound Email Poller',
     description: 'Ingests inbound replies from configured email connectors into Spaces & CRM.',
     category: 'comms',
+    scope: 'portal',
     scheduleLabel: 'Every 10 min',
     defaultIntervalMinutes: 10,
     endpointPath: '/api/email/poll',
@@ -330,6 +357,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Notifications Poller',
     description: 'Processes pending notification digests and delivery queues.',
     category: 'comms',
+    scope: 'user',
     scheduleLabel: 'Every 5 min',
     defaultIntervalMinutes: 5,
     endpointPath: '/api/notifications/poll',
@@ -375,6 +403,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     name: 'Chronicler Transcript Batcher',
     description: 'Processes pending YouTube transcripts into the Time+Geo Fact Ledger in safe batches (paused by default).',
     category: 'content',
+    scope: 'portal',
     scheduleLabel: 'Every 30 min',
     defaultIntervalMinutes: 30,
     endpointPath: '/api/provision-ops/chronicle/cron-tick',

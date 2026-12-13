@@ -6,6 +6,7 @@ import type {
   AiFilterSuggestion,
   HarvesterAuditReceipt,
   HarvesterConfig,
+  HarvesterProfileSummary,
 } from '@/lib/youtube/videoHarvester'
 
 export interface VideoHarvesterPanelProps {
@@ -18,6 +19,10 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
   const [running, setRunning] = useState(false)
   const [buildingFilter, setBuildingFilter] = useState(false)
   const [config, setConfig] = useState<HarvesterConfig | null>(null)
+  const [profiles, setProfiles] = useState<HarvesterProfileSummary[]>([])
+  const [activeProfileId, setActiveProfileId] = useState<string>('default')
+  const [newDigestName, setNewDigestName] = useState('')
+  const [creatingDigest, setCreatingDigest] = useState(false)
   const [receipt, setReceipt] = useState<HarvesterAuditReceipt | null>(null)
   const [ytConnected, setYtConnected] = useState(false)
   const [ytChannelTitle, setYtChannelTitle] = useState<string | undefined>(undefined)
@@ -29,30 +34,36 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
   const [newChannelInput, setNewChannelInput] = useState('')
   const [addingChannel, setAddingChannel] = useState(false)
 
-  const loadConfig = useCallback(async () => {
+  const loadConfig = useCallback(async (profileIdParam?: string) => {
+    const pid = profileIdParam || activeProfileId || 'default'
     setLoading(true)
     try {
-      const res = await fetch(`/api/harvester-ops/config?tenantId=${tenantId}`, {
-        headers: { Accept: 'application/json' },
-      })
+      const res = await fetch(
+        `/api/harvester-ops/config?tenantId=${tenantId}&profileId=${encodeURIComponent(pid)}`,
+        {
+          headers: { Accept: 'application/json' },
+        },
+      )
       if (!res.ok) return
       const data = (await res.json()) as {
         config?: HarvesterConfig
+        profiles?: HarvesterProfileSummary[]
         lastReceipt?: HarvesterAuditReceipt | null
         youtube?: { connected?: boolean; channelTitle?: string }
       }
       if (data.config) setConfig(data.config)
+      if (Array.isArray(data.profiles)) setProfiles(data.profiles)
       setReceipt(data.lastReceipt ?? null)
       setYtConnected(Boolean(data.youtube?.connected))
       setYtChannelTitle(data.youtube?.channelTitle)
     } finally {
       setLoading(false)
     }
-  }, [tenantId])
+  }, [tenantId, activeProfileId])
 
   useEffect(() => {
-    void loadConfig()
-  }, [loadConfig])
+    void loadConfig(activeProfileId)
+  }, [loadConfig, activeProfileId])
 
   const handleSave = async () => {
     if (!config) return
@@ -62,17 +73,64 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
       const res = await fetch('/api/harvester-ops/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId, ...config }),
+        body: JSON.stringify({ tenantId, profileId: activeProfileId, ...config }),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; config?: HarvesterConfig; error?: string }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        config?: HarvesterConfig
+        profiles?: HarvesterProfileSummary[]
+        error?: string
+      }
       if (!res.ok || !data.ok) {
         setStatusMsg(data.error || 'Failed to save harvester settings.')
         return
       }
       if (data.config) setConfig(data.config)
-      setStatusMsg('Harvester configuration saved.')
+      if (Array.isArray(data.profiles)) setProfiles(data.profiles)
+      setStatusMsg(`Saved Daily Digest "${data.config?.profileName || activeProfileId}".`)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleCreateDigest = async () => {
+    const name = newDigestName.trim()
+    if (!name) return
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+    if (!slug) return
+    setCreatingDigest(true)
+    try {
+      const res = await fetch('/api/harvester-ops/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tenantId,
+          profileId: slug,
+          profileName: name,
+          enabled: false,
+          precisCategoryName: name,
+          channels: [],
+          searchQueries: [],
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        config?: HarvesterConfig
+        profiles?: HarvesterProfileSummary[]
+      }
+      if (res.ok && data.ok) {
+        if (Array.isArray(data.profiles)) setProfiles(data.profiles)
+        setActiveProfileId(slug)
+        if (data.config) setConfig(data.config)
+        setNewDigestName('')
+        setStatusMsg(`Created new Daily Digest "${name}". Configure its sources and click Save Config.`)
+      }
+    } finally {
+      setCreatingDigest(false)
     }
   }
 
@@ -234,14 +292,14 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
           <div className="flex items-center gap-2">
             <Radio className="h-4 w-4 text-primary" />
             <h3 className="text-base font-semibold text-foreground">
-              Daily Video Harvester, Unlisted Playlists &amp; Daily Précis
+              Daily Video Harvester, Unlisted Playlists &amp; Daily Digests
             </h3>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Automatically polls curated YouTube channels round-robin, frames the best clip with
-            timestamps, syncs Unlisted category playlists
-            {ytConnected && ytChannelTitle ? ` on ${ytChannelTitle}` : ''}, and publishes a Daily
-            Précis above the fold.
+            Run multiple named Daily Digests per portal (topics, channels, Liked videos, or a Queue
+            playlist), sync Unlisted playlists
+            {ytConnected && ytChannelTitle ? ` on ${ytChannelTitle}` : ''}, and optionally write back
+            AI titles &amp; branded thumbnail overlays.
           </p>
         </div>
 
@@ -264,6 +322,113 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenant
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             Save Config
           </button>
+        </div>
+      </div>
+
+      {/* Multi-Digest Instance Switcher */}
+      <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(profiles.length > 0
+              ? profiles
+              : [{ profileId: 'default', profileName: config.profileName || 'Primary Daily Digest', enabled: config.enabled, precisCategoryName: config.precisCategoryName }]
+            ).map((p) => (
+              <button
+                key={p.profileId}
+                type="button"
+                onClick={() => setActiveProfileId(p.profileId)}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  activeProfileId === p.profileId
+                    ? 'bg-primary text-primary-foreground'
+                    : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {p.profileName} {p.enabled ? '●' : '○'}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newDigestName}
+              onChange={(e) => setNewDigestName(e.target.value)}
+              placeholder="New digest (e.g. Paranormal, Liked & Queue)"
+              className="h-7 w-56 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+            />
+            <button
+              type="button"
+              disabled={creatingDigest || !newDigestName.trim()}
+              onClick={() => void handleCreateDigest()}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              <Plus className="h-3 w-3" /> Add Digest
+            </button>
+          </div>
+        </div>
+
+        {/* Liked Videos + Queue Playlist + Per-Item Write-Back Options */}
+        <div className="grid gap-2 pt-1 sm:grid-cols-2 text-xs">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.includeLikedVideos)}
+              onChange={(e) => setConfig({ ...config, includeLikedVideos: e.target.checked })}
+              className="rounded border-border"
+            />
+            <span>Include Liked Videos (<code>myRating=like</code>)</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.writeBack?.generateThumbnailOverlay)}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  writeBack: { ...config.writeBack, generateThumbnailOverlay: e.target.checked },
+                })
+              }
+              className="rounded border-border"
+            />
+            <span>Write-Back: Apply Thumbnail Overlay &amp; Title</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.writeBack?.generateTitle)}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  writeBack: { ...config.writeBack, generateTitle: e.target.checked },
+                })
+              }
+              className="rounded border-border"
+            />
+            <span>Write-Back: Generate AI Title &amp; Description</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.writeBack?.clearFromQueuePlaylist)}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  writeBack: { ...config.writeBack, clearFromQueuePlaylist: e.target.checked },
+                })
+              }
+              className="rounded border-border"
+            />
+            <span>Write-Back: Clear Processed from Queue Playlist</span>
+          </label>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-muted-foreground whitespace-nowrap">Queue Playlist ID (Watch-Later alt):</span>
+          <input
+            type="text"
+            value={config.queuePlaylistId || ''}
+            onChange={(e) => setConfig({ ...config, queuePlaylistId: e.target.value })}
+            placeholder="PLxxxxxxxx (private/unlisted Queue playlist)"
+            className="h-7 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground"
+          />
         </div>
       </div>
 

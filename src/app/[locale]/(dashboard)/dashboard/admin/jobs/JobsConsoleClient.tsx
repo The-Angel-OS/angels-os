@@ -5,9 +5,11 @@ import Link from 'next/link'
 import type { YouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import {
   formatDurationMs,
+  getJobScope,
   SCHEDULE_PRESETS,
   type JobCategory,
   type JobConfigFieldDef,
+  type JobScope,
   type ScheduledJobView,
 } from '@/utilities/scheduledJobs'
 import { VideoHarvesterPanel } from '@/components/settings/VideoHarvesterPanel'
@@ -160,6 +162,13 @@ interface JobsConsoleClientProps {
   autoRunEnabled?: boolean
   youtubeStatus?: YouTubeConnectionStatus
   tenantId?: number | string
+  isPlatformAdmin?: boolean
+}
+
+const SCOPE_META: Record<JobScope, { label: string; pill: string }> = {
+  portal: { label: 'Portal', pill: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  user: { label: 'Personal', pill: 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' },
+  platform: { label: 'Platform', pill: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400' },
 }
 
 const CATEGORY_META: Record<JobCategory, { label: string; pill: string }> = {
@@ -175,8 +184,10 @@ export function JobsConsoleClient({
   autoRunEnabled = false,
   youtubeStatus,
   tenantId,
+  isPlatformAdmin = true,
 }: JobsConsoleClientProps) {
   const [jobs, setJobs] = useState<ScheduledJobView[]>(initialJobs)
+  const [scopeFilter, setScopeFilter] = useState<'all' | JobScope>('all')
   const [categoryFilter, setCategoryFilter] = useState<'all' | JobCategory>('all')
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set())
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
@@ -260,8 +271,13 @@ export function JobsConsoleClient({
   }, [jobs])
 
   const visibleJobs = useMemo(
-    () => (categoryFilter === 'all' ? jobs : jobs.filter((j) => j.category === categoryFilter)),
-    [jobs, categoryFilter],
+    () =>
+      jobs.filter((j) => {
+        if (scopeFilter !== 'all' && getJobScope(j) !== scopeFilter) return false
+        if (categoryFilter !== 'all' && j.category !== categoryFilter) return false
+        return true
+      }),
+    [jobs, scopeFilter, categoryFilter],
   )
 
   const handleToggle = async (job: ScheduledJobView) => {
@@ -375,12 +391,14 @@ export function JobsConsoleClient({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            href="/admin/collections/payload-jobs"
-            className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-          >
-            Payload Jobs Queue {failedQueueCount > 0 ? `(${failedQueueCount} failed)` : '↗'}
-          </Link>
+          {isPlatformAdmin && (
+            <Link
+              href="/admin/collections/payload-jobs"
+              className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+            >
+              Payload Jobs Queue {failedQueueCount > 0 ? `(${failedQueueCount} failed)` : '↗'}
+            </Link>
+          )}
         </div>
         {toast && (
           <div
@@ -421,6 +439,31 @@ export function JobsConsoleClient({
         </div>
       </div>
 
+      {/* Scope Filter (Portal / Personal / Platform) */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            { key: 'all', label: 'All Scopes' },
+            { key: 'portal', label: 'Portal Automations' },
+            { key: 'user', label: 'Personal' },
+            ...(isPlatformAdmin ? [{ key: 'platform' as const, label: 'Platform Ops' }] : []),
+          ] as ReadonlyArray<{ key: 'all' | JobScope; label: string }>
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setScopeFilter(tab.key)}
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              scopeFilter === tab.key
+                ? 'bg-emerald-600 text-white'
+                : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* Category Filter */}
       <div className="flex flex-wrap items-center gap-1.5">
         {(
@@ -454,6 +497,7 @@ export function JobsConsoleClient({
           const isToggling = togglingIds.has(job.id)
           const isScheduling = schedulingIds.has(job.id)
           const cat = CATEGORY_META[job.category]
+          const scopeMeta = SCOPE_META[getJobScope(job)]
           const statusBadge =
             job.lastStatus === 'ok'
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
@@ -476,6 +520,9 @@ export function JobsConsoleClient({
                     >
                       {job.name}
                     </button>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${scopeMeta.pill}`}>
+                      {scopeMeta.label}
+                    </span>
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${cat.pill}`}>
                       {cat.label}
                     </span>

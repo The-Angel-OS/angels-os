@@ -4,8 +4,9 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
+import { canManagePortal } from '@/utilities/canManagePortal'
 import { getSettings } from '@/services/SettingService'
-import { mergeJobStates } from '@/utilities/scheduledJobs'
+import { getJobScope, mergeJobStates } from '@/utilities/scheduledJobs'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { JobsConsoleClient } from './JobsConsoleClient'
@@ -24,7 +25,13 @@ export default async function ScheduledJobsPage({
   const headersList = await headers()
   const { user } = await payload.auth({ headers: headersList })
 
-  if (!user || !checkRole(ADMIN_ROLES, user)) {
+  const { tenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: null }))
+  const isPlatformAdmin = Boolean(user && checkRole(ADMIN_ROLES, user))
+  const isPortalMgr =
+    isPlatformAdmin ||
+    Boolean(user && tenantId != null && (await canManagePortal(payload, user, tenantId)))
+
+  if (!user || !isPortalMgr) {
     redirect(locale === 'en' ? '/dashboard' : `/${locale}/dashboard`)
   }
 
@@ -33,25 +40,33 @@ export default async function ScheduledJobsPage({
     { entityName: 'ScheduledJobs', entityId: 'global' },
     { includePrivate: true },
   )
-  const initialJobs = mergeJobStates(saved)
+  const allJobs = mergeJobStates(saved)
+  const initialJobs = isPlatformAdmin
+    ? allJobs
+    : allJobs.filter((j) => getJobScope(j) !== 'platform')
 
   // Surface live native Payload Jobs Queue telemetry (failed/queued rows in `payload-jobs`)
   let failedQueueCount = 0
-  try {
-    const failedRes = await payload.count({
-      collection: 'payload-jobs',
-      where: { hasError: { equals: true } },
-      overrideAccess: true,
-    })
-    failedQueueCount = failedRes.totalDocs
-  } catch {
-    /* non-fatal if payload-jobs table is unavailable */
+  if (isPlatformAdmin) {
+    try {
+      const failedRes = await payload.count({
+        collection: 'payload-jobs',
+        where: { hasError: { equals: true } },
+        overrideAccess: true,
+      })
+      failedQueueCount = failedRes.totalDocs
+    } catch {
+      /* non-fatal if payload-jobs table is unavailable */
+    }
   }
 
-  const { tenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
-  const youtubeStatus = await getYouTubeConnectionStatus(payload, tenantId || 1).catch(() => ({
-    connected: false,
-  }))
+  // Strictly tenant-isolated YouTube status — NEVER fall back to tenant 1
+  const youtubeStatus =
+    tenantId != null
+      ? await getYouTubeConnectionStatus(payload, tenantId).catch(() => ({
+          connected: false,
+        }))
+      : { connected: false }
 
   return (
     <JobsConsoleClient
@@ -59,7 +74,8 @@ export default async function ScheduledJobsPage({
       failedQueueCount={failedQueueCount}
       autoRunEnabled={process.env.JOBS_AUTORUN === 'true'}
       youtubeStatus={youtubeStatus}
-      tenantId={tenantId || 1}
+      tenantId={tenantId ?? undefined}
+      isPlatformAdmin={isPlatformAdmin}
     />
   )
 }

@@ -101,6 +101,13 @@ export const AdminYouTubeSidebar: React.FC = () => {
           ok: true,
           text: `Thumbnail pushed to YouTube & synced to meta.image (${Math.round(Number(json.bytes || 0) / 1024)} KB)!`,
         })
+      } else if (action === 'sync_channel') {
+        const created = Number(json.created || 0)
+        const skipped = Number(json.skipped || 0)
+        setMsg({
+          ok: true,
+          text: `Sync complete: ${created} new video${created === 1 ? '' : 's'}, ${skipped} existing.`,
+        })
       } else {
         setMsg({ ok: true, text: `${action} succeeded!` })
       }
@@ -141,6 +148,20 @@ export const AdminYouTubeSidebar: React.FC = () => {
         <strong style={{ fontSize: '13px' }}>YouTube Studio Cockpit</strong>
         <code style={{ fontSize: '11px', opacity: 0.7 }}>{videoId}</code>
       </div>
+
+      <button
+        type="button"
+        disabled={busy !== null}
+        style={{
+          ...btnStyle,
+          background: 'rgba(16,185,129,0.14)',
+          borderColor: 'rgba(16,185,129,0.4)',
+          color: '#10b981',
+        }}
+        onClick={() => void callAction('sync_channel')}
+      >
+        {busy === 'sync_channel' ? '↻ Syncing Channel…' : '↻ Run Channel Sync Now'}
+      </button>
 
       <button
         type="button"

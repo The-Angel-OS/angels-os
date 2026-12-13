@@ -49,7 +49,46 @@ import { logCaughtError } from '@/utilities/logError'
 const ENTITY_HARVESTER = 'VideoHarvester'
 const ENTITY_CONFIG_ID = 'config'
 const SETTING_CONFIG = 'profile'
+const SETTING_PROFILES_INDEX = 'profiles_index'
 const SETTING_LAST_RECEIPT = 'last_receipt'
+
+export interface HarvesterProfileSummary {
+  profileId: string
+  profileName: string
+  enabled: boolean
+  precisCategoryName: string
+  updatedAt?: string
+}
+
+export interface HarvesterWriteBackOptions {
+  /** Generate an AI-polished title & push to YouTube when OAuth is connected. */
+  generateTitle?: boolean
+  /** Composite the portal brand overlay + title onto thumbnails and push via thumbnails.set. */
+  generateThumbnailOverlay?: boolean
+  /** Remove processed videos from queuePlaylistId once digested. */
+  clearFromQueuePlaylist?: boolean
+}
+
+export function sanitizeHarvesterProfileId(raw?: string | null): string {
+  if (!raw || !raw.trim() || raw.trim().toLowerCase() === 'default') return 'default'
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return slug || 'default'
+}
+
+function profileSettingKey(profileId?: string | null): string {
+  const id = sanitizeHarvesterProfileId(profileId)
+  return id === 'default' ? SETTING_CONFIG : `${SETTING_CONFIG}:${id}`
+}
+
+function receiptSettingKey(profileId?: string | null): string {
+  const id = sanitizeHarvesterProfileId(profileId)
+  return id === 'default' ? SETTING_LAST_RECEIPT : `${SETTING_LAST_RECEIPT}:${id}`
+}
 
 export interface HarvesterChannelSource {
   channelId: string
@@ -58,9 +97,19 @@ export interface HarvesterChannelSource {
 }
 
 export interface HarvesterConfig {
+  /** Named digest instance ID ('default' for primary, or e.g. 'paranormal', 'creators', 'liked-queue'). */
+  profileId?: string
+  /** Display name for this Daily Digest instance (e.g. 'UAP Digest', 'Liked & Queue Digest'). */
+  profileName?: string
   enabled: boolean
   editorialBrief: string
   channels: HarvesterChannelSource[]
+  /** Also ingest the authenticated user's Liked YouTube videos (videos.list myRating=like). */
+  includeLikedVideos?: boolean
+  /** Optional private/unlisted Queue playlist ID (clean API alternative to deprecated WL Watch Later). */
+  queuePlaylistId?: string
+  /** Optional per-item write-back actions on newly ingested videos. */
+  writeBack?: HarvesterWriteBackOptions
   searchQueries: string[]
   excludeKeywords: string[]
   defaultCategory: string
@@ -149,13 +198,37 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
     }
   }
 
+  const wbRaw =
+    obj.writeBack && typeof obj.writeBack === 'object'
+      ? (obj.writeBack as Record<string, unknown>)
+      : {}
+  const profileId = sanitizeHarvesterProfileId(
+    typeof obj.profileId === 'string' ? obj.profileId : 'default',
+  )
+
   return {
+    profileId,
+    profileName:
+      typeof obj.profileName === 'string' && obj.profileName.trim()
+        ? obj.profileName.trim()
+        : profileId === 'default'
+          ? 'Primary Daily Digest'
+          : profileId,
     enabled: Boolean(obj.enabled),
     editorialBrief:
       typeof obj.editorialBrief === 'string' && obj.editorialBrief.trim()
         ? obj.editorialBrief.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.editorialBrief,
     channels,
+    includeLikedVideos: Boolean(obj.includeLikedVideos),
+    ...(typeof obj.queuePlaylistId === 'string' && obj.queuePlaylistId.trim()
+      ? { queuePlaylistId: obj.queuePlaylistId.trim() }
+      : {}),
+    writeBack: {
+      generateTitle: Boolean(wbRaw.generateTitle),
+      generateThumbnailOverlay: Boolean(wbRaw.generateThumbnailOverlay),
+      clearFromQueuePlaylist: Boolean(wbRaw.clearFromQueuePlaylist),
+    },
     searchQueries: toStringArray(obj.searchQueries, DEFAULT_UAP_HARVESTER_CONFIG.searchQueries),
     excludeKeywords: toStringArray(obj.excludeKeywords, DEFAULT_UAP_HARVESTER_CONFIG.excludeKeywords),
     defaultCategory:
@@ -195,20 +268,67 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
   }
 }
 
+export async function listHarvesterProfiles(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<HarvesterProfileSummary[]> {
+  try {
+    const index =
+      (await getJsonSetting<string[]>(
+        payload,
+        { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+        SETTING_PROFILES_INDEX,
+      )) || []
+    const ids = Array.from(new Set(['default', ...index.map((id) => sanitizeHarvesterProfileId(id))]))
+    const summaries: HarvesterProfileSummary[] = []
+    for (const id of ids) {
+      const cfg = await getHarvesterConfig(payload, tenantId, id)
+      summaries.push({
+        profileId: id,
+        profileName: cfg.profileName || (id === 'default' ? 'Primary Daily Digest' : id),
+        enabled: cfg.enabled,
+        precisCategoryName: cfg.precisCategoryName,
+        updatedAt: cfg.updatedAt,
+      })
+    }
+    return summaries
+  } catch {
+    return [
+      {
+        profileId: 'default',
+        profileName: 'Primary Daily Digest',
+        enabled: false,
+        precisCategoryName: DEFAULT_UAP_HARVESTER_CONFIG.precisCategoryName,
+      },
+    ]
+  }
+}
+
 export async function getHarvesterConfig(
   payload: Payload,
   tenantId: number | string,
+  profileId?: string | null,
 ): Promise<HarvesterConfig> {
+  const safeId = sanitizeHarvesterProfileId(profileId)
   try {
     const raw = await getJsonSetting<HarvesterConfig>(
       payload,
       { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
-      SETTING_CONFIG,
+      profileSettingKey(safeId),
     )
-    if (!raw) return { ...DEFAULT_UAP_HARVESTER_CONFIG }
-    return normalizeHarvesterConfig(raw)
+    if (!raw) {
+      return normalizeHarvesterConfig({
+        ...DEFAULT_UAP_HARVESTER_CONFIG,
+        profileId: safeId,
+        profileName: safeId === 'default' ? 'Primary Daily Digest' : safeId,
+      })
+    }
+    return normalizeHarvesterConfig({ ...raw, profileId: safeId })
   } catch {
-    return { ...DEFAULT_UAP_HARVESTER_CONFIG }
+    return normalizeHarvesterConfig({
+      ...DEFAULT_UAP_HARVESTER_CONFIG,
+      profileId: safeId,
+    })
   }
 }
 
@@ -216,32 +336,53 @@ export async function saveHarvesterConfig(
   payload: Payload,
   tenantId: number | string,
   config: Partial<HarvesterConfig>,
+  profileId?: string | null,
 ): Promise<HarvesterConfig> {
-  const existing = await getHarvesterConfig(payload, tenantId)
+  const safeId = sanitizeHarvesterProfileId(profileId ?? config.profileId)
+  const existing = await getHarvesterConfig(payload, tenantId, safeId)
   const merged = normalizeHarvesterConfig({
     ...existing,
     ...config,
+    profileId: safeId,
     updatedAt: new Date().toISOString(),
   })
   await setJsonSetting(
     payload,
     { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
-    SETTING_CONFIG,
+    profileSettingKey(safeId),
     merged,
     { isPrivate: false },
   )
+  // Maintain profiles_index so multi-digest lists stay discoverable
+  const currentIndex =
+    (await getJsonSetting<string[]>(
+      payload,
+      { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+      SETTING_PROFILES_INDEX,
+    ).catch(() => null)) || ['default']
+  if (!currentIndex.includes(safeId)) {
+    const nextIndex = Array.from(new Set(['default', ...currentIndex, safeId]))
+    await setJsonSetting(
+      payload,
+      { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
+      SETTING_PROFILES_INDEX,
+      nextIndex,
+      { isPrivate: false },
+    )
+  }
   return merged
 }
 
 export async function getLastHarvesterReceipt(
   payload: Payload,
   tenantId: number | string,
+  profileId?: string | null,
 ): Promise<HarvesterAuditReceipt | null> {
   try {
     const val = await getJsonSetting<HarvesterAuditReceipt>(
       payload,
       { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: Number(tenantId) },
-      SETTING_LAST_RECEIPT,
+      receiptSettingKey(profileId),
     )
     return val ?? null
   } catch {

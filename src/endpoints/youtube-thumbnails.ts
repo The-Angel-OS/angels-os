@@ -34,6 +34,7 @@ import {
   updatePostAndYouTubeTitle,
   updatePostReciprocalDescription,
 } from '@/lib/youtube/postEnhancementPipeline'
+import { youtubePollHandler } from '@/endpoints/youtube-poll'
 
 async function authorizeRequest(
   req: Parameters<PayloadHandler>[0],
@@ -111,6 +112,39 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
   const action = String(body.action || 'status')
 
   try {
+    if (action === 'sync_channel') {
+      const origin = 'http://localhost'
+      const syncUrl = `${origin}/api/youtube/poll?tenantId=${encodeURIComponent(String(auth.tenantId))}`
+      const headers = new Headers()
+      if (process.env.CRON_SECRET) {
+        headers.set('authorization', `Bearer ${process.env.CRON_SECRET}`)
+      }
+      const syntheticReq = Object.assign(Object.create(Object.getPrototypeOf(req)), req, {
+        url: syncUrl,
+        method: 'GET',
+        headers,
+      })
+      const pollRes = await youtubePollHandler(syntheticReq)
+      const pollJson = (await pollRes.json().catch(() => ({}))) as {
+        message?: string
+        results?: Array<{ created?: number; skipped?: number; thumbnailsUpdated?: number; error?: string }>
+      }
+      const results = Array.isArray(pollJson.results) ? pollJson.results : []
+      const created = results.reduce((sum, r) => sum + (Number(r.created) || 0), 0)
+      const skipped = results.reduce((sum, r) => sum + (Number(r.skipped) || 0), 0)
+      const thumbnailsUpdated = results.reduce((sum, r) => sum + (Number(r.thumbnailsUpdated) || 0), 0)
+      return Response.json({
+        ok: pollRes.ok,
+        tenantId: auth.tenantId,
+        created,
+        skipped,
+        thumbnailsUpdated,
+        connectorsPolled: results.length,
+        message: pollJson.message || `Synced ${results.length} channel(s): ${created} new, ${skipped} existing.`,
+        results,
+      })
+    }
+
     if (action === 'configure') {
       const updated = await saveThumbnailEnhancerConfig(req.payload, auth.tenantId, {
         ...(body.overlayUrl !== undefined ? { overlayUrl: String(body.overlayUrl) } : {}),

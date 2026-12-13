@@ -168,7 +168,16 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
       )
     }
     const { tenantId: resolvedTenantId } = await resolveTenantFromHeaders()
-    const targetTenantId = url.searchParams.get('tenantId') || resolvedTenantId || 1
+    const rawTargetTenantId = url.searchParams.get('tenantId') || resolvedTenantId
+    const targetTenantId = rawTargetTenantId != null && String(rawTargetTenantId).trim() !== ''
+      ? Number(rawTargetTenantId)
+      : NaN
+    if (!Number.isFinite(targetTenantId) || targetTenantId <= 0) {
+      return Response.json(
+        { error: 'Could not determine target portal for YouTube connection. Open Settings from your portal domain.' },
+        { status: 400 },
+      )
+    }
     const allowed = await canManagePortal(req.payload, req.user, targetTenantId)
     if (!allowed) {
       return Response.json(

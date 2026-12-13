@@ -17,15 +17,22 @@ const STATUS_TABS = [
   { key: 'draft', label: 'Drafts' },
 ]
 
+const KIND_TABS = [
+  { key: 'all', label: 'All Types' },
+  { key: 'digest', label: 'Daily Digests / Précis' },
+  { key: 'video', label: 'Videos' },
+  { key: 'article', label: 'Articles' },
+] as const
+
 export default async function DashboardPostsPage({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>
-  searchParams: Promise<{ q?: string; status?: string; page?: string; limit?: string }>
+  searchParams: Promise<{ q?: string; status?: string; kind?: string; page?: string; limit?: string }>
 }) {
   const { locale } = await params
-  const { q = '', status = 'all', page: pageParam, limit: limitParam } = await searchParams
+  const { q = '', status = 'all', kind = 'all', page: pageParam, limit: limitParam } = await searchParams
   setRequestLocale(locale)
   await requirePortalManager()
 
@@ -38,6 +45,27 @@ export default async function DashboardPostsPage({
   if (status === 'published' || status === 'draft') and.push({ _status: { equals: status } })
   if (q.trim()) and.push({ title: { like: q.trim() } })
 
+  if (kind === 'digest') {
+    and.push({
+      or: [
+        { title: { like: 'Daily Précis' } },
+        { title: { like: 'Daily Precis' } },
+        { title: { like: 'Daily Digest' } },
+        { slug: { like: 'daily-precis' } },
+        { slug: { like: 'daily-digest' } },
+      ],
+    })
+  } else if (kind === 'video') {
+    and.push({
+      or: [
+        { sourceType: { equals: 'youtube' } },
+        { sourceUrl: { exists: true } },
+      ],
+    })
+  } else if (kind === 'article') {
+    and.push({ sourceType: { not_equals: 'youtube' } })
+  }
+
   const posts = await payload.find({
     collection: 'posts',
     where: { and },
@@ -47,7 +75,7 @@ export default async function DashboardPostsPage({
     sort: '-createdAt',
     overrideAccess: true,
   })
-  const hasFilter = !!(q || status !== 'all')
+  const hasFilter = !!(q || status !== 'all' || kind !== 'all')
 
   const statusColors: Record<string, string> = {
     published: 'bg-green-500 text-white',
@@ -74,7 +102,33 @@ export default async function DashboardPostsPage({
       </div>
 
       {(posts.totalDocs > 0 || hasFilter) && (
-        <ListControls searchPlaceholder="Search posts…" tabParam="status" tabs={STATUS_TABS} />
+        <>
+          <ListControls searchPlaceholder="Search posts…" tabParam="status" tabs={STATUS_TABS} />
+          <div className="mb-4 flex flex-wrap items-center gap-1.5">
+            {KIND_TABS.map((t) => {
+              const sp = new URLSearchParams()
+              if (q) sp.set('q', q)
+              if (status !== 'all') sp.set('status', status)
+              if (t.key !== 'all') sp.set('kind', t.key)
+              const qs = sp.toString()
+              const href = `${prefix}/dashboard/posts${qs ? `?${qs}` : ''}`
+              const active = kind === t.key
+              return (
+                <Link
+                  key={t.key}
+                  href={href}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-emerald-600 text-white'
+                      : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {t.label}
+                </Link>
+              )
+            })}
+          </div>
+        </>
       )}
 
       {posts.totalDocs === 0 && hasFilter ? (
