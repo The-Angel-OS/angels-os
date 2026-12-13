@@ -11,16 +11,24 @@ import type {
 
 export interface VideoHarvesterPanelProps {
   tenantId: number
+  initialProfileId?: string
 }
 
-export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({ tenantId }) => {
+export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
+  tenantId,
+  initialProfileId,
+}) => {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
   const [buildingFilter, setBuildingFilter] = useState(false)
   const [config, setConfig] = useState<HarvesterConfig | null>(null)
   const [profiles, setProfiles] = useState<HarvesterProfileSummary[]>([])
-  const [activeProfileId, setActiveProfileId] = useState<string>('default')
+  const [activeProfileId, setActiveProfileId] = useState<string>(initialProfileId || 'default')
+
+  useEffect(() => {
+    if (initialProfileId) setActiveProfileId(initialProfileId)
+  }, [initialProfileId])
   const [newDigestName, setNewDigestName] = useState('')
   const [creatingDigest, setCreatingDigest] = useState(false)
   const [receipt, setReceipt] = useState<HarvesterAuditReceipt | null>(null)

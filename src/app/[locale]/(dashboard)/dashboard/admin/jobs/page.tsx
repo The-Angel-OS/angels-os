@@ -6,7 +6,8 @@ import configPromise from '@payload-config'
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { getSettings } from '@/services/SettingService'
-import { getJobScope, mergeJobStates } from '@/utilities/scheduledJobs'
+import { buildDynamicJobView, getJobScope, mergeJobStates } from '@/utilities/scheduledJobs'
+import { loadDynamicJobInstances } from '@/endpoints/jobs-ops'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { getYouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import { JobsConsoleClient } from './JobsConsoleClient'
@@ -41,9 +42,14 @@ export default async function ScheduledJobsPage({
     { includePrivate: true },
   )
   const allJobs = mergeJobStates(saved)
-  const initialJobs = isPlatformAdmin
+  const builtInJobs = isPlatformAdmin
     ? allJobs
     : allJobs.filter((j) => getJobScope(j) !== 'platform')
+  const dynamicJobs =
+    tenantId != null
+      ? (await loadDynamicJobInstances(payload, tenantId)).map(buildDynamicJobView)
+      : []
+  const initialJobs = [...dynamicJobs, ...builtInJobs]
 
   // Surface live native Payload Jobs Queue telemetry (failed/queued rows in `payload-jobs`)
   let failedQueueCount = 0

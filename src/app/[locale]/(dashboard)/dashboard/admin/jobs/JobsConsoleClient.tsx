@@ -6,10 +6,12 @@ import type { YouTubeConnectionStatus } from '@/lib/youtube/youtubeOAuth'
 import {
   formatDurationMs,
   getJobScope,
+  JOB_PROCESSOR_TYPES,
   SCHEDULE_PRESETS,
   type JobCategory,
   type JobConfigFieldDef,
   type JobScope,
+  type ProcessorTypeId,
   type ScheduledJobView,
 } from '@/utilities/scheduledJobs'
 import { VideoHarvesterPanel } from '@/components/settings/VideoHarvesterPanel'
@@ -192,6 +194,12 @@ export function JobsConsoleClient({
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set())
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
   const [schedulingIds, setSchedulingIds] = useState<Set<string>>(new Set())
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set())
+  const [addOpen, setAddOpen] = useState(false)
+  const [newProcType, setNewProcType] = useState<ProcessorTypeId>('daily-digest')
+  const [newName, setNewName] = useState('')
+  const [newInterval, setNewInterval] = useState<number>(1440)
+  const [creating, setCreating] = useState(false)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   const youtubeOAuthHref = `/api/auth/google?youtube=1&redirect=${encodeURIComponent('/dashboard/admin/jobs')}${tenantId ? `&tenantId=${encodeURIComponent(String(tenantId))}` : ''}`
@@ -249,12 +257,77 @@ export function JobsConsoleClient({
     }
   }, [])
 
-  const openJobDetail = (job: ScheduledJobView) => {
+  const openJobDetail = (job: ScheduledJobView, initialTab: 'configure' | 'scheduler' = 'scheduler') => {
     setSelectedJobId(job.id)
     setCustomMinutes(String(job.effectiveIntervalMinutes))
-    setDetailTab('scheduler')
+    setDetailTab(initialTab)
     setHistory(null)
     void loadJobHistory(job.id)
+  }
+
+  const handleCreateAutomation = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const name = newName.trim()
+    if (!name) return
+    setCreating(true)
+    try {
+      const res = await fetch('/api/jobs-ops/instances', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          processorType: newProcType,
+          name,
+          intervalMinutes: newInterval,
+          ...(tenantId ? { tenantId } : {}),
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json?.ok || !json?.job) {
+        showToast('err', json?.message || `Create failed (HTTP ${res.status})`)
+        return
+      }
+      const created = json.job as ScheduledJobView
+      setJobs((prev) => [created, ...prev])
+      setNewName('')
+      setAddOpen(false)
+      showToast('ok', `Added "${created.name}" — configure its channels & filters now.`)
+      openJobDetail(created, 'configure')
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Network error')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleDeleteAutomation = async (job: ScheduledJobView) => {
+    if (!job.isDynamic) return
+    setDeletingIds((prev) => new Set(prev).add(job.id))
+    try {
+      const res = await fetch('/api/jobs-ops/instances', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'delete',
+          jobId: job.id,
+          ...(tenantId ? { tenantId } : {}),
+        }),
+      })
+      if (res.ok) {
+        setJobs((prev) => prev.filter((j) => j.id !== job.id))
+        if (selectedJobId === job.id) setSelectedJobId(null)
+        showToast('ok', `Removed "${job.name}"`)
+      } else {
+        const json = await res.json().catch(() => ({}))
+        showToast('err', json?.message || `Delete failed (HTTP ${res.status})`)
+      }
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(job.id)
+        return next
+      })
+    }
   }
 
   const showToast = (kind: 'ok' | 'err', text: string) => {
@@ -439,30 +512,109 @@ export function JobsConsoleClient({
         </div>
       </div>
 
-      {/* Scope Filter (Portal / Personal / Platform) */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {(
-          [
-            { key: 'all', label: 'All Scopes' },
-            { key: 'portal', label: 'Portal Automations' },
-            { key: 'user', label: 'Personal' },
-            ...(isPlatformAdmin ? [{ key: 'platform' as const, label: 'Platform Ops' }] : []),
-          ] as ReadonlyArray<{ key: 'all' | JobScope; label: string }>
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setScopeFilter(tab.key)}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-              scopeFilter === tab.key
-                ? 'bg-emerald-600 text-white'
-                : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Scope Filter (Portal / Personal / Platform) + Add Automation */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: 'all', label: 'All Scopes' },
+              { key: 'portal', label: 'Portal Automations' },
+              { key: 'user', label: 'Personal' },
+              ...(isPlatformAdmin ? [{ key: 'platform' as const, label: 'Platform Ops' }] : []),
+            ] as ReadonlyArray<{ key: 'all' | JobScope; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setScopeFilter(tab.key)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                scopeFilter === tab.key
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setAddOpen((v) => !v)}
+          className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
+        >
+          {addOpen ? 'Cancel' : '+ Add Automation'}
+        </button>
       </div>
+
+      {/* Processor-Pattern Add Automation Form */}
+      {addOpen && (
+        <form
+          onSubmit={(e) => void handleCreateAutomation(e)}
+          className="rounded-lg border border-primary/40 bg-card p-4 space-y-3"
+        >
+          <div className="text-xs font-semibold text-foreground">
+            Add Scheduled Automation (Processor Pattern)
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1 text-xs">
+              <label className="block font-medium text-muted-foreground">Processor Type</label>
+              <select
+                value={newProcType}
+                onChange={(e) => {
+                  const pt = e.target.value as ProcessorTypeId
+                  setNewProcType(pt)
+                  const def = JOB_PROCESSOR_TYPES.find((p) => p.processorType === pt)
+                  if (def) setNewInterval(def.defaultIntervalMinutes)
+                }}
+                className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+              >
+                {JOB_PROCESSOR_TYPES.map((p) => (
+                  <option key={p.processorType} value={p.processorType}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1 text-xs">
+              <label className="block font-medium text-muted-foreground">Automation Name</label>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Paranormal Digest, Liked Videos"
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+              />
+            </div>
+            <div className="space-y-1 text-xs">
+              <label className="block font-medium text-muted-foreground">Schedule</label>
+              <select
+                value={String(newInterval)}
+                onChange={(e) => setNewInterval(Number(e.target.value))}
+                className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+              >
+                {SCHEDULE_PRESETS.map((p) => (
+                  <option key={p.id} value={String(p.intervalMinutes)}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] text-muted-foreground">
+              {JOB_PROCESSOR_TYPES.find((p) => p.processorType === newProcType)?.description}
+            </p>
+            <button
+              type="submit"
+              disabled={creating || !newName.trim()}
+              className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {creating ? 'Creating…' : 'Create & Configure →'}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Category Filter */}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -604,11 +756,22 @@ export function JobsConsoleClient({
                   </button>
                   <button
                     type="button"
-                    onClick={() => openJobDetail(job)}
+                    onClick={() => openJobDetail(job, job.configSpec ? 'configure' : 'scheduler')}
                     className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
                   >
-                    Logs &amp; Details
+                    {job.configSpec ? '⚙ Configure' : 'Logs & Details'}
                   </button>
+                  {job.isDynamic && (
+                    <button
+                      type="button"
+                      disabled={deletingIds.has(job.id)}
+                      onClick={() => void handleDeleteAutomation(job)}
+                      className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:opacity-50"
+                      title="Delete this custom automation"
+                    >
+                      {deletingIds.has(job.id) ? '…' : 'Delete'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={isRunning}
@@ -824,7 +987,10 @@ export function JobsConsoleClient({
               {detailTab === 'configure' && selectedJob.configSpec ? (
                 selectedJob.configSpec.mode === 'custom' &&
                 selectedJob.configSpec.customPanel === 'video-harvester' ? (
-                  <VideoHarvesterPanel tenantId={Number(tenantId || 1)} />
+                  <VideoHarvesterPanel
+                    tenantId={Number(tenantId || 1)}
+                    initialProfileId={selectedJob.profileId}
+                  />
                 ) : (
                   <GenericJobConfigForm
                     jobId={selectedJob.id}

@@ -10,6 +10,81 @@
 export type JobCategory = 'content' | 'comms' | 'ops' | 'commerce'
 export type JobScope = 'platform' | 'portal' | 'user'
 export type JobRunStatus = 'idle' | 'ok' | 'error'
+export type ProcessorTypeId = 'daily-digest' | 'liked-videos-harvest' | 'youtube-channel-sync'
+
+export interface JobProcessorDef {
+  processorType: ProcessorTypeId
+  label: string
+  description: string
+  category: JobCategory
+  scope: JobScope
+  multiInstance: boolean
+  defaultIntervalMinutes: number
+  customPanel: 'video-harvester'
+}
+
+export interface DynamicScheduledJobInstance {
+  id: string
+  processorType: ProcessorTypeId
+  name: string
+  description: string
+  scope: JobScope
+  tenantId: number
+  profileId: string
+  enabled: boolean
+  intervalMinutes: number | null
+  lastRunAt: string | null
+  lastStatus: JobRunStatus
+  lastDurationMs: number | null
+  lastSummary: string | null
+  runCount: number
+  lastRunBy: string | null
+  createdAt: string
+}
+
+export const JOB_PROCESSOR_TYPES: readonly JobProcessorDef[] = [
+  {
+    processorType: 'daily-digest',
+    label: 'Daily Digest Harvester',
+    description:
+      'AI-filtered YouTube channels & topic queries refined into a Daily Digest post, searchable transcripts, and category card feed.',
+    category: 'content',
+    scope: 'portal',
+    multiInstance: true,
+    defaultIntervalMinutes: 1440,
+    customPanel: 'video-harvester',
+  },
+  {
+    processorType: 'liked-videos-harvest',
+    label: 'Liked Videos & Queue Digest',
+    description:
+      'Refines your YouTube Liked Videos (myRating=like) & Queue playlist into daily summaries, trend metrics, and clip pointers.',
+    category: 'content',
+    scope: 'user',
+    multiInstance: true,
+    defaultIntervalMinutes: 1440,
+    customPanel: 'video-harvester',
+  },
+  {
+    processorType: 'youtube-channel-sync',
+    label: 'YouTube Channel Feed',
+    description:
+      'Dedicated channel feed mirroring uploads into a target Posts category with optional AI title & thumbnail overlay write-back.',
+    category: 'content',
+    scope: 'portal',
+    multiInstance: true,
+    defaultIntervalMinutes: 720,
+    customPanel: 'video-harvester',
+  },
+] as const
+
+export function getJobProcessorDef(type: string): JobProcessorDef | undefined {
+  return JOB_PROCESSOR_TYPES.find((p) => p.processorType === type)
+}
+
+export function isDynamicJobId(jobId: string): boolean {
+  return jobId.startsWith('inst:')
+}
 
 export interface SchedulePreset {
   id: string
@@ -81,6 +156,10 @@ export interface ScheduledJobState {
 export interface ScheduledJobView extends ScheduledJobDef, ScheduledJobState {
   effectiveIntervalMinutes: number
   isCustomSchedule: boolean
+  /** True for user/portal-added dynamic processor instances (can be deleted). */
+  isDynamic?: boolean
+  processorType?: ProcessorTypeId
+  profileId?: string
 }
 
 export function getJobScope(def: Pick<ScheduledJobDef, 'scope'>): JobScope {
@@ -516,6 +595,39 @@ export function mergeJobStates(
   registry: readonly ScheduledJobDef[] = SCHEDULED_JOBS_REGISTRY,
 ): ScheduledJobView[] {
   return registry.map((def) => buildJobView(def, parseJobState(savedSettings[`job:${def.id}`], def)))
+}
+
+export function buildDynamicJobView(inst: DynamicScheduledJobInstance): ScheduledJobView {
+  const proc = getJobProcessorDef(inst.processorType) || JOB_PROCESSOR_TYPES[0]!
+  const effectiveIntervalMinutes = inst.intervalMinutes ?? proc.defaultIntervalMinutes
+  const isCustomSchedule =
+    inst.intervalMinutes !== null && inst.intervalMinutes !== proc.defaultIntervalMinutes
+  return {
+    id: inst.id,
+    name: inst.name,
+    description: inst.description || proc.description,
+    category: proc.category,
+    scope: inst.scope || proc.scope,
+    scheduleLabel: formatIntervalLabel(effectiveIntervalMinutes),
+    defaultIntervalMinutes: proc.defaultIntervalMinutes,
+    endpointPath: `/api/harvester-ops/run?profileId=${encodeURIComponent(inst.profileId)}`,
+    method: 'POST',
+    defaultEnabled: true,
+    configSpec: { mode: 'custom', customPanel: proc.customPanel },
+    enabled: inst.enabled,
+    intervalMinutes: inst.intervalMinutes,
+    lastRunAt: inst.lastRunAt,
+    lastStatus: inst.lastStatus,
+    lastDurationMs: inst.lastDurationMs,
+    lastSummary: inst.lastSummary,
+    runCount: inst.runCount,
+    lastRunBy: inst.lastRunBy,
+    effectiveIntervalMinutes,
+    isCustomSchedule,
+    isDynamic: true,
+    processorType: inst.processorType,
+    profileId: inst.profileId,
+  }
 }
 
 export function formatDurationMs(ms: number | null | undefined): string {

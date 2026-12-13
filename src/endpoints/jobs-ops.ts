@@ -1,17 +1,28 @@
 import type { PayloadHandler, PayloadRequest } from 'payload'
 
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
-import { getSetting, getSettings, setSetting } from '@/services/SettingService'
+import { canManagePortal } from '@/utilities/canManagePortal'
+import { getJsonSetting, getSetting, getSettings, setJsonSetting, setSetting } from '@/services/SettingService'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import {
+  buildDynamicJobView,
   buildJobView,
+  getJobProcessorDef,
+  getJobScope,
   getScheduledJobDef,
+  isDynamicJobId,
   mergeJobStates,
   parseJobState,
   resolveIntervalMinutes,
   summarizeJobResponse,
+  type DynamicScheduledJobInstance,
   type ScheduledJobState,
 } from '@/utilities/scheduledJobs'
+import {
+  runVideoHarvesterForTenant,
+  sanitizeHarvesterProfileId,
+  saveHarvesterConfig,
+} from '@/lib/youtube/videoHarvester'
 
 import { sequenceTickHandler } from '@/endpoints/sequence-tick'
 import { youtubePollHandler } from '@/endpoints/youtube-poll'
@@ -57,6 +68,56 @@ const JOB_HANDLERS: Record<string, PayloadHandler> = {
 }
 
 const JOBS_SCOPE = { entityName: 'ScheduledJobs', entityId: 'global' }
+const DYNAMIC_INSTANCES_ENTITY = 'ScheduledJobs'
+const DYNAMIC_INSTANCES_ID = 'instances'
+const DYNAMIC_INSTANCES_KEY = 'list'
+
+export async function loadDynamicJobInstances(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any,
+  tenantId: number | string,
+): Promise<DynamicScheduledJobInstance[]> {
+  try {
+    const list = await getJsonSetting<DynamicScheduledJobInstance[]>(
+      payload,
+      { entityName: DYNAMIC_INSTANCES_ENTITY, entityId: DYNAMIC_INSTANCES_ID, tenantId: Number(tenantId) },
+      DYNAMIC_INSTANCES_KEY,
+    )
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+async function saveDynamicJobInstances(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any,
+  tenantId: number | string,
+  list: DynamicScheduledJobInstance[],
+): Promise<void> {
+  await setJsonSetting(
+    payload,
+    { entityName: DYNAMIC_INSTANCES_ENTITY, entityId: DYNAMIC_INSTANCES_ID, tenantId: Number(tenantId) },
+    DYNAMIC_INSTANCES_KEY,
+    list,
+    { isPrivate: false },
+  )
+}
+
+async function requirePortalOrAdmin(
+  req: PayloadRequest,
+  tenantId: number | string,
+): Promise<Response | null> {
+  if (!req.user?.id) {
+    return Response.json({ message: 'Authentication required.' }, { status: 401 })
+  }
+  if (checkRole(ADMIN_ROLES, req.user)) return null
+  const allowed = await canManagePortal(req.payload, req.user, tenantId)
+  if (!allowed) {
+    return Response.json({ message: 'Portal manager permission required.' }, { status: 403 })
+  }
+  return null
+}
 
 async function resolveScopeTenantId(req: PayloadRequest): Promise<number | string> {
   const { tenantId } = await resolveTenantFromHeaders()
@@ -82,18 +143,117 @@ function requirePlatformAdmin(req: PayloadRequest): Response | null {
 }
 
 export const jobsStatusHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
+  const tenantId = await resolveScopeTenantId(req)
+  const denied = await requirePortalOrAdmin(req, tenantId)
   if (denied) return denied
 
+  const isPlatformAdmin = Boolean(req.user && checkRole(ADMIN_ROLES, req.user))
   const saved = await getSettings(req.payload, JOBS_SCOPE, { includePrivate: true })
-  const jobs = mergeJobStates(saved)
-  return Response.json({ ok: true, jobs })
+  const builtIn = mergeJobStates(saved).filter((j) => isPlatformAdmin || getJobScope(j) !== 'platform')
+  const dynamic = (await loadDynamicJobInstances(req.payload, tenantId)).map(buildDynamicJobView)
+  return Response.json({ ok: true, jobs: [...dynamic, ...builtIn] })
+}
+
+/**
+ * POST /api/jobs-ops/instances — Create or delete a dynamic processor instance
+ * (e.g., multiple Daily Digests, Liked Videos Harvester, or YouTube Channel Feeds).
+ */
+export const jobsInstancesHandler: PayloadHandler = async (req: PayloadRequest) => {
+  let body: Record<string, unknown> = {}
+  try {
+    body = ((await req.json?.()) as Record<string, unknown>) || {}
+  } catch {
+    return Response.json({ message: 'Invalid JSON body.' }, { status: 400 })
+  }
+
+  const tenantId =
+    body.tenantId != null && /^\d+$/.test(String(body.tenantId))
+      ? Number(body.tenantId)
+      : Number(await resolveScopeTenantId(req))
+  const denied = await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
+
+  const action = String(body.action || 'create').trim().toLowerCase()
+  const list = await loadDynamicJobInstances(req.payload, tenantId)
+
+  if (action === 'delete') {
+    const jobId = String(body.jobId || '').trim()
+    if (!jobId || !isDynamicJobId(jobId)) {
+      return Response.json({ message: 'Valid dynamic jobId required.' }, { status: 400 })
+    }
+    const next = list.filter((i) => i.id !== jobId)
+    await saveDynamicJobInstances(req.payload, tenantId, next)
+    return Response.json({ ok: true, deletedId: jobId })
+  }
+
+  // Create new processor instance
+  const processorTypeRaw = String(body.processorType || 'daily-digest').trim()
+  const proc = getJobProcessorDef(processorTypeRaw)
+  if (!proc) {
+    return Response.json({ message: `Unknown processorType: ${processorTypeRaw}` }, { status: 400 })
+  }
+
+  const name = String(body.name || '').trim()
+  if (!name) {
+    return Response.json({ message: 'Automation name is required.' }, { status: 400 })
+  }
+
+  const baseSlug = sanitizeHarvesterProfileId(name)
+  const uniqueSlug =
+    baseSlug === 'default' || list.some((i) => i.profileId === baseSlug)
+      ? `${baseSlug}-${Date.now().toString(36).slice(-4)}`
+      : baseSlug
+
+  const resolvedInterval = resolveIntervalMinutes({
+    preset: body.preset,
+    intervalMinutes: body.intervalMinutes,
+  })
+  const intervalMinutes =
+    resolvedInterval && resolvedInterval > 0 ? resolvedInterval : proc.defaultIntervalMinutes
+
+  const instance: DynamicScheduledJobInstance = {
+    id: `inst:${proc.processorType}:${uniqueSlug}`,
+    processorType: proc.processorType,
+    name,
+    description:
+      typeof body.description === 'string' && body.description.trim()
+        ? body.description.trim()
+        : proc.description,
+    scope: proc.scope,
+    tenantId,
+    profileId: uniqueSlug,
+    enabled: true,
+    intervalMinutes,
+    lastRunAt: null,
+    lastStatus: 'idle',
+    lastDurationMs: null,
+    lastSummary: null,
+    runCount: 0,
+    lastRunBy: null,
+    createdAt: new Date().toISOString(),
+  }
+
+  // Seed matching Harvester profile so ⚙ Configure opens pre-populated
+  await saveHarvesterConfig(
+    req.payload,
+    tenantId,
+    {
+      profileId: uniqueSlug,
+      profileName: name,
+      enabled: true,
+      precisCategoryName: name,
+      includeLikedVideos: proc.processorType === 'liked-videos-harvest',
+      channels: [],
+      searchQueries: [],
+    },
+    uniqueSlug,
+  )
+
+  await saveDynamicJobInstances(req.payload, tenantId, [instance, ...list])
+  return Response.json({ ok: true, job: buildDynamicJobView(instance) })
 }
 
 export const jobsToggleHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
   let body: Record<string, unknown> = {}
   try {
     body = ((await req.json?.()) as Record<string, unknown>) || {}
@@ -102,15 +262,32 @@ export const jobsToggleHandler: PayloadHandler = async (req: PayloadRequest) => 
   }
 
   const jobId = String(body.jobId || '').trim()
-  const def = getScheduledJobDef(jobId)
-  if (!def) {
-    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
-  }
   if (typeof body.enabled !== 'boolean') {
     return Response.json({ message: '`enabled` must be a boolean.' }, { status: 400 })
   }
 
   const tenantId = await resolveScopeTenantId(req)
+  if (isDynamicJobId(jobId)) {
+    const denied = await requirePortalOrAdmin(req, tenantId)
+    if (denied) return denied
+    const list = await loadDynamicJobInstances(req.payload, tenantId)
+    const idx = list.findIndex((i) => i.id === jobId)
+    if (idx < 0) return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+    list[idx] = { ...list[idx]!, enabled: body.enabled }
+    await saveDynamicJobInstances(req.payload, tenantId, list)
+    return Response.json({ ok: true, job: buildDynamicJobView(list[idx]!) })
+  }
+
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
+
   const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
   const current = parseJobState(raw, def)
   const next: ScheduledJobState = { ...current, enabled: body.enabled }
@@ -127,9 +304,6 @@ export const jobsToggleHandler: PayloadHandler = async (req: PayloadRequest) => 
 }
 
 export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
   let body: Record<string, unknown> = {}
   try {
     body = ((await req.json?.()) as Record<string, unknown>) || {}
@@ -138,11 +312,6 @@ export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) =
   }
 
   const jobId = String(body.jobId || '').trim()
-  const def = getScheduledJobDef(jobId)
-  if (!def) {
-    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
-  }
-
   const resolved = resolveIntervalMinutes({
     preset: body.preset,
     intervalMinutes: body.intervalMinutes,
@@ -155,6 +324,27 @@ export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) =
   }
 
   const tenantId = await resolveScopeTenantId(req)
+  if (isDynamicJobId(jobId)) {
+    const denied = await requirePortalOrAdmin(req, tenantId)
+    if (denied) return denied
+    const list = await loadDynamicJobInstances(req.payload, tenantId)
+    const idx = list.findIndex((i) => i.id === jobId)
+    if (idx < 0) return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+    list[idx] = { ...list[idx]!, intervalMinutes: resolved === 0 ? null : resolved }
+    await saveDynamicJobInstances(req.payload, tenantId, list)
+    return Response.json({ ok: true, job: buildDynamicJobView(list[idx]!) })
+  }
+
+  const def = getScheduledJobDef(jobId)
+  if (!def) {
+    return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+  }
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
+
   const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
   const current = parseJobState(raw, def)
   const next: ScheduledJobState = {
@@ -174,9 +364,6 @@ export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) =
 }
 
 export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
   let body: Record<string, unknown> = {}
   try {
     body = ((await req.json?.()) as Record<string, unknown>) || {}
@@ -185,11 +372,52 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
   }
 
   const jobId = String(body.jobId || '').trim()
+  const tenantId = await resolveScopeTenantId(req)
+
+  if (isDynamicJobId(jobId)) {
+    const denied = await requirePortalOrAdmin(req, tenantId)
+    if (denied) return denied
+    const list = await loadDynamicJobInstances(req.payload, tenantId)
+    const idx = list.findIndex((i) => i.id === jobId)
+    if (idx < 0) return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+    const inst = list[idx]!
+    const startedAt = Date.now()
+    let status: 'ok' | 'error' = 'ok'
+    let summary = ''
+    try {
+      const receipt = await runVideoHarvesterForTenant(req.payload, Number(tenantId), {
+        trigger: 'manual',
+      })
+      status = receipt.status === 'FAILED' ? 'error' : 'ok'
+      summary = receipt.summary || `Created ${receipt.createdPosts} posts (${receipt.status})`
+    } catch (err) {
+      status = 'error'
+      summary = err instanceof Error ? err.message.slice(0, 240) : 'Dynamic processor execution failed'
+    }
+    const updated: DynamicScheduledJobInstance = {
+      ...inst,
+      lastRunAt: new Date().toISOString(),
+      lastStatus: status,
+      lastDurationMs: Date.now() - startedAt,
+      lastSummary: summary,
+      runCount: inst.runCount + 1,
+      lastRunBy: (req.user as { email?: string })?.email || String(req.user?.id || 'manager'),
+    }
+    list[idx] = updated
+    await saveDynamicJobInstances(req.payload, tenantId, list)
+    return Response.json({ ok: status === 'ok', job: buildDynamicJobView(updated) })
+  }
+
   const def = getScheduledJobDef(jobId)
   const handler = JOB_HANDLERS[jobId]
   if (!def || !handler) {
     return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
   }
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
 
   const startedAt = Date.now()
   let status: 'ok' | 'error' = 'ok'
