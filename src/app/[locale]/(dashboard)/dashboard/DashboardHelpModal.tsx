@@ -97,10 +97,11 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
           aria-labelledby="dashboard-help-title"
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border shadow-2xl text-slate-100"
             style={{
-              background: 'var(--lcars-panel-bg, #0f172a)',
-              borderColor: 'rgba(245, 166, 35, 0.35)',
+              background: '#0f172a',
+              borderColor: 'rgba(245, 166, 35, 0.45)',
+              color: '#f1f5f9',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -121,7 +122,7 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
                 </span>
                 <h2
                   id="dashboard-help-title"
-                  className="truncate text-sm font-semibold text-foreground"
+                  className="truncate text-sm font-semibold text-slate-100"
                 >
                   {entry.title}
                 </h2>
@@ -130,19 +131,19 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
                 type="button"
                 onClick={dismiss}
                 aria-label="Close help"
-                className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
               >
                 ✕
               </button>
             </div>
 
             {/* Body */}
-            <div className="max-h-[70vh] overflow-y-auto px-5 py-4 space-y-4 text-sm">
+            <div className="max-h-[70vh] overflow-y-auto px-5 py-4 space-y-4 text-sm text-slate-200">
               <div>
                 <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-400">
                   What is this?
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-foreground/90">
+                <p className="mt-1 text-xs leading-relaxed text-slate-100">
                   {cleanMarkdownInline(entry.summary)}
                 </p>
               </div>
@@ -152,7 +153,7 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
                   <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">
                     What you can do here
                   </div>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground">
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-300">
                     {entry.capabilities.slice(0, 5).map((cap) => (
                       <li key={cap}>{cleanMarkdownInline(cap)}</li>
                     ))}
@@ -161,20 +162,20 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
               )}
 
               <div
-                className="rounded-lg border p-3 text-xs leading-relaxed"
+                className="rounded-lg border p-3 text-xs leading-relaxed text-slate-200"
                 style={{
-                  borderColor: 'rgba(56, 189, 248, 0.28)',
-                  background: 'rgba(56, 189, 248, 0.08)',
+                  borderColor: 'rgba(56, 189, 248, 0.35)',
+                  background: 'rgba(56, 189, 248, 0.12)',
                 }}
               >
-                <span className="font-semibold text-sky-400">Pro Tip:</span> You can also ask{' '}
-                <strong>LEO</strong> directly in chat — LEO sees your active screen and can run
-                most actions here conversationally.
+                <span className="font-semibold text-sky-300">Pro Tip:</span> You can also ask{' '}
+                <strong className="text-white">LEO</strong> directly in chat — LEO sees your active
+                screen and can run most actions here conversationally.
               </div>
             </div>
 
             {/* Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/80 px-5 py-3">
               <Link
                 href={`${prefix}/dashboard/learn`}
                 onClick={dismiss}
