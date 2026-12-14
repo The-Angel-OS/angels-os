@@ -72,6 +72,15 @@ const DYNAMIC_INSTANCES_ENTITY = 'ScheduledJobs'
 const DYNAMIC_INSTANCES_ID = 'instances'
 const DYNAMIC_INSTANCES_KEY = 'list'
 
+function getJobStorageScope(
+  def: { id: string; scope?: 'platform' | 'portal' | 'user' },
+  tenantId: number | string,
+): { entityName: string; entityId: string; tenantId?: number } {
+  return getJobScope(def) === 'platform'
+    ? JOBS_SCOPE
+    : { entityName: 'ScheduledJobs', entityId: 'portal', tenantId: Number(tenantId) }
+}
+
 export async function loadDynamicJobInstances(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: any,
@@ -149,7 +158,32 @@ export const jobsStatusHandler: PayloadHandler = async (req: PayloadRequest) => 
 
   const isPlatformAdmin = Boolean(req.user && checkRole(ADMIN_ROLES, req.user))
   const saved = await getSettings(req.payload, JOBS_SCOPE, { includePrivate: true })
-  const builtIn = mergeJobStates(saved).filter((j) => isPlatformAdmin || getJobScope(j) !== 'platform')
+  const portalSaved: Record<string, string> = await getSettings(
+    req.payload,
+    { entityName: 'ScheduledJobs', entityId: 'portal', tenantId: Number(tenantId) },
+    { includePrivate: true },
+  ).catch(() => ({} as Record<string, string>))
+  const builtIn = mergeJobStates(saved)
+    .filter((j) => isPlatformAdmin || getJobScope(j) !== 'platform')
+    .map((j) => {
+      if (getJobScope(j) === 'platform') return j
+      const rawPortal = portalSaved[`job:${j.id}`]
+      if (rawPortal) {
+        try {
+          return { ...j, ...(JSON.parse(rawPortal) as Partial<typeof j>) }
+        } catch {
+          /* ignore */
+        }
+      }
+      return {
+        ...j,
+        lastRunAt: null,
+        lastStatus: 'idle' as const,
+        lastDurationMs: null,
+        lastSummary: null,
+        runCount: 0,
+      }
+    })
   const dynamic = (await loadDynamicJobInstances(req.payload, tenantId)).map(buildDynamicJobView)
   return Response.json({ ok: true, jobs: [...dynamic, ...builtIn] })
 }
@@ -234,6 +268,7 @@ export const jobsInstancesHandler: PayloadHandler = async (req: PayloadRequest) 
   }
 
   // Seed matching Harvester profile so ⚙ Configure opens pre-populated
+  const isLikedProc = proc.processorType === 'liked-videos-harvest'
   await saveHarvesterConfig(
     req.payload,
     tenantId,
@@ -242,7 +277,8 @@ export const jobsInstancesHandler: PayloadHandler = async (req: PayloadRequest) 
       profileName: name,
       enabled: true,
       precisCategoryName: name,
-      includeLikedVideos: proc.processorType === 'liked-videos-harvest',
+      sourceMode: isLikedProc ? 'liked' : 'channels',
+      includeLikedVideos: isLikedProc,
       channels: [],
       searchQueries: [],
     },
@@ -288,13 +324,14 @@ export const jobsToggleHandler: PayloadHandler = async (req: PayloadRequest) => 
       : await requirePortalOrAdmin(req, tenantId)
   if (denied) return denied
 
-  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const storageScope = getJobStorageScope(def, tenantId)
+  const raw = await getSetting(req.payload, storageScope, `job:${def.id}`)
   const current = parseJobState(raw, def)
   const next: ScheduledJobState = { ...current, enabled: body.enabled }
 
   await setSetting(
     req.payload,
-    { ...JOBS_SCOPE, tenantId },
+    storageScope,
     `job:${def.id}`,
     JSON.stringify(next),
     { isPrivate: true },
@@ -345,7 +382,8 @@ export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) =
       : await requirePortalOrAdmin(req, tenantId)
   if (denied) return denied
 
-  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const storageScope = getJobStorageScope(def, tenantId)
+  const raw = await getSetting(req.payload, storageScope, `job:${def.id}`)
   const current = parseJobState(raw, def)
   const next: ScheduledJobState = {
     ...current,
@@ -354,7 +392,7 @@ export const jobsScheduleHandler: PayloadHandler = async (req: PayloadRequest) =
 
   await setSetting(
     req.payload,
-    { ...JOBS_SCOPE, tenantId },
+    storageScope,
     `job:${def.id}`,
     JSON.stringify(next),
     { isPrivate: true },
@@ -411,7 +449,7 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
 
   const def = getScheduledJobDef(jobId)
   const handler = JOB_HANDLERS[jobId]
-  if (!def || !handler) {
+  if (!def || (!handler && jobId !== 'video-harvester')) {
     return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
   }
   const denied =
@@ -424,36 +462,59 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
   let status: 'ok' | 'error' = 'ok'
   let summary = ''
 
-  try {
-    const cronSecret = process.env.CRON_SECRET || ''
-    const headers = new Headers(req.headers)
-    if (cronSecret) {
-      headers.set('authorization', `Bearer ${cronSecret}`)
-      headers.set('x-cron-secret', cronSecret)
+  if (jobId === 'video-harvester') {
+    try {
+      const profileId =
+        typeof body.profileId === 'string' && body.profileId.trim() ? body.profileId.trim() : undefined
+      const receipt = await runVideoHarvesterForTenant(req.payload, Number(tenantId), {
+        manual: true,
+        profileId,
+      })
+      status = receipt.status === 'FAILED' ? 'error' : 'ok'
+      summary = receipt.summary || `Harvest ${receipt.status}: +${receipt.createdPosts} posts`
+    } catch (err) {
+      status = 'error'
+      summary = err instanceof Error ? err.message.slice(0, 240) : 'Harvester execution failed'
     }
-    const baseUrl = req.url ? new URL(req.url).origin : 'http://localhost'
-    const syntheticUrl = new URL(def.endpointPath, baseUrl)
-    if (cronSecret) syntheticUrl.searchParams.set('key', cronSecret)
+  } else if (handler) {
+    try {
+      const cronSecret = process.env.CRON_SECRET || ''
+      const headers = new Headers(req.headers)
+      if (cronSecret) {
+        headers.set('authorization', `Bearer ${cronSecret}`)
+        headers.set('x-cron-secret', cronSecret)
+      }
+      const baseUrl = req.url ? new URL(req.url).origin : 'http://localhost'
+      const syntheticUrl = new URL(def.endpointPath, baseUrl)
+      if (cronSecret) syntheticUrl.searchParams.set('key', cronSecret)
 
-    const syntheticReq = {
-      ...req,
-      url: syntheticUrl.toString(),
-      method: def.method,
-      headers,
-      json: async () => ({}),
-    } as PayloadRequest
+      const syntheticReq = {
+        payload: req.payload,
+        user: req.user,
+        context: req.context,
+        i18n: req.i18n,
+        t: req.t,
+        locale: req.locale,
+        fallbackLocale: req.fallbackLocale,
+        url: syntheticUrl.toString(),
+        method: def.method,
+        headers,
+        json: async () => ({}),
+      } as unknown as PayloadRequest
 
-    const res = await handler(syntheticReq)
-    const text = await res.text().catch(() => '')
-    status = res.ok ? 'ok' : 'error'
-    summary = summarizeJobResponse(res.status, text)
-  } catch (err) {
-    status = 'error'
-    summary = err instanceof Error ? err.message.slice(0, 240) : 'Unhandled job execution error'
+      const res = await handler(syntheticReq)
+      const text = await res.text().catch(() => '')
+      status = res.ok ? 'ok' : 'error'
+      summary = summarizeJobResponse(res.status, text)
+    } catch (err) {
+      status = 'error'
+      summary = err instanceof Error ? err.message.slice(0, 240) : 'Unhandled job execution error'
+    }
   }
 
   const durationMs = Date.now() - startedAt
-  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const storageScope = getJobStorageScope(def, tenantId)
+  const raw = await getSetting(req.payload, storageScope, `job:${def.id}`)
   const current = parseJobState(raw, def)
 
   const next: ScheduledJobState = {
@@ -468,7 +529,7 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
 
   await setSetting(
     req.payload,
-    { ...JOBS_SCOPE, tenantId },
+    storageScope,
     `job:${def.id}`,
     JSON.stringify(next),
     { isPrivate: true },
@@ -488,18 +549,40 @@ const JOB_ID_TO_CRON_SLUGS: Record<string, string[]> = {
  * and `payload-jobs` queue runs for a single scheduled task.
  */
 export const jobsHistoryHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
+  const tenantId = await resolveScopeTenantId(req)
   const url = new URL(req.url || '', 'http://localhost')
   const jobId = String(url.searchParams.get('jobId') || '').trim()
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '35', 10) || 35, 5), 100)
+
+  if (isDynamicJobId(jobId)) {
+    const denied = await requirePortalOrAdmin(req, tenantId)
+    if (denied) return denied
+    const list = await loadDynamicJobInstances(req.payload, tenantId)
+    const inst = list.find((i) => i.id === jobId)
+    if (!inst) {
+      return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
+    }
+    return Response.json({
+      ok: true,
+      job: buildDynamicJobView(inst),
+      schedulerMessages: [],
+      errorLogs: [],
+      payloadJobs: [],
+    })
+  }
+
   const def = getScheduledJobDef(jobId)
   if (!def) {
     return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
   }
-  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '35', 10) || 35, 5), 100)
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
 
-  const raw = await getSetting(req.payload, JOBS_SCOPE, `job:${def.id}`)
+  const storageScope = getJobStorageScope(def, tenantId)
+  const raw = await getSetting(req.payload, storageScope, `job:${def.id}`)
   const job = buildJobView(def, parseJobState(raw, def))
 
   const slugAliases = JOB_ID_TO_CRON_SLUGS[def.id] || [def.id]

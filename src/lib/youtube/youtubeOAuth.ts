@@ -278,44 +278,47 @@ export async function fetchLikedYouTubeVideos(
   opts?: { accountKey?: string | null; maxResults?: number },
 ): Promise<LikedYouTubeVideoItem[]> {
   const token = await getValidYouTubeAccessToken(payload, tenantId, opts?.accountKey)
-  if (!token) return []
-  const max = Math.max(1, Math.min(50, opts?.maxResults ?? 25))
-  try {
-    const res = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=${max}`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(12_000),
-      },
+  if (!token) {
+    throw new Error(
+      `No connected YouTube OAuth token for account "${opts?.accountKey || 'default'}" on this portal.`,
     )
-    if (!res.ok) return []
-    const json = (await res.json()) as {
-      items?: Array<{
-        id?: string
-        snippet?: {
-          title?: string
-          description?: string
-          channelId?: string
-          channelTitle?: string
-          publishedAt?: string
-        }
-        contentDetails?: { duration?: string }
-      }>
-    }
-    return (json.items || [])
-      .filter((it) => Boolean(it?.id))
-      .map((it) => ({
-        videoId: String(it.id),
-        title: String(it.snippet?.title || 'Untitled Video'),
-        description: String(it.snippet?.description || ''),
-        channelId: String(it.snippet?.channelId || ''),
-        channelTitle: String(it.snippet?.channelTitle || ''),
-        publishedAt: String(it.snippet?.publishedAt || new Date().toISOString()),
-        isoDuration: it.contentDetails?.duration,
-      }))
-  } catch {
-    return []
   }
+  const max = Math.max(1, Math.min(50, opts?.maxResults ?? 50))
+  const res = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=${max}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    },
+  )
+  if (!res.ok) {
+    const errTxt = await res.text().catch(() => '')
+    throw new Error(`YouTube videos.list(myRating=like) HTTP ${res.status}: ${errTxt.slice(0, 180)}`)
+  }
+  const json = (await res.json()) as {
+    items?: Array<{
+      id?: string
+      snippet?: {
+        title?: string
+        description?: string
+        channelId?: string
+        channelTitle?: string
+        publishedAt?: string
+      }
+      contentDetails?: { duration?: string }
+    }>
+  }
+  return (json.items || [])
+    .filter((it) => Boolean(it?.id))
+    .map((it) => ({
+      videoId: String(it.id),
+      title: String(it.snippet?.title || 'Untitled Video'),
+      description: String(it.snippet?.description || ''),
+      channelId: String(it.snippet?.channelId || ''),
+      channelTitle: String(it.snippet?.channelTitle || ''),
+      publishedAt: String(it.snippet?.publishedAt || new Date().toISOString()),
+      isoDuration: it.contentDetails?.duration,
+    }))
 }
 
 /**

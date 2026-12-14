@@ -98,21 +98,29 @@ export interface HarvesterChannelSource {
   category?: string
 }
 
+export type HarvesterSourceMode = 'liked' | 'channels'
+
 export interface HarvesterConfig {
   /** Named digest instance ID ('default' for primary, or e.g. 'paranormal', 'creators', 'liked-queue'). */
   profileId?: string
   /** Display name for this Daily Digest instance (e.g. 'UAP Digest', 'Liked & Queue Digest'). */
   profileName?: string
   enabled: boolean
+  /**
+   * Exclusive source mode:
+   * - `'liked'`: Curated Liked Videos (`myRating=like`) across ALL channels on YouTube, filtered strictly by `editorialBrief` + `excludeKeywords`. Ignores `channels` & `searchQueries`.
+   * - `'channels'`: Polls tracked `channels` RSS feeds and `searchQueries`.
+   */
+  sourceMode?: HarvesterSourceMode
   editorialBrief: string
   channels: HarvesterChannelSource[]
-  /** Also ingest the authenticated user's Liked YouTube videos (videos.list myRating=like). */
+  /** Mirrors `sourceMode === 'liked'` for backward compatibility. */
   includeLikedVideos?: boolean
   /** Which linked YouTube OAuth account to pull Liked Videos / Playlists from ('default' or e.g. 'personal-liked'). */
   sourceAccountKey?: string
-  /** Optional private/unlisted Queue playlist ID (clean API alternative to deprecated WL Watch Later). */
+  /** Legacy queue playlist ID (retained for schema compatibility; no write-back performed by Harvester). */
   queuePlaylistId?: string
-  /** Optional per-item write-back actions on newly ingested videos. */
+  /** Legacy write-back field (Harvester is strictly read-only on third-party/Liked feeds; write-back lives on YouTube Channel Poller). */
   writeBack?: HarvesterWriteBackOptions
   searchQueries: string[]
   excludeKeywords: string[]
@@ -135,12 +143,17 @@ export interface HarvesterConfig {
 export interface HarvesterAuditReceipt {
   runAt: string
   tenantId: number
+  profileId?: string
+  sourceMode?: HarvesterSourceMode
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED'
   action: 'daily-harvest' | 'manual-harvest' | 'filter-updated'
   summary: string
   polledCandidates: number
+  likedScanned?: number
+  likedMatchedScope?: number
   createdPosts: number
   skippedDuplicates: number
+  skippedDuration?: number
   playlistAdded: number
   roadTripsFlagged: number
   precisPostId?: number | string | null
@@ -209,6 +222,12 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
   const profileId = sanitizeHarvesterProfileId(
     typeof obj.profileId === 'string' ? obj.profileId : 'default',
   )
+  const resolvedSourceMode: HarvesterSourceMode =
+    obj.sourceMode === 'liked' || obj.sourceMode === 'channels'
+      ? obj.sourceMode
+      : obj.includeLikedVideos
+        ? 'liked'
+        : 'channels'
 
   return {
     profileId,
@@ -219,12 +238,13 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
           ? 'Primary Daily Digest'
           : profileId,
     enabled: Boolean(obj.enabled),
+    sourceMode: resolvedSourceMode,
     editorialBrief:
       typeof obj.editorialBrief === 'string' && obj.editorialBrief.trim()
         ? obj.editorialBrief.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.editorialBrief,
     channels,
-    includeLikedVideos: Boolean(obj.includeLikedVideos),
+    includeLikedVideos: resolvedSourceMode === 'liked',
     sourceAccountKey:
       typeof obj.sourceAccountKey === 'string' && obj.sourceAccountKey.trim()
         ? obj.sourceAccountKey.trim()
@@ -1046,11 +1066,17 @@ export async function runVideoHarvesterForTenant(
   const runAt = new Date().toISOString()
   const config = await getHarvesterConfig(payload, numTenantId, opts.profileId)
 
+  const safeProfileId = sanitizeHarvesterProfileId(opts.profileId ?? config.profileId)
+  const isLikedMode = config.sourceMode === 'liked' || Boolean(config.includeLikedVideos)
+
   const errors: string[] = []
   const createdItems: HarvestedItemSummary[] = []
   let skippedDuplicates = 0
+  let skippedDuration = 0
   let playlistAdded = 0
   let roadTripsFlagged = 0
+  let likedScanned = 0
+  let likedMatchedScope = 0
 
   const accessToken = await getValidYouTubeAccessToken(
     payload,
@@ -1059,22 +1085,26 @@ export async function runVideoHarvesterForTenant(
   )
   const cutoffMs = Date.now() - config.lookbackHours * 3600_000
 
-  // 1. Gather candidate video IDs from configured channels (cheap RSS) + search queries + Liked Videos
+  // 1. Gather candidate video IDs cleanly by exclusive Source Mode:
+  //    - 'liked': ONLY Liked Videos (all channels across YouTube, filtered strictly by Editorial Scope Brief + excludeKeywords)
+  //    - 'channels': Configured Tracked Channels RSS + Topic Search Queries
   const candidateMap = new Map<
     string,
     { videoId: string; title: string; channelId: string; channelTitle: string; publishedAt: string; category: string }
   >()
 
-  if (config.includeLikedVideos) {
+  if (isLikedMode) {
     try {
       const liked = await fetchLikedYouTubeVideos(payload, numTenantId, {
         accountKey: config.sourceAccountKey || 'default',
         maxResults: 50,
       })
+      likedScanned = liked.length
       if (liked.length > 0) {
         const inScopeIds = await filterLikedVideosByEditorialBrief(liked, config.editorialBrief)
         for (const item of liked) {
           if (!inScopeIds.has(item.videoId)) continue
+          likedMatchedScope++
           if (!candidateMap.has(item.videoId)) {
             candidateMap.set(item.videoId, {
               videoId: item.videoId,
@@ -1082,7 +1112,7 @@ export async function runVideoHarvesterForTenant(
               channelId: item.channelId,
               channelTitle: item.channelTitle,
               publishedAt: item.publishedAt || runAt,
-              category: config.precisCategoryName || config.defaultCategory,
+              category: config.defaultCategory || config.precisCategoryName,
             })
           }
         }
@@ -1090,63 +1120,65 @@ export async function runVideoHarvesterForTenant(
     } catch (err) {
       errors.push(`liked-videos: ${err instanceof Error ? err.message : String(err)}`)
     }
-  }
-
-  for (const ch of config.channels) {
-    try {
-      const feed = await fetchYouTubeChannelFeed(ch.channelId, 8)
-      for (const item of feed) {
-        if (!item.videoId) continue
-        const pubMs = item.publishedAt ? Date.parse(item.publishedAt) : Date.now()
-        if (Number.isFinite(pubMs) && pubMs < cutoffMs) continue
-        if (!candidateMap.has(item.videoId)) {
-          candidateMap.set(item.videoId, {
-            videoId: item.videoId,
-            title: item.title,
-            channelId: ch.channelId,
-            channelTitle: ch.title || item.channelName || '',
-            publishedAt: item.publishedAt || runAt,
-            category: ch.category || config.defaultCategory,
-          })
+  } else {
+    for (const ch of config.channels) {
+      try {
+        const feed = await fetchYouTubeChannelFeed(ch.channelId, 8)
+        for (const item of feed) {
+          if (!item.videoId) continue
+          const pubMs = item.publishedAt ? Date.parse(item.publishedAt) : Date.now()
+          if (Number.isFinite(pubMs) && pubMs < cutoffMs) continue
+          if (!candidateMap.has(item.videoId)) {
+            candidateMap.set(item.videoId, {
+              videoId: item.videoId,
+              title: item.title,
+              channelId: ch.channelId,
+              channelTitle: ch.title || item.channelName || '',
+              publishedAt: item.publishedAt || runAt,
+              category: ch.category || config.defaultCategory,
+            })
+          }
         }
+      } catch (err) {
+        errors.push(`channel ${ch.channelId}: ${err instanceof Error ? err.message : String(err)}`)
       }
-    } catch (err) {
-      errors.push(`channel ${ch.channelId}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+
+    const publishedAfterIso = new Date(cutoffMs).toISOString()
+    for (const q of config.searchQueries.slice(0, 4)) {
+      try {
+        const hits = await searchYouTubeVideosApi(q, {
+          accessToken,
+          maxResults: 6,
+          publishedAfterIso,
+        })
+        for (const hit of hits) {
+          if (!candidateMap.has(hit.videoId)) {
+            candidateMap.set(hit.videoId, {
+              videoId: hit.videoId,
+              title: hit.title,
+              channelId: hit.channelId,
+              channelTitle: hit.channelTitle,
+              publishedAt: hit.publishedAt || runAt,
+              category: config.defaultCategory,
+            })
+          }
+        }
+      } catch (err) {
+        errors.push(`search "${q}": ${err instanceof Error ? err.message : String(err)}`)
+      }
     }
   }
 
-  const publishedAfterIso = new Date(cutoffMs).toISOString()
-  for (const q of config.searchQueries.slice(0, 4)) {
-    try {
-      const hits = await searchYouTubeVideosApi(q, {
-        accessToken,
-        maxResults: 6,
-        publishedAfterIso,
-      })
-      for (const hit of hits) {
-        if (!candidateMap.has(hit.videoId)) {
-          candidateMap.set(hit.videoId, {
-            videoId: hit.videoId,
-            title: hit.title,
-            channelId: hit.channelId,
-            channelTitle: hit.channelTitle,
-            publishedAt: hit.publishedAt || runAt,
-            category: config.defaultCategory,
-          })
-        }
-      }
-    } catch (err) {
-      errors.push(`search "${q}": ${err instanceof Error ? err.message : String(err)}`)
-    }
-  }
-
-  // Filter out negative keywords and interleave round-robin across channels
+  // Filter out negative keywords; in Liked Videos mode preserve explicit curation order across all channels
   const excludeLower = config.excludeKeywords.map((k) => k.toLowerCase())
   const filteredCandidates = Array.from(candidateMap.values()).filter((c) => {
     const hay = `${c.title} ${c.channelTitle}`.toLowerCase()
     return !excludeLower.some((neg) => neg && hay.includes(neg))
   })
-  const candidates = interleaveCandidatesRoundRobin(filteredCandidates, config.maxPerChannelPerRun)
+  const candidates = isLikedMode
+    ? filteredCandidates
+    : interleaveCandidatesRoundRobin(filteredCandidates, config.maxPerChannelPerRun)
 
   // 2. Batch-fetch video details (duration + full description) in 1 quota unit
   const detailsMap = await fetchYouTubeVideosBatch(
@@ -1184,11 +1216,12 @@ export async function runVideoHarvesterForTenant(
     const description = detail?.description || ''
     const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
     if (
+      !isLikedMode &&
       config.maxDurationSeconds != null &&
       durationSeconds != null &&
       durationSeconds > config.maxDurationSeconds
     ) {
-      skippedDuplicates++
+      skippedDuration++
       continue
     }
     const durationLabel = formatDurationLabel(durationSeconds)
@@ -1365,10 +1398,10 @@ export async function runVideoHarvesterForTenant(
   }
 
   if (playlistsMutated && !opts.dryRun) {
-    await saveHarvesterConfig(payload, numTenantId, { categoryPlaylists: updatedPlaylists })
+    await saveHarvesterConfig(payload, numTenantId, { categoryPlaylists: updatedPlaylists }, safeProfileId)
   }
 
-  // 4. Synthesize & publish the Above-the-Fold Daily Précis post when new videos landed
+  // 4. Synthesize & publish the Above-the-Fold Daily Précis / Digest post when new videos landed
   let precisPostId: number | string | null = null
   let precisPostSlug: string | null = null
 
@@ -1380,8 +1413,15 @@ export async function runVideoHarvesterForTenant(
         day: 'numeric',
         year: 'numeric',
       })
-      const precisTitle = `Daily UAP Précis — ${prettyDate}`
-      const precisSlug = `daily-precis-${dateStamp}`
+      const digestHeading =
+        safeProfileId !== 'default' && config.profileName
+          ? config.profileName
+          : config.precisCategoryName || 'Daily Digest'
+      const precisTitle = `${digestHeading} — ${prettyDate}`
+      const precisSlug =
+        safeProfileId === 'default'
+          ? `daily-precis-${dateStamp}`
+          : `daily-digest-${safeProfileId}-${dateStamp}`
 
       const precisCatId = await ensureCategoryId(payload, numTenantId, config.precisCategoryName)
 
@@ -1555,17 +1595,23 @@ export async function runVideoHarvesterForTenant(
   const status: HarvesterAuditReceipt['status'] =
     errors.length === 0 ? 'SUCCESS' : createdItems.length > 0 ? 'PARTIAL' : 'FAILED'
 
-  const summary = `Polled ${candidates.length} candidates · +${createdItems.length} Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} Road Trip 3h+)` : ''} · ${skippedDuplicates} dupes · +${playlistAdded} playlist items${precisPostSlug ? ` · Daily Précis /posts/${precisPostSlug}` : ''} · ${errors.length} errors`
+  const summary = isLikedMode
+    ? `Liked Videos: scanned ${likedScanned} → ${likedMatchedScope} matched scope → +${createdItems.length} new Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''} · ${skippedDuplicates} already imported${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
+    : `Tracked Channels: ${candidates.length} candidates → +${createdItems.length} new Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''} · ${skippedDuplicates} already imported${skippedDuration > 0 ? ` · ${skippedDuration} over duration cap` : ''}${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
 
   const receipt: HarvesterAuditReceipt = {
     runAt,
     tenantId: numTenantId,
+    profileId: safeProfileId,
+    sourceMode: isLikedMode ? 'liked' : 'channels',
     status,
     action: opts.manual ? 'manual-harvest' : 'daily-harvest',
     summary,
     polledCandidates: candidates.length,
+    ...(isLikedMode ? { likedScanned, likedMatchedScope } : {}),
     createdPosts: createdItems.length,
     skippedDuplicates,
+    ...(skippedDuration > 0 ? { skippedDuration } : {}),
     playlistAdded,
     roadTripsFlagged,
     precisPostId,
@@ -1575,13 +1621,23 @@ export async function runVideoHarvesterForTenant(
   }
 
   if (!opts.dryRun) {
+    const profileReceiptKey = receiptSettingKey(safeProfileId)
     await setJsonSetting(
       payload,
       { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: numTenantId },
-      SETTING_LAST_RECEIPT,
+      profileReceiptKey,
       receipt,
       { isPrivate: false },
     ).catch(() => {})
+    if (profileReceiptKey !== SETTING_LAST_RECEIPT) {
+      await setJsonSetting(
+        payload,
+        { entityName: ENTITY_HARVESTER, entityId: ENTITY_CONFIG_ID, tenantId: numTenantId },
+        SETTING_LAST_RECEIPT,
+        receipt,
+        { isPrivate: false },
+      ).catch(() => {})
+    }
 
     if (config.auditChannelSlug) {
       const icon = status === 'SUCCESS' ? '✅' : status === 'PARTIAL' ? '⚠️' : '❌'

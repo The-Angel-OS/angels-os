@@ -237,6 +237,7 @@ export function JobsConsoleClient({
   const [history, setHistory] = useState<JobHistoryPayload | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [customMinutes, setCustomMinutes] = useState('')
+  const [harvesterRefreshSignal, setHarvesterRefreshSignal] = useState(0)
 
   const selectedJob = useMemo(
     () => (selectedJobId ? jobs.find((j) => j.id === selectedJobId) || null : null),
@@ -333,7 +334,7 @@ export function JobsConsoleClient({
 
   const showToast = (kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text })
-    setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), 4000)
+    setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), 7000)
   }
 
   const stats = useMemo(() => {
@@ -426,9 +427,16 @@ export function JobsConsoleClient({
         setJobs((prev) => prev.map((j) => (j.id === job.id ? json.job : j)))
       }
       if (res.ok && json.ok) {
-        showToast('ok', `${job.name} completed in ${formatDurationMs(json.job?.lastDurationMs)}`)
+        const detailSummary = json?.job?.lastSummary ? ` — ${json.job.lastSummary}` : ''
+        showToast(
+          'ok',
+          `${job.name} completed in ${formatDurationMs(json.job?.lastDurationMs)}${detailSummary}`,
+        )
       } else {
         showToast('err', json?.job?.lastSummary || json?.message || `${job.name} returned an error`)
+      }
+      if (job.id === 'video-harvester' || job.isDynamic) {
+        setHarvesterRefreshSignal((n) => n + 1)
       }
       if (selectedJobId === job.id) {
         void loadJobHistory(job.id)
@@ -901,8 +909,14 @@ export function JobsConsoleClient({
                     </div>
                     <div className="truncate text-[11px] text-muted-foreground">
                       {youtubeStatus?.connected
-                        ? `${youtubeStatus.connectedEmail || 'Authorized'}${youtubeStatus.channelId ? ` · ${youtubeStatus.channelId}` : ''}`
-                        : 'Authorize Google YouTube access to enable 2-way chapter & description sync.'}
+                        ? `${youtubeStatus.connectedEmail || 'Authorized'}${youtubeStatus.channelId ? ` · ${youtubeStatus.channelId}` : ''}${
+                            selectedJob.id === 'youtube-poll'
+                              ? ' · Own-channel sync & optional 2-way write-back'
+                              : ' · Read-only Liked Videos & playlist feed'
+                          }`
+                        : selectedJob.id === 'youtube-poll'
+                          ? 'Authorize your own YouTube channel to enable 2-way title, chapter & thumbnail overlay write-back.'
+                          : 'Authorize YouTube to pull your Liked Videos feed (read-only — never writes back to third-party channels).'}
                     </div>
                   </div>
                   <a
@@ -991,6 +1005,26 @@ export function JobsConsoleClient({
                   <VideoHarvesterPanel
                     tenantId={Number(tenantId || 1)}
                     initialProfileId={selectedJob.profileId}
+                    refreshSignal={harvesterRefreshSignal}
+                    onHarvestComplete={(receipt) => {
+                      setJobs((prev) =>
+                        prev.map((j) =>
+                          j.id === selectedJob.id
+                            ? {
+                                ...j,
+                                lastRunAt: receipt.runAt,
+                                lastStatus: receipt.status === 'FAILED' ? 'error' : 'ok',
+                                lastSummary: receipt.summary,
+                                runCount: j.runCount + 1,
+                              }
+                            : j,
+                        ),
+                      )
+                      showToast(
+                        receipt.status === 'FAILED' ? 'err' : 'ok',
+                        `${selectedJob.name}: ${receipt.summary}`,
+                      )
+                    }}
                   />
                 ) : (
                   <GenericJobConfigForm

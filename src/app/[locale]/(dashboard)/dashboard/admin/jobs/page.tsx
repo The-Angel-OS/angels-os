@@ -43,13 +43,13 @@ export default async function ScheduledJobsPage({
   )
   const allJobs = mergeJobStates(saved)
   // Strictly isolate portal/user jobs to THIS tenant (never leak another portal's runs/connectors)
-  const tenantScopedSaved =
+  const tenantScopedSaved: Record<string, string> =
     tenantId != null
       ? await getSettings(
           payload,
           { entityName: 'ScheduledJobs', entityId: 'portal', tenantId: Number(tenantId) },
           { includePrivate: true },
-        ).catch(() => ({}))
+        ).catch(() => ({} as Record<string, string>))
       : {}
 
   // Check whether THIS portal actually has an enabled youtube_channel connector
