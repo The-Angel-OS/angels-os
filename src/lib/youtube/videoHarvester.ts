@@ -243,7 +243,7 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
       typeof obj.defaultCategory === 'string' && obj.defaultCategory.trim()
         ? obj.defaultCategory.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.defaultCategory,
-    maxVideosPerRun: Math.max(1, Math.min(15, Number(obj.maxVideosPerRun) || 6)),
+    maxVideosPerRun: Math.max(1, Math.min(35, Number(obj.maxVideosPerRun) || 12)),
     maxPerChannelPerRun: Math.max(1, Math.min(5, Number(obj.maxPerChannelPerRun) || 1)),
     maxDurationSeconds:
       obj.maxDurationSeconds === null
@@ -1069,7 +1069,7 @@ export async function runVideoHarvesterForTenant(
     try {
       const liked = await fetchLikedYouTubeVideos(payload, numTenantId, {
         accountKey: config.sourceAccountKey || 'default',
-        maxResults: 25,
+        maxResults: 50,
       })
       if (liked.length > 0) {
         const inScopeIds = await filterLikedVideosByEditorialBrief(liked, config.editorialBrief)

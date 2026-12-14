@@ -42,14 +42,76 @@ export default async function ScheduledJobsPage({
     { includePrivate: true },
   )
   const allJobs = mergeJobStates(saved)
-  const builtInJobs = isPlatformAdmin
-    ? allJobs
-    : allJobs.filter((j) => getJobScope(j) !== 'platform')
+  // Strictly isolate portal/user jobs to THIS tenant (never leak another portal's runs/connectors)
+  const tenantScopedSaved =
+    tenantId != null
+      ? await getSettings(
+          payload,
+          { entityName: 'ScheduledJobs', entityId: 'portal', tenantId: Number(tenantId) },
+          { includePrivate: true },
+        ).catch(() => ({}))
+      : {}
+
+  // Check whether THIS portal actually has an enabled youtube_channel connector
+  let hasPortalYouTubeConnector = false
+  if (tenantId != null) {
+    const ytConn = await payload
+      .count({
+        collection: 'connectors' as any,
+        where: {
+          and: [
+            { tenant: { equals: Number(tenantId) } },
+            { type: { equals: 'youtube_channel' } },
+            { enabled: { equals: true } },
+          ],
+        } as never,
+        overrideAccess: true,
+      })
+      .catch(() => ({ totalDocs: 0 }))
+    hasPortalYouTubeConnector = ytConn.totalDocs > 0
+  }
+
+  const scopedBuiltIn = allJobs
+    .filter((j) => isPlatformAdmin || getJobScope(j) !== 'platform')
+    .map((j) => {
+      if (getJobScope(j) === 'platform') return j
+      // Portal/User scoped job: overlay THIS tenant's state rather than global platform state
+      const rawTenantState = tenantScopedSaved[`job:${j.id}`]
+      if (rawTenantState) {
+        try {
+          const parsed = JSON.parse(rawTenantState) as Partial<typeof j>
+          return { ...j, ...parsed }
+        } catch {
+          /* ignore */
+        }
+      }
+      // If this portal has no YouTube channel connector, never show another portal's active YouTube Poller stats
+      if (j.id === 'youtube-poll' && !hasPortalYouTubeConnector) {
+        return {
+          ...j,
+          enabled: false,
+          lastStatus: 'idle' as const,
+          lastRunAt: null,
+          lastDurationMs: null,
+          lastSummary: 'No YouTube channel sync connector configured on this portal.',
+          runCount: 0,
+        }
+      }
+      return {
+        ...j,
+        lastRunAt: null,
+        lastStatus: 'idle' as const,
+        lastDurationMs: null,
+        lastSummary: null,
+        runCount: 0,
+      }
+    })
+
   const dynamicJobs =
     tenantId != null
       ? (await loadDynamicJobInstances(payload, tenantId)).map(buildDynamicJobView)
       : []
-  const initialJobs = [...dynamicJobs, ...builtInJobs]
+  const initialJobs = [...dynamicJobs, ...scopedBuiltIn]
 
   // Surface live native Payload Jobs Queue telemetry (failed/queued rows in `payload-jobs`)
   let failedQueueCount = 0

@@ -189,7 +189,8 @@ export function JobsConsoleClient({
   isPlatformAdmin = true,
 }: JobsConsoleClientProps) {
   const [jobs, setJobs] = useState<ScheduledJobView[]>(initialJobs)
-  const [scopeFilter, setScopeFilter] = useState<'all' | JobScope>('all')
+  // Default to Portal Automations so portal managers & super_admins immediately see THIS portal's jobs
+  const [scopeFilter, setScopeFilter] = useState<'all' | JobScope>('portal')
   const [categoryFilter, setCategoryFilter] = useState<'all' | JobCategory>('all')
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set())
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())

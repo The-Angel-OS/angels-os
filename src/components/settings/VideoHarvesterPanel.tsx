@@ -310,14 +310,12 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
           <div className="flex items-center gap-2">
             <Radio className="h-4 w-4 text-primary" />
             <h3 className="text-base font-semibold text-foreground">
-              Daily Video Harvester, Unlisted Playlists &amp; Daily Digests
+              Daily Video Harvester &amp; Digests
             </h3>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Run multiple named Daily Digests per portal (topics, channels, Liked videos, or a Queue
-            playlist), sync Unlisted playlists
-            {ytConnected && ytChannelTitle ? ` on ${ytChannelTitle}` : ''}, and optionally write back
-            AI titles &amp; branded thumbnail overlays.
+            Curates videos from your Liked Videos or tracked channels, filters out off-topic videos
+            using your Editorial Scope Brief, and publishes a Daily Digest post.
           </p>
         </div>
 
@@ -384,46 +382,18 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
           </div>
         </div>
 
-        {/* Liked Videos + Queue Playlist + Per-Item Write-Back Options */}
+        {/* Liked Videos + Queue Playlist + Source Account (no bogus write-back to other channels!) */}
         <div className="grid gap-2 pt-1 sm:grid-cols-2 text-xs">
-          <label className="flex items-center gap-2 cursor-pointer">
+          <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
             <input
               type="checkbox"
               checked={Boolean(config.includeLikedVideos)}
               onChange={(e) => setConfig({ ...config, includeLikedVideos: e.target.checked })}
               className="rounded border-border"
             />
-            <span>Include Liked Videos (<code>myRating=like</code>)</span>
+            <span>Harvest Liked Videos (<code>myRating=like</code>)</span>
           </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(config.writeBack?.generateThumbnailOverlay)}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  writeBack: { ...config.writeBack, generateThumbnailOverlay: e.target.checked },
-                })
-              }
-              className="rounded border-border"
-            />
-            <span>Write-Back: Apply Thumbnail Overlay &amp; Title</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(config.writeBack?.generateTitle)}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  writeBack: { ...config.writeBack, generateTitle: e.target.checked },
-                })
-              }
-              className="rounded border-border"
-            />
-            <span>Write-Back: Generate AI Title &amp; Description</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
+          <label className="flex items-center gap-2 cursor-pointer text-muted-foreground">
             <input
               type="checkbox"
               checked={Boolean(config.writeBack?.clearFromQueuePlaylist)}
@@ -435,11 +405,11 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
               }
               className="rounded border-border"
             />
-            <span>Write-Back: Clear Processed from Queue Playlist</span>
+            <span>Remove Processed Videos from Queue Playlist</span>
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted-foreground whitespace-nowrap">YouTube Source Account:</span>
+          <span className="text-muted-foreground whitespace-nowrap">Liked Videos Account:</span>
           <select
             value={config.sourceAccountKey || 'default'}
             onChange={(e) => setConfig({ ...config, sourceAccountKey: e.target.value })}
@@ -450,7 +420,7 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
               : [{ accountKey: 'default', connected: ytConnected, channelTitle: ytChannelTitle }]
             ).map((acc) => (
               <option key={acc.accountKey} value={acc.accountKey}>
-                {acc.accountKey === 'default' ? 'Primary Portal Channel' : acc.accountKey}
+                {acc.accountKey === 'default' ? 'Primary Portal Account' : acc.accountKey}
                 {acc.connected
                   ? ` — ${acc.channelTitle || acc.connectedEmail || 'Connected'}`
                   : ' (Not connected)'}
@@ -459,10 +429,10 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
           </select>
           <a
             href={`/api/auth/google?youtube=1&tenantId=${encodeURIComponent(String(tenantId))}&accountKey=personal-liked&redirect=${encodeURIComponent('/dashboard/admin/jobs')}`}
-            className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-500 hover:bg-amber-500/20"
-            title="Link a separate personal YouTube account for Liked Videos without overwriting your portal publishing channel"
+            className="text-[11px] font-medium text-amber-500 hover:underline"
+            title="Link an additional personal YouTube account without replacing the portal's primary channel"
           >
-            + Link Separate Personal YouTube
+            + Link separate personal account
           </a>
         </div>
         <div className="flex items-center gap-2 text-xs">
