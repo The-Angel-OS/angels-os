@@ -116,6 +116,8 @@ export const ADMIN_CORE_TOOL_NAMES = new Set<string>([
   'query_application_logs',
   'broadcast_to_members',
   'compile_photoblog',
+  'add_gallery_to_page',
+  'manage_revisions',
 ])
 
 /**

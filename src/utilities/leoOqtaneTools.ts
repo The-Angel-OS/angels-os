@@ -408,7 +408,7 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'compile_photoblog',
     description:
-      'Compile non-receipt photos from a portal channel (default #photos, falling back to #media) within an optional time window into a new Draft Post with a native photo gallery, OR append those photos as a gallery section onto an existing Post. Automatically excludes receipts, fuel pumps, odometer shots, and CDL documents.',
+      'Compile non-receipt photos from a portal channel (default #photos, falling back to #media) into a BRAND-NEW Draft Post with a photo gallery. NOTE: If the user is already viewing a Page or Post (see Current Screen Context) and asks to add/append/prune photos in an existing gallery on THIS page or post, ALWAYS use `add_gallery_to_page` (`collection`, `docId`, `mode: "append"`) instead!',
     input_schema: {
       type: 'object' as const,
       properties: {
