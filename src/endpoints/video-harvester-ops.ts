@@ -24,6 +24,7 @@ import {
 import {
   fetchAuthenticatedYouTubeSubscriptions,
   getYouTubeConnectionStatus,
+  listYouTubeAccounts,
 } from '@/lib/youtube/youtubeOAuth'
 import { canManagePortal } from '@/utilities/canManagePortal'
 import { generateImage } from '@/utilities/imageGeneration'
@@ -104,14 +105,24 @@ export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
   }
 
   const profileId = url.searchParams.get('profileId') || 'default'
-  const [config, youtube, lastReceipt, profiles] = await Promise.all([
+  const [config, youtube, lastReceipt, profiles, youtubeAccounts] = await Promise.all([
     getHarvesterConfig(req.payload, tenantId, profileId),
     getYouTubeConnectionStatus(req.payload, tenantId),
     getLastHarvesterReceipt(req.payload, tenantId, profileId),
     listHarvesterProfiles(req.payload, tenantId),
+    listYouTubeAccounts(req.payload, tenantId),
   ])
 
-  return Response.json({ ok: true, tenantId, profileId, config, youtube, lastReceipt, profiles })
+  return Response.json({
+    ok: true,
+    tenantId,
+    profileId,
+    config,
+    youtube,
+    youtubeAccounts,
+    lastReceipt,
+    profiles,
+  })
 }
 
 export const harvesterConfigPostHandler: PayloadHandler = async (req) => {
@@ -206,10 +217,15 @@ export const harvesterRunHandler: PayloadHandler = async (req) => {
   }
 
   const dryRun = url.searchParams.get('dryRun') === '1' || body.dryRun === true
+  const profileId =
+    (typeof body.profileId === 'string' && body.profileId.trim()) ||
+    url.searchParams.get('profileId') ||
+    undefined
   try {
     const receipt = await runVideoHarvesterForTenant(req.payload, tenantId, {
       manual: !cronOk,
       dryRun,
+      profileId,
     })
     return Response.json({ ok: receipt.status !== 'FAILED', receipt })
   } catch (err) {
@@ -237,10 +253,15 @@ export const harvesterCronHandler: PayloadHandler = async (req) => {
     for (const t of tenantsRes.docs || []) {
       const tid = Number(t.id)
       if (!Number.isFinite(tid)) continue
-      const cfg = await getHarvesterConfig(req.payload, tid)
-      if (!cfg.enabled) continue
-      const receipt = await runVideoHarvesterForTenant(req.payload, tid, { manual: false })
-      receipts.push(receipt)
+      const profiles = await listHarvesterProfiles(req.payload, tid)
+      for (const p of profiles) {
+        if (!p.enabled) continue
+        const receipt = await runVideoHarvesterForTenant(req.payload, tid, {
+          manual: false,
+          profileId: p.profileId,
+        })
+        receipts.push(receipt)
+      }
     }
 
     const totalCreated = receipts.reduce((s, r) => s + r.createdPosts, 0)

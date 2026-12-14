@@ -25,6 +25,37 @@ export const YOUTUBE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.forc
 const ENTITY_YT = 'YouTubeOAuth'
 const ENTITY_YT_ID = 'channel'
 const SETTING_YT = 'tokens'
+const SETTING_YT_ACCOUNTS_INDEX = 'accounts_index'
+
+export interface YouTubeAccountSummary extends YouTubeConnectionStatus {
+  accountKey: string
+}
+
+export interface LikedYouTubeVideoItem {
+  videoId: string
+  title: string
+  description: string
+  channelId: string
+  channelTitle: string
+  publishedAt: string
+  isoDuration?: string
+}
+
+export function sanitizeYouTubeAccountKey(raw?: string | null): string {
+  if (!raw || !raw.trim() || raw.trim().toLowerCase() === 'default') return 'default'
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return slug || 'default'
+}
+
+function tokenSettingName(accountKey?: string | null): string {
+  const safe = sanitizeYouTubeAccountKey(accountKey)
+  return safe === 'default' ? SETTING_YT : `${SETTING_YT}:${safe}`
+}
 
 export interface StoredYouTubeOAuth {
   connected: boolean
@@ -65,8 +96,10 @@ export async function saveYouTubeOAuthTokens(
     connectedEmail?: string
     channelId?: string
     channelTitle?: string
+    accountKey?: string | null
   },
 ): Promise<YouTubeConnectionStatus> {
+  const safeKey = sanitizeYouTubeAccountKey(data.accountKey)
   const nowIso = new Date().toISOString()
   const expiresAt = data.expiresInSec
     ? new Date(Date.now() + Math.max(60, data.expiresInSec - 60) * 1000).toISOString()
@@ -87,10 +120,27 @@ export async function saveYouTubeOAuthTokens(
   await setJsonSetting(
     payload,
     { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
-    SETTING_YT,
+    tokenSettingName(safeKey),
     record,
     { isPrivate: true },
   )
+
+  const existingIndex =
+    (await getJsonSetting<string[]>(
+      payload,
+      { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+      SETTING_YT_ACCOUNTS_INDEX,
+    ).catch(() => null)) || ['default']
+  if (!existingIndex.includes(safeKey)) {
+    const nextIndex = Array.from(new Set(['default', ...existingIndex, safeKey]))
+    await setJsonSetting(
+      payload,
+      { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+      SETTING_YT_ACCOUNTS_INDEX,
+      nextIndex,
+      { isPrivate: false },
+    ).catch(() => {})
+  }
 
   return {
     connected: true,
@@ -101,15 +151,41 @@ export async function saveYouTubeOAuthTokens(
   }
 }
 
+export async function listYouTubeAccounts(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<YouTubeAccountSummary[]> {
+  try {
+    const index =
+      (await getJsonSetting<string[]>(
+        payload,
+        { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
+        SETTING_YT_ACCOUNTS_INDEX,
+      ).catch(() => null)) || ['default']
+    const keys = Array.from(new Set(['default', ...index.map((k) => sanitizeYouTubeAccountKey(k))]))
+    const out: YouTubeAccountSummary[] = []
+    for (const k of keys) {
+      const st = await getYouTubeConnectionStatus(payload, tenantId, k)
+      if (st.connected || k === 'default') {
+        out.push({ accountKey: k, ...st })
+      }
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
 export async function getYouTubeConnectionStatus(
   payload: Payload,
   tenantId: number | string,
+  accountKey?: string | null,
 ): Promise<YouTubeConnectionStatus> {
   try {
     const raw = await getJsonSetting<StoredYouTubeOAuth>(
       payload,
       { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
-      SETTING_YT,
+      tokenSettingName(accountKey),
     )
     if (!raw?.connected || !raw.refreshTokenEnc) return { connected: false }
     return {
@@ -125,21 +201,23 @@ export async function getYouTubeConnectionStatus(
 }
 
 /**
- * Returns a fresh YouTube OAuth2 access token for `tenantId`, refreshing via
- * `oauth2.googleapis.com/token` whenever expired. Returns `null` if not connected.
+ * Returns a fresh YouTube OAuth2 access token for `tenantId` (and optional `accountKey`),
+ * refreshing via `oauth2.googleapis.com/token` whenever expired. Returns `null` if not connected.
  */
 export async function getValidYouTubeAccessToken(
   payload: Payload,
   tenantId: number | string,
+  accountKey?: string | null,
 ): Promise<string | null> {
   const clientId = process.env.GOOGLE_CLIENT_ID
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET
   if (!clientId || !clientSecret) return null
 
+  const settingKey = tokenSettingName(accountKey)
   const stored = await getJsonSetting<StoredYouTubeOAuth>(
     payload,
     { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
-    SETTING_YT,
+    settingKey,
   ).catch(() => null)
 
   if (!stored?.connected || !stored.refreshTokenEnc) return null
@@ -181,12 +259,63 @@ export async function getValidYouTubeAccessToken(
   await setJsonSetting(
     payload,
     { entityName: ENTITY_YT, entityId: ENTITY_YT_ID, tenantId: Number(tenantId) },
-    SETTING_YT,
+    settingKey,
     updated,
     { isPrivate: true },
   ).catch(() => {})
 
   return json.access_token
+}
+
+/**
+ * Fetch the authenticated YouTube account's recently Liked Videos (`myRating=like`).
+ * Supports separate personal accounts via `opts.accountKey` without touching the
+ * portal's primary publishing channel OAuth token.
+ */
+export async function fetchLikedYouTubeVideos(
+  payload: Payload,
+  tenantId: number | string,
+  opts?: { accountKey?: string | null; maxResults?: number },
+): Promise<LikedYouTubeVideoItem[]> {
+  const token = await getValidYouTubeAccessToken(payload, tenantId, opts?.accountKey)
+  if (!token) return []
+  const max = Math.max(1, Math.min(50, opts?.maxResults ?? 25))
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=${max}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(12_000),
+      },
+    )
+    if (!res.ok) return []
+    const json = (await res.json()) as {
+      items?: Array<{
+        id?: string
+        snippet?: {
+          title?: string
+          description?: string
+          channelId?: string
+          channelTitle?: string
+          publishedAt?: string
+        }
+        contentDetails?: { duration?: string }
+      }>
+    }
+    return (json.items || [])
+      .filter((it) => Boolean(it?.id))
+      .map((it) => ({
+        videoId: String(it.id),
+        title: String(it.snippet?.title || 'Untitled Video'),
+        description: String(it.snippet?.description || ''),
+        channelId: String(it.snippet?.channelId || ''),
+        channelTitle: String(it.snippet?.channelTitle || ''),
+        publishedAt: String(it.snippet?.publishedAt || new Date().toISOString()),
+        isoDuration: it.contentDetails?.duration,
+      }))
+  } catch {
+    return []
+  }
 }
 
 /**

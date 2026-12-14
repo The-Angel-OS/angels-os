@@ -34,6 +34,9 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
   const [receipt, setReceipt] = useState<HarvesterAuditReceipt | null>(null)
   const [ytConnected, setYtConnected] = useState(false)
   const [ytChannelTitle, setYtChannelTitle] = useState<string | undefined>(undefined)
+  const [ytAccounts, setYtAccounts] = useState<
+    Array<{ accountKey: string; connected: boolean; channelTitle?: string; connectedEmail?: string }>
+  >([])
   const [suggestion, setSuggestion] = useState<AiFilterSuggestion | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [subsOpen, setSubsOpen] = useState(false)
@@ -58,9 +61,16 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
         profiles?: HarvesterProfileSummary[]
         lastReceipt?: HarvesterAuditReceipt | null
         youtube?: { connected?: boolean; channelTitle?: string }
+        youtubeAccounts?: Array<{
+          accountKey: string
+          connected: boolean
+          channelTitle?: string
+          connectedEmail?: string
+        }>
       }
       if (data.config) setConfig(data.config)
       if (Array.isArray(data.profiles)) setProfiles(data.profiles)
+      if (Array.isArray(data.youtubeAccounts)) setYtAccounts(data.youtubeAccounts)
       setReceipt(data.lastReceipt ?? null)
       setYtConnected(Boolean(data.youtube?.connected))
       setYtChannelTitle(data.youtube?.channelTitle)
@@ -262,7 +272,7 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
       const res = await fetch('/api/harvester-ops/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId }),
+        body: JSON.stringify({ tenantId, profileId: activeProfileId }),
       })
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean
@@ -427,6 +437,33 @@ export const VideoHarvesterPanel: React.FC<VideoHarvesterPanelProps> = ({
             />
             <span>Write-Back: Clear Processed from Queue Playlist</span>
           </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-muted-foreground whitespace-nowrap">YouTube Source Account:</span>
+          <select
+            value={config.sourceAccountKey || 'default'}
+            onChange={(e) => setConfig({ ...config, sourceAccountKey: e.target.value })}
+            className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+          >
+            {(ytAccounts.length > 0
+              ? ytAccounts
+              : [{ accountKey: 'default', connected: ytConnected, channelTitle: ytChannelTitle }]
+            ).map((acc) => (
+              <option key={acc.accountKey} value={acc.accountKey}>
+                {acc.accountKey === 'default' ? 'Primary Portal Channel' : acc.accountKey}
+                {acc.connected
+                  ? ` — ${acc.channelTitle || acc.connectedEmail || 'Connected'}`
+                  : ' (Not connected)'}
+              </option>
+            ))}
+          </select>
+          <a
+            href={`/api/auth/google?youtube=1&tenantId=${encodeURIComponent(String(tenantId))}&accountKey=personal-liked&redirect=${encodeURIComponent('/dashboard/admin/jobs')}`}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-500 hover:bg-amber-500/20"
+            title="Link a separate personal YouTube account for Liked Videos without overwriting your portal publishing channel"
+          >
+            + Link Separate Personal YouTube
+          </a>
         </div>
         <div className="flex items-center gap-2 text-xs">
           <span className="text-muted-foreground whitespace-nowrap">Queue Playlist ID (Watch-Later alt):</span>

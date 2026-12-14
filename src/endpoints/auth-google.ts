@@ -188,6 +188,8 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
     statePayload.mode = 'youtube'
     statePayload.userId = req.user.id
     statePayload.tenantId = targetTenantId
+    const rawAccountKey = url.searchParams.get('accountKey')?.trim()
+    if (rawAccountKey) statePayload.accountKey = rawAccountKey
     if (!statePayload.redirect) statePayload.redirect = '/dashboard/admin/jobs'
   }
 
@@ -398,6 +400,7 @@ export const authGoogleCallbackHandler: PayloadHandler = async (req) => {
           origin?: string
           userId?: string | number
           tenantId?: string | number
+          accountKey?: string
         }
         const returnOrigin = ytState.origin || canonicalUrl
         const returnPath =
@@ -431,6 +434,7 @@ export const authGoogleCallbackHandler: PayloadHandler = async (req) => {
             connectedEmail,
             channelId: ch.channelId,
             channelTitle: ch.channelTitle,
+            accountKey: ytState.accountKey,
           })
           return back({
             youtubeConnect: 'ok',

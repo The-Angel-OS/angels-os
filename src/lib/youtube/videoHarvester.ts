@@ -28,9 +28,11 @@ import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 import {
   addVideoToYouTubePlaylist,
   ensureYouTubePlaylist,
+  fetchLikedYouTubeVideos,
   fetchYouTubeVideosBatch,
   getValidYouTubeAccessToken,
   searchYouTubeVideosApi,
+  type LikedYouTubeVideoItem,
 } from '@/lib/youtube/youtubeOAuth'
 import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
@@ -106,6 +108,8 @@ export interface HarvesterConfig {
   channels: HarvesterChannelSource[]
   /** Also ingest the authenticated user's Liked YouTube videos (videos.list myRating=like). */
   includeLikedVideos?: boolean
+  /** Which linked YouTube OAuth account to pull Liked Videos / Playlists from ('default' or e.g. 'personal-liked'). */
+  sourceAccountKey?: string
   /** Optional private/unlisted Queue playlist ID (clean API alternative to deprecated WL Watch Later). */
   queuePlaylistId?: string
   /** Optional per-item write-back actions on newly ingested videos. */
@@ -221,6 +225,10 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
         : DEFAULT_UAP_HARVESTER_CONFIG.editorialBrief,
     channels,
     includeLikedVideos: Boolean(obj.includeLikedVideos),
+    sourceAccountKey:
+      typeof obj.sourceAccountKey === 'string' && obj.sourceAccountKey.trim()
+        ? obj.sourceAccountKey.trim()
+        : 'default',
     ...(typeof obj.queuePlaylistId === 'string' && obj.queuePlaylistId.trim()
       ? { queuePlaylistId: obj.queuePlaylistId.trim() }
       : {}),
@@ -962,14 +970,81 @@ export function interleaveCandidatesRoundRobin<
   return result
 }
 
+/**
+ * Uses Gemini Flash in a single fast JSON pass to filter a personal Liked Videos
+ * feed down to ONLY videos that match this Digest's `editorialBrief`.
+ * Fail-soft: if Gemini is unconfigured or errors, keeps all candidates.
+ */
+async function filterLikedVideosByEditorialBrief(
+  videos: LikedYouTubeVideoItem[],
+  editorialBrief: string,
+): Promise<Set<string>> {
+  const allIds = new Set(videos.map((v) => v.videoId))
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (!apiKey || videos.length === 0 || !editorialBrief.trim()) return allIds
+
+  try {
+    const model = process.env.GOOGLE_MODEL || 'gemini-flash-latest'
+    const compact = videos.map((v) => ({
+      id: v.videoId,
+      title: v.title.slice(0, 140),
+      channel: v.channelTitle.slice(0, 80),
+      snippet: v.description.slice(0, 220),
+    }))
+    const prompt = `You are a strict editorial filter for a curated Daily Digest.
+Editorial Scope Brief:
+"""${editorialBrief.slice(0, 800)}"""
+
+Evaluate each Liked YouTube video below and return STRICT JSON:
+{ "inScopeIds": ["videoId1", "videoId2"] }
+
+Include ONLY videos that genuinely match the Editorial Scope Brief above. Exclude unrelated music, comedy, gaming, or off-topic videos.
+
+Videos:
+${JSON.stringify(compact)}`
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 1024,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(18_000),
+      },
+    )
+    if (!res.ok) return allIds
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
+    if (!text) return allIds
+    const parsed = JSON.parse(text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as {
+      inScopeIds?: unknown
+    }
+    if (Array.isArray(parsed.inScopeIds)) {
+      return new Set(parsed.inScopeIds.map((id) => String(id)))
+    }
+    return allIds
+  } catch {
+    return allIds
+  }
+}
+
 export async function runVideoHarvesterForTenant(
   payload: Payload,
   tenantId: number | string,
-  opts: { manual?: boolean; dryRun?: boolean } = {},
+  opts: { manual?: boolean; dryRun?: boolean; profileId?: string } = {},
 ): Promise<HarvesterAuditReceipt> {
   const numTenantId = Number(tenantId)
   const runAt = new Date().toISOString()
-  const config = await getHarvesterConfig(payload, numTenantId)
+  const config = await getHarvesterConfig(payload, numTenantId, opts.profileId)
 
   const errors: string[] = []
   const createdItems: HarvestedItemSummary[] = []
@@ -977,14 +1052,45 @@ export async function runVideoHarvesterForTenant(
   let playlistAdded = 0
   let roadTripsFlagged = 0
 
-  const accessToken = await getValidYouTubeAccessToken(payload, numTenantId)
+  const accessToken = await getValidYouTubeAccessToken(
+    payload,
+    numTenantId,
+    config.sourceAccountKey || 'default',
+  )
   const cutoffMs = Date.now() - config.lookbackHours * 3600_000
 
-  // 1. Gather candidate video IDs from configured channels (cheap RSS) + search queries
+  // 1. Gather candidate video IDs from configured channels (cheap RSS) + search queries + Liked Videos
   const candidateMap = new Map<
     string,
     { videoId: string; title: string; channelId: string; channelTitle: string; publishedAt: string; category: string }
   >()
+
+  if (config.includeLikedVideos) {
+    try {
+      const liked = await fetchLikedYouTubeVideos(payload, numTenantId, {
+        accountKey: config.sourceAccountKey || 'default',
+        maxResults: 25,
+      })
+      if (liked.length > 0) {
+        const inScopeIds = await filterLikedVideosByEditorialBrief(liked, config.editorialBrief)
+        for (const item of liked) {
+          if (!inScopeIds.has(item.videoId)) continue
+          if (!candidateMap.has(item.videoId)) {
+            candidateMap.set(item.videoId, {
+              videoId: item.videoId,
+              title: item.title,
+              channelId: item.channelId,
+              channelTitle: item.channelTitle,
+              publishedAt: item.publishedAt || runAt,
+              category: config.precisCategoryName || config.defaultCategory,
+            })
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(`liked-videos: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
 
   for (const ch of config.channels) {
     try {

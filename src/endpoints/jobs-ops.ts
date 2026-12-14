@@ -387,6 +387,7 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
     try {
       const receipt = await runVideoHarvesterForTenant(req.payload, Number(tenantId), {
         manual: true,
+        profileId: inst.profileId,
       })
       status = receipt.status === 'FAILED' ? 'error' : 'ok'
       summary = receipt.summary || `Created ${receipt.createdPosts} posts (${receipt.status})`
