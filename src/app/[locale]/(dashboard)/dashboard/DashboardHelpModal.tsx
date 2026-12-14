@@ -177,7 +177,7 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
             {/* Footer */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/80 px-5 py-3">
               <Link
-                href={`${prefix}/dashboard/learn`}
+                href={`${prefix}/dashboard/learn?surface=${encodeURIComponent(entry.id)}`}
                 onClick={dismiss}
                 className="text-xs font-medium text-sky-400 hover:underline"
               >

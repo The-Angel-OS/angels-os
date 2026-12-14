@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   Activity,
@@ -113,6 +113,20 @@ export default function DashboardAppMap() {
   const [onlyWithGaps, setOnlyWithGaps] = useState<boolean>(false)
   const [selectedId, setSelectedId] = useState<string>(APP_MAP_ENTRIES[0]?.id || 'studio-overview')
   const [copiedMd, setCopiedMd] = useState(false)
+
+  // Deep-link support from DashboardHelpModal (?surface=<id> or #<id>)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const target = (params.get('surface') || window.location.hash.replace(/^#/, '') || '').trim()
+    if (!target) return
+    const match = APP_MAP_ENTRIES.find((e) => e.id === target)
+    if (match) {
+      if (match.superAdminOnly) setShowPlatformOps(true)
+      setSelectedId(match.id)
+      setViewMode('map')
+    }
+  }, [])
 
   const includeOps = isSuperAdmin || showPlatformOps
 
