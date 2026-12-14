@@ -76,6 +76,7 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
     mode?: string
     userId?: string | number
     tenantId?: string | number
+    accountKey?: string
     native?: boolean
   } = {}
 
