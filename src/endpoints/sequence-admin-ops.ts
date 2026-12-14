@@ -274,6 +274,14 @@ export const sequenceRunNowHandler: PayloadHandler = async (req) => {
   if (secret) headers.set('authorization', `Bearer ${secret}`)
 
   // Delegate straight into sequenceTickHandler with authorized headers
-  const proxyReq = Object.assign(Object.create(Object.getPrototypeOf(req)), req, { headers })
+  // (Never Object.assign onto Request.prototype — `headers` is a read-only getter in Node 22!)
+  const proxyReq = {
+    payload: req.payload,
+    user: req.user,
+    url: req.url || 'http://localhost/api/sequence-ops/tick',
+    method: 'POST',
+    headers,
+    json: async () => ({}),
+  } as unknown as Parameters<PayloadHandler>[0]
   return sequenceTickHandler(proxyReq)
 }

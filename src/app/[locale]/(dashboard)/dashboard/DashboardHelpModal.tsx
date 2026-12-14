@@ -78,14 +78,20 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
         onClick={() => setOpen(true)}
         title={`About ${entry.title} (Help)`}
         aria-label={`Help for ${entry.title}`}
-        className="flex h-7 w-7 items-center justify-center rounded-full border text-xs font-mono font-bold transition-colors hover:opacity-90"
+        className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-mono font-bold transition-colors hover:opacity-90"
         style={{
-          borderColor: 'rgba(245, 166, 35, 0.35)',
-          background: 'rgba(245, 166, 35, 0.1)',
+          borderColor: 'rgba(245, 166, 35, 0.55)',
+          background: 'rgba(245, 166, 35, 0.16)',
           color: 'var(--lcars-amber)',
         }}
       >
-        ?
+        <span
+          className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold"
+          style={{ background: 'var(--lcars-amber)', color: '#0a0a14' }}
+        >
+          ?
+        </span>
+        <span className="hidden sm:inline">Help</span>
       </button>
 
       {open && (

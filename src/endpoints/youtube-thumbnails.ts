@@ -119,11 +119,14 @@ export const youtubeThumbnailsPostHandler: PayloadHandler = async (req) => {
       if (process.env.CRON_SECRET) {
         headers.set('authorization', `Bearer ${process.env.CRON_SECRET}`)
       }
-      const syntheticReq = Object.assign(Object.create(Object.getPrototypeOf(req)), req, {
+      const syntheticReq = {
+        payload: req.payload,
+        user: req.user,
         url: syncUrl,
         method: 'GET',
         headers,
-      })
+        json: async () => ({}),
+      } as unknown as Parameters<PayloadHandler>[0]
       const pollRes = await youtubePollHandler(syntheticReq)
       const pollJson = (await pollRes.json().catch(() => ({}))) as {
         message?: string
