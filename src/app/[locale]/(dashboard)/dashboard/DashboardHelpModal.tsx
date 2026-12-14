@@ -6,8 +6,10 @@ import { usePathname } from 'next/navigation'
 import { APP_MAP_ENTRIES, type AppMapEntry } from '@/lib/learn/appMapManifest'
 
 const STORAGE_PREFIX = 'angelos.help.seen.v1.'
+const STORAGE_GLOBAL_DISMISSED = 'angelos.help.globalDismissed.v1'
+const STORAGE_AUTOPOP = 'angelos.help.autoPop.v1'
 
-function matchEntryForPath(rawPathname: string): AppMapEntry | null {
+function matchEntryForPath(rawPathname: string): AppMapEntry {
   const clean = (rawPathname || '').replace(/^\/[a-z]{2}(?=\/|$)/i, '') || '/dashboard'
   // Exact match first
   const exact = APP_MAP_ENTRIES.find((e) => e.route === clean)
@@ -20,7 +22,7 @@ function matchEntryForPath(rawPathname: string): AppMapEntry | null {
       (clean === e.route || clean.startsWith(`${e.route}/`)),
   ).sort((a, b) => b.route.length - a.route.length)
   if (candidates[0]) return candidates[0]
-  return APP_MAP_ENTRIES.find((e) => e.route === '/dashboard') || null
+  return APP_MAP_ENTRIES.find((e) => e.route === '/dashboard') || APP_MAP_ENTRIES[0]!
 }
 
 function cleanMarkdownInline(text: string): string {
@@ -31,15 +33,28 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
   const pathname = usePathname() || '/dashboard'
   const entry = useMemo(() => matchEntryForPath(pathname), [pathname])
   const [open, setOpen] = useState(false)
+  // Default: auto-pop ONCE globally; after first dismissal, stays quiet unless user enables Auto-Tips
+  const [autoPop, setAutoPop] = useState(false)
 
-  // Auto-open ONCE on first visit to each dashboard surface (localStorage-gated)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      setAutoPop(window.localStorage.getItem(STORAGE_AUTOPOP) === '1')
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  // Auto-open: ONLY if (a) user has never dismissed the global first-time help once, OR
+  // (b) user explicitly opted INTO "Auto-Tips on new screens" and hasn't seen this screen yet.
   useEffect(() => {
     if (!entry || typeof window === 'undefined') return
-    // Don't pop up over /dashboard/learn itself
     if (pathname.includes('/dashboard/learn')) return
     try {
-      const key = `${STORAGE_PREFIX}${entry.id}`
-      if (window.localStorage.getItem(key) !== '1') {
+      const globalDismissed = window.localStorage.getItem(STORAGE_GLOBAL_DISMISSED) === '1'
+      const wantsAutoPop = window.localStorage.getItem(STORAGE_AUTOPOP) === '1'
+      const seenThisScreen = window.localStorage.getItem(`${STORAGE_PREFIX}${entry.id}`) === '1'
+      if (!globalDismissed || (wantsAutoPop && !seenThisScreen)) {
         setOpen(true)
       }
     } catch {
@@ -47,10 +62,23 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
     }
   }, [entry, pathname])
 
-  const dismiss = () => {
-    if (entry && typeof window !== 'undefined') {
+  const toggleAutoPop = () => {
+    const next = !autoPop
+    setAutoPop(next)
+    if (typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem(`${STORAGE_PREFIX}${entry.id}`, '1')
+        window.localStorage.setItem(STORAGE_AUTOPOP, next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  const dismiss = () => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(STORAGE_GLOBAL_DISMISSED, '1')
+        if (entry) window.localStorage.setItem(`${STORAGE_PREFIX}${entry.id}`, '1')
       } catch {
         /* ignore */
       }
@@ -69,30 +97,48 @@ export function DashboardHelpModal({ prefix }: { prefix: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entry])
 
-  if (!entry) return null
-
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title={`About ${entry.title} (Help)`}
-        aria-label={`Help for ${entry.title}`}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-mono font-bold transition-colors hover:opacity-90"
-        style={{
-          borderColor: 'rgba(245, 166, 35, 0.55)',
-          background: 'rgba(245, 166, 35, 0.16)',
-          color: 'var(--lcars-amber)',
-        }}
-      >
-        <span
-          className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold"
-          style={{ background: 'var(--lcars-amber)', color: '#0a0a14' }}
+      <div className="inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          title={`About ${entry.title} (Help)`}
+          aria-label={`Help for ${entry.title}`}
+          className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-mono font-bold transition-colors hover:opacity-90"
+          style={{
+            borderColor: 'rgba(245, 166, 35, 0.55)',
+            background: 'rgba(245, 166, 35, 0.16)',
+            color: 'var(--lcars-amber)',
+          }}
         >
-          ?
-        </span>
-        <span className="hidden sm:inline">Help</span>
-      </button>
+          <span
+            className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold"
+            style={{ background: 'var(--lcars-amber)', color: '#0a0a14' }}
+          >
+            ?
+          </span>
+          <span>Help</span>
+        </button>
+        <button
+          type="button"
+          onClick={toggleAutoPop}
+          title={
+            autoPop
+              ? 'Auto-Tips ON: click to stop auto-opening help on newly visited screens'
+              : 'Auto-Tips OFF: click to auto-show help when visiting new screens'
+          }
+          aria-pressed={autoPop}
+          className="hidden sm:inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-mono font-semibold transition-colors hover:opacity-90"
+          style={{
+            borderColor: autoPop ? 'rgba(34, 204, 136, 0.5)' : 'rgba(148, 163, 184, 0.35)',
+            background: autoPop ? 'rgba(34, 204, 136, 0.14)' : 'rgba(148, 163, 184, 0.08)',
+            color: autoPop ? '#34d399' : '#94a3b8',
+          }}
+        >
+          <span>{autoPop ? '● Tips' : '○ Tips'}</span>
+        </button>
+      </div>
 
       {open && (
         <div
