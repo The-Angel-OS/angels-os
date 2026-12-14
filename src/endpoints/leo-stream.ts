@@ -1709,7 +1709,8 @@ After this turn, you'll return to the faster model for responsive day-to-day int
           ? uniqueMediaIds.map((id) => ({ media: id }))
           : undefined
 
-        try {
+        const saveMessageRecord = async (includeAttachments: boolean) => {
+          const attField = includeAttachments && generatedAttachments ? { attachments: generatedAttachments } : {}
           if (preCreatedMsgId) {
             // Update the pre-created placeholder with final content. This is the
             // streaming finalize, NOT an edit — skip message versioning so it never
@@ -1720,7 +1721,7 @@ After this turn, you'll return to the faster model for responsive day-to-day int
               data: {
                 content: wrapTextContent(persistText),
                 metadata: { streaming: false, model: resolveModelId(), partial: hadError, ...(streamTelemetry ?? {}) },
-                ...(generatedAttachments ? { attachments: generatedAttachments } : {}),
+                ...attField,
               } as any,
               overrideAccess: true,
               context: { skipMessageVersioning: true },
@@ -1738,22 +1739,47 @@ After this turn, you'll return to the faster model for responsive day-to-day int
                 ...(persistTenantId ? { tenant: persistTenantId } : {}),
                 metadata: { streaming: false, ...(streamTelemetry ?? {}) },
                 ...(leoUserId ? { author: leoUserId } : {}),
-                ...(generatedAttachments ? { attachments: generatedAttachments } : {}),
+                ...attField,
               } as any,
               overrideAccess: true,
             })
             savedMessageId = saved.id as number
           }
+        }
+
+        try {
+          await saveMessageRecord(true)
         } catch (saveErr) {
-          console.warn('[LEO Stream] Failed to persist response:', saveErr)
-          // Log the lost response so it can be recovered
-          logError({
-            source: 'leo-stream.persist',
-            message: `Failed to save LEO response (${fullText.length} chars lost)`,
-            details: `Response text: ${fullText.slice(0, 500)}...\nSave error: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`,
-            tenantId: tenantId ? String(tenantId) : undefined,
-            userId: req.user?.id as number | undefined,
-          }).catch(() => {})
+          // If attachments.media failed Payload multi-tenant ValidationError, immediately
+          // retry saving the full text + markdown images WITHOUT attachments so the
+          // user's completed reply is NEVER wiped back to the "..." placeholder!
+          if (generatedAttachments) {
+            try {
+              await saveMessageRecord(false)
+              console.warn(
+                '[LEO Stream] Saved response text without attachments after ValidationError:',
+                saveErr instanceof Error ? saveErr.message : String(saveErr),
+              )
+            } catch (retryErr) {
+              console.warn('[LEO Stream] Failed to persist response even without attachments:', retryErr)
+              logError({
+                source: 'leo-stream.persist',
+                message: `Failed to save LEO response (${fullText.length} chars lost)`,
+                details: `Response text: ${fullText.slice(0, 500)}...\nSave error: ${retryErr instanceof Error ? retryErr.message : String(retryErr)}`,
+                tenantId: tenantId ? String(tenantId) : undefined,
+                userId: req.user?.id as number | undefined,
+              }).catch(() => {})
+            }
+          } else {
+            console.warn('[LEO Stream] Failed to persist response:', saveErr)
+            logError({
+              source: 'leo-stream.persist',
+              message: `Failed to save LEO response (${fullText.length} chars lost)`,
+              details: `Response text: ${fullText.slice(0, 500)}...\nSave error: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`,
+              tenantId: tenantId ? String(tenantId) : undefined,
+              userId: req.user?.id as number | undefined,
+            }).catch(() => {})
+          }
         }
       } else if (resolvedSpaceId && !fullText.trim()) {
         // Empty completion. The hadError path already logged at the model layer;
