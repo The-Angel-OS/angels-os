@@ -9438,14 +9438,15 @@ async function ingestYouTubeUrl(
           clips = parsed.clips
             .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
             .map((c) => {
-              const plat =
+              const plat: 'youtube' | 'tiktok' | 'instagram' | 'reddit' | 'x' | 'other' =
                 c.platform === 'tiktok' ||
                 c.platform === 'instagram' ||
                 c.platform === 'reddit' ||
                 c.platform === 'x' ||
-                c.platform === 'youtube'
-                  ? c.platform
-                  : ('youtube' as const)
+                c.platform === 'youtube' ||
+                c.platform === 'other'
+                  ? (c.platform as 'youtube' | 'tiktok' | 'instagram' | 'reddit' | 'x' | 'other')
+                  : 'youtube'
               return {
                 title: String(c.title || '').trim().slice(0, 80),
                 startSec: Math.max(0, Math.floor(Number(c.startSec) || 0)),
