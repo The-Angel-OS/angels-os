@@ -343,6 +343,28 @@ async function pollSingleChannel(
   } catch {
     // Non-critical
   }
+  // Also always attach the tenant's primary `videos` category (if present) so
+  // newly synced uploads immediately appear under the Videos menu & filter.
+  try {
+    const videosCatRes = await (payload as any).find({
+      collection: 'categories',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { slug: { equals: 'videos' } },
+        ],
+      } as Where,
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const vidCatId = videosCatRes.docs?.[0]?.id
+    if (vidCatId != null && !categoryIds.some((id) => String(id) === String(vidCatId))) {
+      categoryIds.push(vidCatId)
+    }
+  } catch {
+    // Non-critical
+  }
   if (categoryNames?.length) {
     for (const name of categoryNames) {
       try {
@@ -422,8 +444,15 @@ async function pollSingleChannel(
       const existingTitle = String(existingDoc.title || '').trim()
       const titleChanged = Boolean(cleanTitle && existingTitle !== cleanTitle)
       const needsDescFormat = hasLegacyUnformattedDescription(existingLayout)
+      const existingCatIds: (number | string)[] = Array.isArray(existingDoc.categories)
+        ? existingDoc.categories.map((c: any) => (typeof c === 'object' && c != null ? c.id : c)).filter((id: any) => id != null)
+        : []
+      const missingCatIds = categoryIds.filter(
+        (id) => !existingCatIds.some((ex) => String(ex) === String(id)),
+      )
+      const needsCatBackfill = missingCatIds.length > 0
 
-      if (hasTranscript && !hasRedundantVideo && !titleChanged && !needsDescFormat) {
+      if (hasTranscript && !hasRedundantVideo && !titleChanged && !needsDescFormat && !needsCatBackfill) {
         skipped++
         continue
       }
@@ -457,8 +486,12 @@ async function pollSingleChannel(
           }
         }
 
-        if (transcriptBlock || hasRedundantVideo || titleChanged || needsDescFormat) {
+        if (transcriptBlock || hasRedundantVideo || titleChanged || needsDescFormat || needsCatBackfill) {
           const patch: Record<string, any> = {}
+
+          if (needsCatBackfill) {
+            patch.categories = [...existingCatIds, ...missingCatIds]
+          }
 
           if (titleChanged) {
             patch.title = cleanTitle
@@ -514,7 +547,7 @@ async function pollSingleChannel(
           })
           if (titleChanged) titlesUpdated++
           if (needsDescFormat) descriptionsFormatted++
-          if (transcriptBlock || hasRedundantVideo) enriched++
+          if (transcriptBlock || hasRedundantVideo || needsCatBackfill) enriched++
 
           // Reciprocal writeback to YouTube video description if OAuth is connected
           if (autoUpdateYouTubeDescription && video.videoId && reciprocal?.youtubeDescription) {
