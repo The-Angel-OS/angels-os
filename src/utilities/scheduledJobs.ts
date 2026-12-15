@@ -305,14 +305,14 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
           key: 'autoGenerateTitle',
           label: 'Generate AI Title on New Videos',
           type: 'boolean',
-          defaultValue: false,
-          description: 'Optionally generate a polished title and sync it back to YouTube.',
+          defaultValue: true,
+          description: 'Generate a polished title and sync it back to YouTube when OAuth is connected.',
         },
         {
           key: 'autoGenerateThumbnailOverlay',
           label: 'Apply Thumbnail Overlay & Title on New Videos',
           type: 'boolean',
-          defaultValue: false,
+          defaultValue: true,
           description:
             'Composite the portal brand overlay + title onto new video thumbnails and push to YouTube (thumbnails.set).',
         },

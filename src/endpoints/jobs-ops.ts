@@ -726,9 +726,7 @@ export const jobsHistoryHandler: PayloadHandler = async (req: PayloadRequest) =>
  * Returns the saved declarative field values merged with `def.configSpec.fields` defaults.
  */
 export const jobsConfigGetHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
+  const tenantId = await resolveScopeTenantId(req)
   const url = new URL(req.url || '', 'http://localhost')
   const jobId = String(url.searchParams.get('jobId') || '').trim()
   const def = getScheduledJobDef(jobId)
@@ -736,14 +734,23 @@ export const jobsConfigGetHandler: PayloadHandler = async (req: PayloadRequest) 
     return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
   }
 
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
+
   const defaults: Record<string, unknown> = {}
   for (const f of def.configSpec?.fields || []) {
     defaults[f.key] = f.defaultValue
   }
 
+  const storageScope = { ...getJobStorageScope(def, tenantId), tenantId: Number(tenantId) }
   let saved: Record<string, unknown> = {}
   try {
-    const raw = await getSetting(req.payload, JOBS_SCOPE, `config:${def.id}`)
+    const raw =
+      (await getSetting(req.payload, storageScope, `config:${def.id}`)) ??
+      (await getSetting(req.payload, JOBS_SCOPE, `config:${def.id}`))
     if (raw) {
       const parsed = JSON.parse(raw)
       if (parsed && typeof parsed === 'object') saved = parsed as Record<string, unknown>
@@ -760,9 +767,7 @@ export const jobsConfigGetHandler: PayloadHandler = async (req: PayloadRequest) 
  * Saves declarative field values for a scheduled job in `SettingService`.
  */
 export const jobsConfigPostHandler: PayloadHandler = async (req: PayloadRequest) => {
-  const denied = requirePlatformAdmin(req)
-  if (denied) return denied
-
+  const tenantId = await resolveScopeTenantId(req)
   const body = (await req.json?.().catch(() => ({}))) as {
     jobId?: string
     values?: Record<string, unknown>
@@ -772,6 +777,12 @@ export const jobsConfigPostHandler: PayloadHandler = async (req: PayloadRequest)
   if (!def) {
     return Response.json({ message: `Unknown job: ${jobId}` }, { status: 404 })
   }
+
+  const denied =
+    getJobScope(def) === 'platform'
+      ? requirePlatformAdmin(req)
+      : await requirePortalOrAdmin(req, tenantId)
+  if (denied) return denied
 
   const sanitized: Record<string, unknown> = {}
   const incoming = body.values && typeof body.values === 'object' ? body.values : {}
@@ -790,6 +801,10 @@ export const jobsConfigPostHandler: PayloadHandler = async (req: PayloadRequest)
     }
   }
 
-  await setSetting(req.payload, JOBS_SCOPE, `config:${def.id}`, JSON.stringify(sanitized))
+  // Always include tenantId so SettingService.setSetting succeeds (portal jobs save per-portal)
+  const storageScope = { ...getJobStorageScope(def, tenantId), tenantId: Number(tenantId) }
+  await setSetting(req.payload, storageScope, `config:${def.id}`, JSON.stringify(sanitized), {
+    isPrivate: false,
+  })
   return Response.json({ ok: true, jobId: def.id, values: sanitized })
 }

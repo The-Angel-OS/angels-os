@@ -23,8 +23,8 @@ import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpe
 import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
-import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
-import { enhanceSingleVideoThumbnail } from '@/lib/youtube/thumbnailEnhancer'
+import { pushYouTubeVideoDescription, pushYouTubeVideoTitle } from '@/lib/youtube/youtubeOAuth'
+import { enhanceSingleVideoThumbnail, parseDashcamDateAndTitle } from '@/lib/youtube/thumbnailEnhancer'
 import { getJsonSetting } from '@/services/SettingService'
 import { logCaughtError } from '@/utilities/logError'
 import {
@@ -40,6 +40,7 @@ interface ConnectorConfig {
   status?: 'draft' | 'published'
   categories?: string[]
   autoUpdateYouTubeDescription?: boolean
+  autoGenerateTitle?: boolean
   autoGenerateThumbnailOverlay?: boolean
 }
 
@@ -190,18 +191,42 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
     }
 
     try {
+      // Read per-portal ScheduledJobs config first, falling back to legacy global config
+      const portalJobCfg =
+        (await getJsonSetting<Record<string, unknown>>(
+          payload,
+          { entityName: 'ScheduledJobs', entityId: 'portal', tenantId: Number(connector.tenantId) },
+          'config:youtube-poll',
+        ).catch(() => null)) || {}
+      const effectiveJobCfg = { ...jobCfg, ...portalJobCfg }
+
+      const configuredMax = Number(effectiveJobCfg.maxPerPoll ?? cfg.limit ?? 15)
+      const effectiveLimit = Math.min(Math.max(Number.isFinite(configuredMax) ? configuredMax : 15, 1), 50)
+
+      // All 3 2-way write-back toggles default ON unless explicitly disabled
+      const effectiveAutoDesc =
+        typeof cfg.autoUpdateYouTubeDescription === 'boolean'
+          ? cfg.autoUpdateYouTubeDescription
+          : effectiveJobCfg.autoUpdateYouTubeDescription !== false
+      const effectiveAutoTitle =
+        typeof cfg.autoGenerateTitle === 'boolean'
+          ? cfg.autoGenerateTitle
+          : effectiveJobCfg.autoGenerateTitle !== false
+      const effectiveAutoThumb =
+        typeof cfg.autoGenerateThumbnailOverlay === 'boolean'
+          ? cfg.autoGenerateThumbnailOverlay
+          : effectiveJobCfg.autoGenerateThumbnailOverlay !== false
+
       const result = await pollSingleChannel(payload, {
         connectorId: connector.id,
         tenantId: connector.tenantId,
         channelId,
-        limit: Math.min(Math.max(Number(cfg.limit) || 10, 1), 15),
+        limit: effectiveLimit,
         status: cfg.status === 'draft' ? 'draft' : 'published',
         categoryNames: cfg.categories,
-        autoGenerateThumbnailOverlay:
-          typeof cfg.autoGenerateThumbnailOverlay === 'boolean'
-            ? cfg.autoGenerateThumbnailOverlay
-            : Boolean(jobCfg.autoGenerateThumbnailOverlay),
-        autoUpdateYouTubeDescription: cfg.autoUpdateYouTubeDescription !== false,
+        autoUpdateYouTubeDescription: effectiveAutoDesc,
+        autoGenerateTitle: effectiveAutoTitle,
+        autoGenerateThumbnailOverlay: effectiveAutoThumb,
       })
 
       results.push(result)
@@ -257,6 +282,7 @@ async function pollSingleChannel(
     status: 'draft' | 'published'
     categoryNames?: string[]
     autoUpdateYouTubeDescription?: boolean
+    autoGenerateTitle?: boolean
     autoGenerateThumbnailOverlay?: boolean
   },
 ): Promise<PollResult> {
@@ -268,7 +294,8 @@ async function pollSingleChannel(
     status,
     categoryNames,
     autoUpdateYouTubeDescription = true,
-    autoGenerateThumbnailOverlay = false,
+    autoGenerateTitle = true,
+    autoGenerateThumbnailOverlay = true,
   } = opts
 
   // Fetch the RSS feed (no API key required)
@@ -595,13 +622,42 @@ async function pollSingleChannel(
         if (ytRes.ok && !ytRes.skipped) youtubeUpdated++
       }
 
+      // Optional polished title write-back to Post + YouTube when OAuth is connected
+      let effectiveTitle = cleanTitle
+      if (autoGenerateTitle && video.videoId) {
+        const parsed = parseDashcamDateAndTitle(cleanTitle, video.publishedAt)
+        const candidate = parsed.headline && parsed.headline.length >= 6 ? parsed.headline : ''
+        if (candidate && candidate !== cleanTitle) {
+          const titleRes = await pushYouTubeVideoTitle(payload, {
+            tenantId: numericTenantId,
+            videoId: video.videoId,
+            title: candidate,
+          }).catch(() => ({ ok: false, skipped: true }))
+          if (titleRes.ok && !titleRes.skipped) {
+            effectiveTitle = candidate
+            titlesUpdated++
+            if (createdDoc?.id) {
+              await (payload as any)
+                .update({
+                  collection: 'posts',
+                  id: createdDoc.id,
+                  data: { title: candidate },
+                  overrideAccess: true,
+                  context: { disableTranscriptIndex: true },
+                })
+                .catch(() => {})
+            }
+          }
+        }
+      }
+
       // Optional brand overlay + title thumbnail writeback to YouTube (thumbnails.set)
       if (autoGenerateThumbnailOverlay && video.videoId) {
         const thumbRes = await enhanceSingleVideoThumbnail(payload, {
           tenantId: numericTenantId,
           postId: createdDoc?.id,
           videoId: video.videoId,
-          rawTitle: cleanTitle,
+          rawTitle: effectiveTitle,
           dryRun: false,
         }).catch(() => ({ ok: false }))
         if (thumbRes.ok) thumbnailsUpdated++
