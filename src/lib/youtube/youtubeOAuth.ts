@@ -38,6 +38,8 @@ export interface LikedYouTubeVideoItem {
   channelId: string
   channelTitle: string
   publishedAt: string
+  /** Exact timestamp the user clicked Like when fetched from the LL Likes playlist */
+  likedAt?: string
   isoDuration?: string
 }
 
@@ -268,14 +270,20 @@ export async function getValidYouTubeAccessToken(
 }
 
 /**
- * Fetch the authenticated YouTube account's recently Liked Videos (`myRating=like`).
- * Supports separate personal accounts via `opts.accountKey` without touching the
- * portal's primary publishing channel OAuth token.
+ * Fetch the authenticated YouTube account's Liked Videos across multiple pages
+ * (`nextPageToken`, up to 600 videos = 12 quota units).
+ *
+ * Strategy:
+ *   1. First tries `playlistItems.list(playlistId='LL')` where `snippet.publishedAt`
+ *      is the EXACT timestamp the user clicked Like — stopping cleanly once `likedWithinDays`
+ *      (e.g. 7 days) is reached, then batch-hydrating `isoDuration` via `videos.list`.
+ *   2. Falls back seamlessly to multi-page `videos.list(myRating=like)` whenever `LL`
+ *      is unavailable on Brand/Workspace accounts.
  */
 export async function fetchLikedYouTubeVideos(
   payload: Payload,
   tenantId: number | string,
-  opts?: { accountKey?: string | null; maxResults?: number },
+  opts?: { accountKey?: string | null; maxResults?: number; likedWithinDays?: number | null },
 ): Promise<LikedYouTubeVideoItem[]> {
   const token = await getValidYouTubeAccessToken(payload, tenantId, opts?.accountKey)
   if (!token) {
@@ -283,42 +291,178 @@ export async function fetchLikedYouTubeVideos(
       `No connected YouTube OAuth token for account "${opts?.accountKey || 'default'}" on this portal.`,
     )
   }
-  const max = Math.max(1, Math.min(50, opts?.maxResults ?? 50))
-  const res = await fetch(
-    `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=${max}`,
-    {
+
+  const targetMax = Math.max(1, Math.min(600, opts?.maxResults ?? 350))
+  const cutoffMs =
+    opts?.likedWithinDays && opts.likedWithinDays > 0
+      ? Date.now() - opts.likedWithinDays * 86_400_000
+      : null
+
+  // 1. Try 'LL' playlist first for exact Like-timestamp cutoff
+  try {
+    const llItems: Array<{
+      videoId: string
+      title: string
+      description: string
+      channelId: string
+      channelTitle: string
+      likedAt: string
+      videoPublishedAt?: string
+    }> = []
+    let pageToken: string | undefined
+    let hitCutoff = false
+    let llSupported = true
+
+    while (llItems.length < targetMax && !hitCutoff) {
+      const pageSize = Math.min(50, targetMax - llItems.length)
+      const sp = new URLSearchParams({
+        part: 'snippet,contentDetails',
+        playlistId: 'LL',
+        maxResults: String(pageSize),
+      })
+      if (pageToken) sp.set('pageToken', pageToken)
+
+      const llRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/playlistItems?${sp.toString()}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(15_000),
+        },
+      )
+      if (!llRes.ok) {
+        llSupported = false
+        break
+      }
+      const llJson = (await llRes.json()) as {
+        nextPageToken?: string
+        items?: Array<{
+          snippet?: {
+            publishedAt?: string
+            title?: string
+            description?: string
+            videoOwnerChannelId?: string
+            videoOwnerChannelTitle?: string
+            resourceId?: { videoId?: string }
+          }
+          contentDetails?: {
+            videoId?: string
+            videoPublishedAt?: string
+          }
+        }>
+      }
+      const batch = llJson.items || []
+      if (batch.length === 0) break
+
+      for (const it of batch) {
+        const vid = it.contentDetails?.videoId || it.snippet?.resourceId?.videoId
+        if (!vid) continue
+        const title = String(it.snippet?.title || '')
+        if (title === 'Private video' || title === 'Deleted video') continue
+        const likedAt = String(it.snippet?.publishedAt || new Date().toISOString())
+        if (cutoffMs != null) {
+          const likedMs = Date.parse(likedAt)
+          if (Number.isFinite(likedMs) && likedMs < cutoffMs) {
+            hitCutoff = true
+            break
+          }
+        }
+        llItems.push({
+          videoId: String(vid),
+          title: title || 'Untitled Video',
+          description: String(it.snippet?.description || ''),
+          channelId: String(it.snippet?.videoOwnerChannelId || ''),
+          channelTitle: String(it.snippet?.videoOwnerChannelTitle || ''),
+          likedAt,
+          videoPublishedAt: it.contentDetails?.videoPublishedAt,
+        })
+        if (llItems.length >= targetMax) break
+      }
+
+      if (!llJson.nextPageToken || hitCutoff) break
+      pageToken = llJson.nextPageToken
+    }
+
+    if (llSupported && llItems.length > 0) {
+      const details = await fetchYouTubeVideosBatch(
+        llItems.map((i) => i.videoId),
+        { accessToken: token },
+      )
+      return llItems.map((i) => {
+        const d = details.get(i.videoId)
+        return {
+          videoId: i.videoId,
+          title: d?.title || i.title,
+          description: d?.description || i.description,
+          channelId: d?.channelId || i.channelId,
+          channelTitle: d?.channelTitle || i.channelTitle,
+          publishedAt: d?.publishedAt || i.videoPublishedAt || i.likedAt,
+          likedAt: i.likedAt,
+          isoDuration: d?.isoDuration ?? undefined,
+        }
+      })
+    }
+  } catch {
+    // Fall through cleanly to multi-page videos.list(myRating=like)
+  }
+
+  // 2. Fallback: Multi-page videos.list(myRating=like) in reverse-chronological Like order
+  const collected: LikedYouTubeVideoItem[] = []
+  let nextPageToken: string | undefined
+
+  while (collected.length < targetMax) {
+    const pageSize = Math.min(50, targetMax - collected.length)
+    const sp = new URLSearchParams({
+      part: 'snippet,contentDetails',
+      myRating: 'like',
+      maxResults: String(pageSize),
+    })
+    if (nextPageToken) sp.set('pageToken', nextPageToken)
+
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?${sp.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(15_000),
-    },
-  )
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => '')
-    throw new Error(`YouTube videos.list(myRating=like) HTTP ${res.status}: ${errTxt.slice(0, 180)}`)
+    })
+    if (!res.ok) {
+      if (collected.length > 0) break
+      const errTxt = await res.text().catch(() => '')
+      throw new Error(`YouTube videos.list(myRating=like) HTTP ${res.status}: ${errTxt.slice(0, 180)}`)
+    }
+    const json = (await res.json()) as {
+      nextPageToken?: string
+      items?: Array<{
+        id?: string
+        snippet?: {
+          title?: string
+          description?: string
+          channelId?: string
+          channelTitle?: string
+          publishedAt?: string
+        }
+        contentDetails?: { duration?: string }
+      }>
+    }
+    const items = json.items || []
+    if (items.length === 0) break
+
+    for (const it of items) {
+      if (!it?.id) continue
+      collected.push({
+        videoId: String(it.id),
+        title: String(it.snippet?.title || 'Untitled Video'),
+        description: String(it.snippet?.description || ''),
+        channelId: String(it.snippet?.channelId || ''),
+        channelTitle: String(it.snippet?.channelTitle || ''),
+        publishedAt: String(it.snippet?.publishedAt || new Date().toISOString()),
+        isoDuration: it.contentDetails?.duration,
+      })
+      if (collected.length >= targetMax) break
+    }
+
+    if (!json.nextPageToken) break
+    nextPageToken = json.nextPageToken
   }
-  const json = (await res.json()) as {
-    items?: Array<{
-      id?: string
-      snippet?: {
-        title?: string
-        description?: string
-        channelId?: string
-        channelTitle?: string
-        publishedAt?: string
-      }
-      contentDetails?: { duration?: string }
-    }>
-  }
-  return (json.items || [])
-    .filter((it) => Boolean(it?.id))
-    .map((it) => ({
-      videoId: String(it.id),
-      title: String(it.snippet?.title || 'Untitled Video'),
-      description: String(it.snippet?.description || ''),
-      channelId: String(it.snippet?.channelId || ''),
-      channelTitle: String(it.snippet?.channelTitle || ''),
-      publishedAt: String(it.snippet?.publishedAt || new Date().toISOString()),
-      isoDuration: it.contentDetails?.duration,
-    }))
+
+  return collected
 }
 
 /**

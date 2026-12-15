@@ -108,6 +108,7 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
 
   const tenantParam = (url.searchParams.get('tenant') || '').trim()
   const categoriesRaw = (url.searchParams.get('categories') || '').trim()
+  const excludeCategoriesRaw = (url.searchParams.get('excludeCategories') || '').trim()
   const lengthParam = (url.searchParams.get('length') || '').trim().toLowerCase()
   const q = (url.searchParams.get('q') || '').trim()
   const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1)
@@ -148,12 +149,22 @@ export const archiveFeedHandler: PayloadHandler = async (req) => {
     const categoryIds: Array<number | string> = rawCatTokens.map((t) =>
       /^\d+$/.test(t) ? Number(t) : t,
     )
+    const excludeCategoryIds: Array<number | string> = excludeCategoriesRaw
+      ? excludeCategoriesRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((t) => (/^\d+$/.test(t) ? Number(t) : t))
+      : []
 
     const lengthRange = getLengthBucketRange(lengthParam)
     const whereConditions: Where[] = [
       { tenant: { equals: tenantId } },
       { _status: { equals: 'published' } },
       ...(categoryIds.length > 0 ? ([{ categories: { in: categoryIds } }] as Where[]) : []),
+      ...(excludeCategoryIds.length > 0 && categoryIds.length === 0
+        ? ([{ categories: { not_in: excludeCategoryIds } }] as Where[])
+        : []),
       ...(lengthRange?.minSec != null
         ? ([{ durationSeconds: { greater_than_equal: lengthRange.minSec } }] as Where[])
         : []),

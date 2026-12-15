@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clock, ExternalLink, Film, Play, Search, Sparkles, X } from 'lucide-react'
+import { Clock, ExternalLink, FileText, Film, Maximize2, Play, Search, Sparkles, X } from 'lucide-react'
 import { formatTimestamp, type TranscriptSegment } from '@/utilities/transcriptUtils'
 import {
   classifyVideoLength,
@@ -50,6 +50,8 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
   const featuredStartSec = normalizedMeta?.featuredStartSec ?? 0
   const hasSideRail = clips.length > 0 || transcriptSegments.length > 0
 
+  // Default to full-width Theater Mode; user toggles Clips / Transcript rail on demand
+  const [showSideRail, setShowSideRail] = useState(false)
   const [activeTab, setActiveTab] = useState<'clips' | 'transcript'>(
     clips.length > 0 ? 'clips' : 'transcript',
   )
@@ -157,10 +159,17 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
             </span>
           )}
           {clips.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-600 dark:text-sky-300">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('clips')
+                setShowSideRail((prev) => (prev && activeTab === 'clips' ? false : true))
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-600 dark:text-sky-300 transition hover:bg-sky-500/20"
+            >
               <Film className="h-3 w-3" />
               {clips.length} {clips.length === 1 ? 'Clip Indexed' : 'Clips Indexed'}
-            </span>
+            </button>
           )}
         </div>
 
@@ -175,6 +184,40 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
               Jump to Best Part ({formatTimestamp(featuredStartSec)})
             </button>
           )}
+          {hasSideRail && (
+            <button
+              type="button"
+              onClick={() => setShowSideRail((prev) => !prev)}
+              aria-expanded={showSideRail}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                showSideRail
+                  ? 'border-primary/50 bg-primary/15 text-primary'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
+              }`}
+            >
+              {showSideRail ? (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Theater Mode
+                </>
+              ) : clips.length > 0 && transcriptSegments.length > 0 ? (
+                <>
+                  <FileText className="h-3.5 w-3.5" />
+                  Clips ({clips.length}) &amp; Transcript ({transcriptSegments.length})
+                </>
+              ) : transcriptSegments.length > 0 ? (
+                <>
+                  <FileText className="h-3.5 w-3.5" />
+                  Transcript ({transcriptSegments.length})
+                </>
+              ) : (
+                <>
+                  <Film className="h-3.5 w-3.5" />
+                  Clips ({clips.length})
+                </>
+              )}
+            </button>
+          )}
           <a
             href={activeSec > 0 ? `${externalWatchUrl}${externalWatchUrl.includes('?') ? '&' : '?'}t=${activeSec}` : externalWatchUrl}
             target="_blank"
@@ -187,10 +230,10 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
         </div>
       </div>
 
-      {/* Responsive YouTube-esque Theater Split */}
-      <div className={hasSideRail ? 'grid grid-cols-1 gap-5 lg:grid-cols-12 items-start' : 'w-full'}>
+      {/* Responsive YouTube-esque Watch Area: Theater Mode by default, 8/4 split when toggled */}
+      <div className={hasSideRail && showSideRail ? 'grid grid-cols-1 gap-5 lg:grid-cols-12 items-start' : 'w-full'}>
         {/* Left: Sticky 16:9 Player */}
-        <div className={hasSideRail ? 'lg:col-span-8 lg:sticky lg:top-20' : 'w-full'}>
+        <div className={hasSideRail && showSideRail ? 'lg:col-span-8 lg:sticky lg:top-20' : 'w-full'}>
           <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-border bg-black shadow-md">
             <iframe
               ref={iframeRef}
@@ -209,10 +252,10 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
           )}
         </div>
 
-        {/* Right: Tabbed Clip Pointers & Interactive Transcript Rail */}
-        {hasSideRail && (
+        {/* Right: Tabbed Clip Pointers & Interactive Transcript Rail (toggled on demand) */}
+        {hasSideRail && showSideRail && (
           <aside className="lg:col-span-4 rounded-xl border border-border bg-card shadow-sm overflow-hidden flex flex-col max-h-[540px]">
-            <div className="flex border-b border-border bg-muted/30">
+            <div className="flex items-center border-b border-border bg-muted/30">
               {clips.length > 0 && (
                 <button
                   type="button"
@@ -239,12 +282,33 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
                   Transcript ({transcriptSegments.length})
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setShowSideRail(false)}
+                title="Close panel (Theater Mode)"
+                aria-label="Close transcript panel"
+                className="px-2.5 py-2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             {activeTab === 'clips' && clips.length > 0 ? (
               <div className="divide-y divide-border overflow-y-auto">
                 {clips.map((clip, idx) => {
                   const isActive = activeSec === clip.startSec
+                  const originHref = clip.originalUrl || clip.sourceUrl
+                  const handleLabel = clip.originalPoster || clip.creatorHandle
+                  const platformLabel =
+                    clip.platform === 'tiktok'
+                      ? 'TikTok'
+                      : clip.platform === 'instagram'
+                        ? 'IG'
+                        : clip.platform === 'reddit'
+                          ? 'Reddit'
+                          : clip.platform === 'x'
+                            ? 'X'
+                            : 'Source'
                   return (
                     <div
                       key={`${clip.startSec}-${idx}`}
@@ -264,21 +328,43 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
                             {clip.title}
                           </span>
                         </button>
-                        {clip.sourceUrl && (
+                        {originHref && (
                           <a
-                            href={clip.sourceUrl}
+                            href={originHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title={clip.creatorHandle || 'Original Source'}
+                            title={handleLabel || 'Original Source'}
                             className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
                           >
-                            {clip.platform === 'tiktok' ? 'TikTok ↗' : 'Source ↗'}
+                            {platformLabel} ↗
                           </a>
                         )}
                       </div>
+                      {(handleLabel || (clip.lcdCount && clip.lcdCount > 1) || clip.firstSeenDate) && (
+                        <div className="mt-1 pl-[54px] flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {handleLabel && (
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+                              {handleLabel}
+                            </span>
+                          )}
+                          {clip.lcdCount && clip.lcdCount > 1 && (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-600 dark:text-amber-300">
+                              LCD · {clip.lcdCount} videos
+                            </span>
+                          )}
+                          {clip.firstSeenDate && (
+                            <span className="text-muted-foreground">First seen {clip.firstSeenDate}</span>
+                          )}
+                        </div>
+                      )}
                       {clip.summary && (
                         <p className="mt-1 pl-[54px] text-xs text-muted-foreground leading-relaxed">
                           {clip.summary}
+                        </p>
+                      )}
+                      {clip.provenanceNote && (
+                        <p className="mt-0.5 pl-[54px] text-[11px] italic text-sky-600 dark:text-sky-300">
+                          Origin: {clip.provenanceNote}
                         </p>
                       )}
                     </div>

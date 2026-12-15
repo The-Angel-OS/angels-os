@@ -225,7 +225,28 @@ export default async function PostPage({ params }: Args) {
           </time>
         )}
       </div>
-      <RenderHero {...hero} />
+      {(() => {
+        // Non-video posts always display their generated or assigned hero/meta cover image
+        // even when hero.type was defaulted to "none" or "lowImpact" (which ignores media).
+        const fallbackBannerMedia =
+          !video && (!hero?.type || hero.type === 'none' || hero.type === 'lowImpact')
+            ? (hero?.media && typeof hero.media === 'object'
+                ? hero.media
+                : post.meta?.image && typeof post.meta.image === 'object'
+                  ? post.meta.image
+                  : null)
+            : null
+        if (fallbackBannerMedia) {
+          return (
+            <RenderHero
+              {...(hero || {})}
+              type="mediumImpact"
+              media={fallbackBannerMedia as never}
+            />
+          )
+        }
+        return <RenderHero {...hero} />
+      })()}
       {video?.provider === 'youtube' && video.videoId ? (
         <div className="container my-8">
           <YouTubeWatchPane

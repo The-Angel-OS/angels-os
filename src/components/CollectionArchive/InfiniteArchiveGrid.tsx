@@ -14,6 +14,7 @@ import { cn } from '@/utilities/cn'
 export interface InfiniteArchiveFeedParams {
   tenantId?: number | string | null
   categoryIds?: Array<number | string>
+  excludeCategoryIds?: Array<number | string>
   q?: string
 }
 
@@ -26,6 +27,7 @@ export interface InfiniteArchiveGridProps {
   columns?: 3 | 4
   showCategories?: boolean
   basePath?: string
+  disableContainer?: boolean
   feedParams: InfiniteArchiveFeedParams
   viewerStanding?: ViewerAccessStanding | null
 }
@@ -53,6 +55,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
   columns = 3,
   showCategories = true,
   basePath = '/posts',
+  disableContainer = false,
   feedParams,
   viewerStanding,
 }) => {
@@ -78,6 +81,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
   const abortRef = useRef<AbortController | null>(null)
 
   const categoryKey = (feedParams.categoryIds || []).map(String).join(',')
+  const excludeCategoryKey = (feedParams.excludeCategoryIds || []).map(String).join(',')
 
   useEffect(() => {
     abortRef.current?.abort()
@@ -90,7 +94,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
     setTotalCount(totalDocs)
     setLoading(false)
     setError(null)
-  }, [initialPosts, initialPage, totalPages, totalDocs, feedParams.tenantId, categoryKey, feedParams.q])
+  }, [initialPosts, initialPage, totalPages, totalDocs, feedParams.tenantId, categoryKey, excludeCategoryKey, feedParams.q])
 
   useEffect(() => {
     return () => {
@@ -111,6 +115,8 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
     }
     if (categoryKey) {
       sp.set('categories', categoryKey)
+    } else if (excludeCategoryKey) {
+      sp.set('excludeCategories', excludeCategoryKey)
     }
     if (feedParams.q && feedParams.q.trim()) {
       sp.set('q', feedParams.q.trim())
@@ -159,7 +165,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
       loadingRef.current = false
       setLoading(false)
     }
-  }, [feedParams.tenantId, categoryKey, feedParams.q, limit])
+  }, [feedParams.tenantId, categoryKey, excludeCategoryKey, feedParams.q, limit])
 
   useEffect(() => {
     const el = sentinelRef.current
@@ -214,7 +220,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
   const showFooter = hasMore || posts.length > limit || Boolean(error)
 
   return (
-    <div className="container">
+    <div className={disableContainer ? undefined : 'container'}>
       <div className={cn('grid grid-cols-1 gap-6', gridCols)}>
         {posts.map((post, index) => {
           const locked = isPostLockedForViewer(post.access, clientStanding)

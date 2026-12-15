@@ -945,21 +945,59 @@ export function VideoHarvesterPanel({
         </label>
 
         <label className="space-y-1 text-xs">
-          <span className="font-medium text-muted-foreground">Max New Videos / Run (1–35)</span>
+          <span className="font-medium text-muted-foreground">Max New Videos / Run (1–100)</span>
           <input
             type="number"
             min={1}
-            max={35}
+            max={100}
             value={config.maxVideosPerRun}
             onChange={(e) =>
               setConfig({
                 ...config,
-                maxVideosPerRun: Math.max(1, Math.min(35, Number(e.target.value) || 12)),
+                maxVideosPerRun: Math.max(1, Math.min(100, Number(e.target.value) || 25)),
               })
             }
             className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
           />
         </label>
+
+        {isLikedMode && (
+          <>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-muted-foreground">Liked Window (Days, 1–30)</span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={config.likedLookbackDays ?? 7}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    likedLookbackDays: Math.max(1, Math.min(30, Number(e.target.value) || 7)),
+                  })
+                }
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-muted-foreground">Liked Scan Depth (50–600)</span>
+              <input
+                type="number"
+                min={50}
+                max={600}
+                step={50}
+                value={config.likedScanDepth ?? 350}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    likedScanDepth: Math.max(50, Math.min(600, Number(e.target.value) || 350)),
+                  })
+                }
+                className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+              />
+            </label>
+          </>
+        )}
 
         <label className="space-y-1 text-xs">
           <span className="font-medium text-muted-foreground">Digest Category Name</span>

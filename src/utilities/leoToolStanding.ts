@@ -112,6 +112,7 @@ const MANAGER: string[] = [
   'update_booking_status', 'update_fulfillment', 'update_inventory', 'update_navigation',
   'update_page', 'update_post', 'update_product', 'update_theme_settings',
   'manage_recycle_bin', 'manage_portal_ops', 'manage_youtube_thumbnails',
+  'manage_video_harvester', 'trace_clip_origin', 'compile_photoblog', 'emit_client_directive',
   'broadcast_to_members', 'query_application_logs',
 ]
 

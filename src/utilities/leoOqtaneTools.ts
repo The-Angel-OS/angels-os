@@ -514,6 +514,28 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
       required: ['type'],
     },
   },
+  {
+    name: 'trace_clip_origin',
+    description:
+      'Go one deeper on a harvested/compilation YouTube video post (which may roll up 10–30+ TikTok, Instagram, Reddit, X, or eyewitness clips): traces original posters, @handles, original platforms, earliest sighting dates, and cross-video LCD recurrences across all sub-clips (or a single clipIndex) and persists provenance onto videoMeta.clips[].',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        postId: {
+          type: 'number',
+          description: 'Post ID to trace sub-clip provenance on (optional if slug provided).',
+        },
+        slug: {
+          type: 'string',
+          description: 'Post slug to trace sub-clip provenance on (optional if postId provided).',
+        },
+        clipIndex: {
+          type: 'number',
+          description: 'Optional 0-based clip index to trace a single sub-clip; omit to batch-trace all sub-clips in the video.',
+        },
+      },
+    },
+  },
 ]
 
 export async function executeOqtaneTool(
@@ -542,6 +564,9 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'manage_video_harvester') {
     return handleManageVideoHarvester(payload, input, ctx)
+  }
+  if (toolName === 'trace_clip_origin') {
+    return handleTraceClipOrigin(payload, input, ctx)
   }
   if (toolName === 'emit_client_directive') {
     const dir = input as unknown as ClientDirective
@@ -1803,6 +1828,47 @@ async function handleBroadcastToMembers(
     `- **Email Delivery**: **${sent}/${recipients.length}** sent via ${sender.provider}${failed > 0 ? ` (${failed} failed)` : ''}`,
     ...(spacePosted ? [`- **Space Mirror**: Posted to \`#announcements\``] : []),
     ...(errors.length ? [`- **Sample Errors**: ${errors.join('; ')}`] : []),
+  ]
+  return lines.join('\n')
+}
+
+async function handleTraceClipOrigin(
+  payload: Payload,
+  input: Record<string, unknown>,
+  ctx: { tenantId?: number | string },
+): Promise<string> {
+  const tenantId = Number(ctx.tenantId ?? 1)
+  const postId = typeof input.postId === 'number' ? input.postId : null
+  const slug = typeof input.slug === 'string' && input.slug.trim() ? input.slug.trim() : null
+  const singleIdx =
+    typeof input.clipIndex === 'number' && Number.isFinite(input.clipIndex)
+      ? Math.floor(input.clipIndex)
+      : null
+
+  const { tracePostClipOrigins } = await import('@/lib/youtube/videoHarvester')
+  const res = await tracePostClipOrigins(payload, {
+    tenantId,
+    ...(postId != null ? { postId } : {}),
+    ...(slug ? { slug } : {}),
+    ...(singleIdx != null ? { clipIndex: singleIdx } : {}),
+  })
+
+  if (!res.ok) {
+    return `Could not trace clip origins: ${res.error || 'Post or clips not found.'}`
+  }
+
+  const lines = [
+    `## Provenance & LCD Trace Complete — **${res.postTitle}** (\`/posts/${res.postSlug}\`)`,
+    `Traced **${res.tracedCount}** sub-clip(s)${res.lcdMatches > 0 ? ` · **${res.lcdMatches}** cross-video LCD recurrence(s) detected` : ''}:`,
+    ...res.clips.map((c, idx) => {
+      const origin = c.originalPoster || c.creatorHandle || 'Unattributed'
+      const plat = c.platform ? `[${c.platform.toUpperCase()}]` : ''
+      const lcd = c.lcdCount && c.lcdCount > 1 ? ` · **LCD (${c.lcdCount} videos)**` : ''
+      const date = c.firstSeenDate ? ` · First seen: ${c.firstSeenDate}` : ''
+      const urlPart = c.originalUrl ? ` · [Earliest match](${c.originalUrl})` : ''
+      const note = c.provenanceNote ? ` — ${c.provenanceNote}` : ''
+      return `${idx + 1}. \`${c.timestamp}\` **${c.title}** ${plat} → **${origin}**${date}${lcd}${urlPart}${note}`
+    }),
   ]
   return lines.join('\n')
 }

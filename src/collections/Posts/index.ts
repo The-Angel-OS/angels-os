@@ -32,7 +32,10 @@ import {
   PreviewField,
 } from '@payloadcms/plugin-seo/fields'
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
-import { fillMetaFromContent } from './hooks/fillMetaFromContent'
+import {
+  ensurePostCoverAfterChange,
+  fillMetaFromContent,
+} from './hooks/fillMetaFromContent'
 import {
   indexTranscriptChunksAfterChange,
   deleteTranscriptChunksAfterDelete,
@@ -316,7 +319,7 @@ export const Posts: CollectionConfig = {
     beforeValidate: [enforceManagedTenant],
     beforeChange: [enforceManagedTenantOnChange, fillMetaFromContent],
     beforeDelete: [createRecycleBinBeforeDeleteHook('posts')],
-    afterChange: [revalidatePost, indexTranscriptChunksAfterChange],
+    afterChange: [revalidatePost, indexTranscriptChunksAfterChange, ensurePostCoverAfterChange],
     afterDelete: [revalidateDelete, deleteTranscriptChunksAfterDelete],
   },
   versions: {

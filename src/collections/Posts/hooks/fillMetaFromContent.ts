@@ -1,4 +1,4 @@
-import type { CollectionBeforeChangeHook } from 'payload'
+import type { CollectionAfterChangeHook, CollectionBeforeChangeHook } from 'payload'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
 import { generateImage } from '@/utilities/imageGeneration'
 
@@ -130,12 +130,23 @@ export function summarize(layout: unknown): string {
   return `${(lastSpace > 60 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.\s]+$/, '')}…`
 }
 
-export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, req }) => {
+export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, req, operation }) => {
   if (!data) return data
 
   if (typeof data.title === 'string') {
     const trimmed = data.title.trim()
     if (trimmed) data.title = trimmed
+  }
+
+  // Ensure newly created posts automatically include a Comments block at the bottom
+  // of their layout unless one was already placed explicitly.
+  if (operation === 'create' && Array.isArray(data.layout) && data.layout.length > 0) {
+    const hasComments = (data.layout as Array<{ blockType?: string }>).some(
+      (b) => b && b.blockType === 'comments',
+    )
+    if (!hasComments) {
+      data.layout = [...data.layout, { blockType: 'comments', heading: 'Comments' }]
+    }
   }
 
   const meta = { ...((data.meta ?? {}) as Record<string, unknown>) }
@@ -168,51 +179,15 @@ export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, re
     }
   }
 
-  // Auto-generate an editorial 16:9 R2 cover image for published non-video posts
-  // that have neither meta.image nor hero.media (non-fatal, skipped if skipAutoCover set)
+  // When hero has media attached but type was left as 'none' or 'lowImpact' (which renders no image),
+  // promote non-video posts to 'mediumImpact' so the header image actually renders.
   const heroObj = (data.hero && typeof data.hero === 'object' ? data.hero : null) as
     | Record<string, unknown>
     | null
-  const hasHeroMedia = Boolean(heroObj?.media)
-  const skipAutoCover = Boolean((req?.context as Record<string, unknown> | undefined)?.skipAutoCover)
-  if (
-    !skipAutoCover &&
-    data._status === 'published' &&
-    !meta.image &&
-    !hasHeroMedia &&
-    !hasSourceUrl &&
-    req?.payload &&
-    typeof data.title === 'string' &&
-    data.title.trim()
-  ) {
-    try {
-      const tenantNum =
-        typeof data.tenant === 'object' && data.tenant !== null
-          ? Number((data.tenant as { id?: number | string }).id)
-          : Number(data.tenant)
-      const gen = await generateImage(
-        {
-          prompt: `Editorial widescreen header illustration for "${data.title.trim()}". ${String(meta.description || '').slice(0, 180)}`,
-          autoUpload: true,
-          ...(Number.isFinite(tenantNum) && tenantNum > 0 ? { tenantId: tenantNum } : {}),
-          enhancementContext: {
-            brandStyle:
-              'cinematic 16:9 editorial journalism photography, moody atmospheric palette, no text, no watermarks',
-          },
-        },
-        req.payload,
-      )
-      if (gen.success && gen.mediaId) {
-        meta.image = gen.mediaId
-        metaChanged = true
-        data.hero = {
-          ...(heroObj || {}),
-          type: heroObj?.type && heroObj.type !== 'none' ? heroObj.type : 'lowImpact',
-          media: gen.mediaId,
-        }
-      }
-    } catch {
-      // Non-fatal: never block publishing a post if image generation is unavailable
+  if (!hasSourceUrl && heroObj?.media && (!heroObj.type || heroObj.type === 'none' || heroObj.type === 'lowImpact')) {
+    data.hero = {
+      ...heroObj,
+      type: 'mediumImpact',
     }
   }
 
@@ -221,4 +196,78 @@ export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, re
   }
 
   return data
+}
+
+/**
+ * Non-blocking afterChange hook: generates & attaches a 16:9 editorial R2 cover
+ * (`hero.media` + `meta.image` with `hero.type = 'mediumImpact'`) in the background
+ * when a published non-video post has neither a hero image nor a meta image.
+ * Running afterChange prevents 10s image generation from colliding with Payload Admin autosave!
+ */
+export const ensurePostCoverAfterChange: CollectionAfterChangeHook = async ({ doc, req }) => {
+  try {
+    const ctx = (req?.context || {}) as Record<string, unknown>
+    if (ctx.skipAutoCover || ctx.disableRevalidate) return doc
+    if (!doc || doc._status !== 'published') return doc
+
+    const hasSourceUrl = typeof doc.sourceUrl === 'string' && Boolean(doc.sourceUrl.trim())
+    if (hasSourceUrl) return doc
+
+    const hasMetaImage = Boolean(doc.meta?.image)
+    const hasHeroMedia = Boolean(doc.hero?.media)
+    if (hasMetaImage || hasHeroMedia) return doc
+
+    const title = typeof doc.title === 'string' ? doc.title.trim() : ''
+    if (!title || !req?.payload) return doc
+
+    const payload = req.payload
+    const docId = doc.id
+    const desc = typeof doc.meta?.description === 'string' ? doc.meta.description.slice(0, 180) : ''
+    const tenantNum =
+      typeof doc.tenant === 'object' && doc.tenant !== null
+        ? Number((doc.tenant as { id?: number | string }).id)
+        : Number(doc.tenant)
+
+    // Fire-and-forget background generation so Admin save returns immediately
+    void (async () => {
+      try {
+        const gen = await generateImage(
+          {
+            prompt: `Editorial widescreen header illustration for "${title}". ${desc}`,
+            autoUpload: true,
+            ...(Number.isFinite(tenantNum) && tenantNum > 0 ? { tenantId: tenantNum } : {}),
+            enhancementContext: {
+              brandStyle:
+                'cinematic 16:9 editorial journalism photography, moody atmospheric palette, no text, no watermarks',
+            },
+          },
+          payload,
+        )
+        if (gen.success && gen.mediaId) {
+          await payload.update({
+            collection: 'posts',
+            id: docId,
+            data: {
+              hero: {
+                ...(doc.hero && typeof doc.hero === 'object' ? doc.hero : {}),
+                type: 'mediumImpact',
+                media: gen.mediaId,
+              },
+              meta: {
+                ...(doc.meta && typeof doc.meta === 'object' ? doc.meta : {}),
+                image: gen.mediaId,
+              },
+            } as never,
+            context: { skipAutoCover: true },
+            overrideAccess: true,
+          })
+        }
+      } catch {
+        // Non-fatal background cover generation
+      }
+    })()
+  } catch {
+    // Non-fatal
+  }
+  return doc
 }

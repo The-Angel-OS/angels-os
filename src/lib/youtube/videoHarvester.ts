@@ -118,6 +118,10 @@ export interface HarvesterConfig {
   includeLikedVideos?: boolean
   /** Which linked YouTube OAuth account to pull Liked Videos / Playlists from ('default' or e.g. 'personal-liked'). */
   sourceAccountKey?: string
+  /** Days of Liked Videos history to sweep in Liked mode (default 7, range 1..30). */
+  likedLookbackDays?: number
+  /** Max Liked Videos to paginate across YouTube pages per run (default 350, range 50..600). */
+  likedScanDepth?: number
   /** Legacy queue playlist ID (retained for schema compatibility; no write-back performed by Harvester). */
   queuePlaylistId?: string
   /** Legacy write-back field (Harvester is strictly read-only on third-party/Liked feeds; write-back lives on YouTube Channel Poller). */
@@ -154,6 +158,7 @@ export interface HarvesterAuditReceipt {
   createdPosts: number
   skippedDuplicates: number
   skippedDuration?: number
+  lcdClustersFound?: number
   playlistAdded: number
   roadTripsFlagged: number
   precisPostId?: number | string | null
@@ -249,6 +254,8 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
       typeof obj.sourceAccountKey === 'string' && obj.sourceAccountKey.trim()
         ? obj.sourceAccountKey.trim()
         : 'default',
+    likedLookbackDays: Math.max(1, Math.min(30, Number(obj.likedLookbackDays) || 7)),
+    likedScanDepth: Math.max(50, Math.min(600, Number(obj.likedScanDepth) || 350)),
     ...(typeof obj.queuePlaylistId === 'string' && obj.queuePlaylistId.trim()
       ? { queuePlaylistId: obj.queuePlaylistId.trim() }
       : {}),
@@ -263,7 +270,7 @@ export function normalizeHarvesterConfig(raw: unknown): HarvesterConfig {
       typeof obj.defaultCategory === 'string' && obj.defaultCategory.trim()
         ? obj.defaultCategory.trim()
         : DEFAULT_UAP_HARVESTER_CONFIG.defaultCategory,
-    maxVideosPerRun: Math.max(1, Math.min(35, Number(obj.maxVideosPerRun) || 12)),
+    maxVideosPerRun: Math.max(1, Math.min(100, Number(obj.maxVideosPerRun) || 25)),
     maxPerChannelPerRun: Math.max(1, Math.min(5, Number(obj.maxPerChannelPerRun) || 1)),
     maxDurationSeconds:
       obj.maxDurationSeconds === null
@@ -555,18 +562,33 @@ export function parseDescriptionClips(description: string): VideoClipPointer[] {
     if (!label) continue
 
     const tiktokMatch = label.match(/https?:\/\/(?:www\.|vm\.)?tiktok\.com\/\S+/i)
+    const igMatch = label.match(/https?:\/\/(?:www\.)?instagram\.com\/\S+/i)
+    const redditMatch = label.match(/https?:\/\/(?:www\.)?reddit\.com\/\S+/i)
+    const xMatch = label.match(/https?:\/\/(?:www\.)?(?:x|twitter)\.com\/\S+/i)
     const handleMatch = label.match(/@([a-zA-Z0-9._-]{2,30})/)
+    const detectedUrl =
+      tiktokMatch?.[0] || igMatch?.[0] || redditMatch?.[0] || xMatch?.[0] || null
+    const detectedPlatform: VideoClipPointer['platform'] =
+      tiktokMatch || /tiktok/i.test(label)
+        ? 'tiktok'
+        : igMatch || /\b(?:instagram|ig|reel)\b/i.test(label)
+          ? 'instagram'
+          : redditMatch || /\b(?:reddit|r\/[a-z0-9_]+)\b/i.test(label)
+            ? 'reddit'
+            : xMatch
+              ? 'x'
+              : 'youtube'
 
     clips.push({
       title: label.replace(/https?:\/\/\S+/g, '').trim() || `Clip at ${match[1]}`,
       startSec: sec,
-      sourceUrl: tiktokMatch ? tiktokMatch[0] : null,
+      sourceUrl: detectedUrl,
       creatorHandle: handleMatch ? `@${handleMatch[1]}` : null,
-      platform: tiktokMatch || /tiktok/i.test(label) ? 'tiktok' : 'youtube',
+      platform: detectedPlatform,
     })
   }
 
-  return clips.sort((a, b) => a.startSec - b.startSec).slice(0, 20)
+  return clips.sort((a, b) => a.startSec - b.startSec).slice(0, 30)
 }
 
 // ─── AI Clip Framing & Sighting Analysis ─────────────────────────────────────
@@ -629,7 +651,7 @@ export async function analyzeVideoForClips(params: {
     '  "hookSummary": "2-sentence editorial framing in English of the most compelling moment (max 280 chars)",',
     '  "featuredStartSec": number (seconds where the best sighting/clip begins; 0 if right away),',
     '  "featuredEndSec": number or null,',
-    '  "clips": [{"title": "short label (max 70 chars)", "startSec": number, "endSec": number|null, "summary": "1 sentence", "creatorHandle": "@handle or null", "sourceUrl": "original TikTok/X URL if in description, else null", "platform": "tiktok"|"youtube"|"x"|"other"}],',
+    '  "clips": [{"title": "distinct sub-clip/segment label (max 75 chars)", "startSec": number, "endSec": number|null, "summary": "1 crisp sentence with location/witness/claim details", "creatorHandle": "@handle or u/user or spoken credit if mentioned, else null", "sourceUrl": "original TikTok/IG/Reddit/X URL if in description, else null", "platform": "tiktok"|"instagram"|"reddit"|"x"|"youtube"|"other"}] (if this is a compilation rolling up many TikTok/IG/Reddit clips, index EVERY distinct sub-clip up to 30)',,
     '  "geo": null OR {"latitude": number, "longitude": number, "locationName": "City, Region", "eventDate": "YYYY-MM-DD or YYYY", "category": "sighting"|"military"|"craft"|"anomaly"} (ONLY if a specific real-world sighting location is clearly identified)',
     '}',
     '',
@@ -670,7 +692,12 @@ export async function analyzeVideoForClips(params: {
           .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
           .map((c): VideoClipPointer => {
             const platform: VideoClipPointer['platform'] =
-              c.platform === 'tiktok' || c.platform === 'youtube' || c.platform === 'x' || c.platform === 'other'
+              c.platform === 'tiktok' ||
+              c.platform === 'instagram' ||
+              c.platform === 'reddit' ||
+              c.platform === 'youtube' ||
+              c.platform === 'x' ||
+              c.platform === 'other'
                 ? c.platform
                 : 'youtube'
             return {
@@ -680,14 +707,14 @@ export async function analyzeVideoForClips(params: {
                 typeof c.endSec === 'number' && Number.isFinite(c.endSec) && c.endSec > Number(c.startSec || 0)
                   ? Math.floor(c.endSec)
                   : null,
-              summary: typeof c.summary === 'string' && c.summary.trim() ? c.summary.trim().slice(0, 200) : null,
+              summary: typeof c.summary === 'string' && c.summary.trim() ? c.summary.trim().slice(0, 220) : null,
               sourceUrl: typeof c.sourceUrl === 'string' && /^https?:\/\//i.test(c.sourceUrl.trim()) ? c.sourceUrl.trim() : null,
               creatorHandle: typeof c.creatorHandle === 'string' && c.creatorHandle.trim() ? c.creatorHandle.trim() : null,
               platform,
             }
           })
           .filter((c) => Boolean(c.title))
-          .slice(0, 15)
+          .slice(0, 30)
       : []
 
     const rawGeo = parsed.geo && typeof parsed.geo === 'object' ? (parsed.geo as Record<string, unknown>) : null
@@ -991,9 +1018,9 @@ export function interleaveCandidatesRoundRobin<
 }
 
 /**
- * Uses Gemini Flash in a single fast JSON pass to filter a personal Liked Videos
- * feed down to ONLY videos that match this Digest's `editorialBrief`.
- * Fail-soft: if Gemini is unconfigured or errors, keeps all candidates.
+ * Uses Gemini Flash in chunked parallel JSON passes (45 videos per batch) to filter
+ * up to 600 Liked Videos down to ONLY videos that match this Digest's `editorialBrief`.
+ * Fail-soft: if Gemini is unconfigured or errors on a chunk, keeps that chunk's candidates.
  */
 async function filterLikedVideosByEditorialBrief(
   videos: LikedYouTubeVideoItem[],
@@ -1003,57 +1030,277 @@ async function filterLikedVideosByEditorialBrief(
   const apiKey = process.env.GOOGLE_AI_API_KEY
   if (!apiKey || videos.length === 0 || !editorialBrief.trim()) return allIds
 
-  try {
-    const model = process.env.GOOGLE_MODEL || 'gemini-flash-latest'
-    const compact = videos.map((v) => ({
-      id: v.videoId,
-      title: v.title.slice(0, 140),
-      channel: v.channelTitle.slice(0, 80),
-      snippet: v.description.slice(0, 220),
-    }))
-    const prompt = `You are a strict editorial filter for a curated Daily Digest.
+  const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+  const CHUNK_SIZE = 45
+  const chunks: LikedYouTubeVideoItem[][] = []
+  for (let i = 0; i < videos.length; i += CHUNK_SIZE) {
+    chunks.push(videos.slice(i, i + CHUNK_SIZE))
+  }
+
+  const kept = new Set<string>()
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        const compact = chunk.map((v) => ({
+          id: v.videoId,
+          title: v.title.slice(0, 140),
+          channel: v.channelTitle.slice(0, 80),
+          snippet: v.description.slice(0, 180),
+        }))
+        const prompt = `You are a strict editorial filter for a curated Daily Digest.
 Editorial Scope Brief:
-"""${editorialBrief.slice(0, 800)}"""
+"""${editorialBrief.slice(0, 900)}"""
 
 Evaluate each Liked YouTube video below and return STRICT JSON:
 { "inScopeIds": ["videoId1", "videoId2"] }
 
-Include ONLY videos that genuinely match the Editorial Scope Brief above. Exclude unrelated music, comedy, gaming, or off-topic videos.
+Include ONLY videos that genuinely match the Editorial Scope Brief above. Exclude unrelated music, comedy, gaming, sports, routine politics, or off-topic videos.
 
 Videos:
 ${JSON.stringify(compact)}`
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 1024,
-            responseMimeType: 'application/json',
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.1,
+                maxOutputTokens: 2048,
+                responseMimeType: 'application/json',
+              },
+            }),
+            signal: AbortSignal.timeout(20_000),
           },
-        }),
-        signal: AbortSignal.timeout(18_000),
+        )
+        if (!res.ok) {
+          for (const v of chunk) kept.add(v.videoId)
+          return
+        }
+        const json = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+        }
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
+        if (!text) {
+          for (const v of chunk) kept.add(v.videoId)
+          return
+        }
+        const parsed = JSON.parse(text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as {
+          inScopeIds?: unknown
+        }
+        if (Array.isArray(parsed.inScopeIds)) {
+          for (const id of parsed.inScopeIds) kept.add(String(id))
+          return
+        }
+        for (const v of chunk) kept.add(v.videoId)
+      } catch {
+        for (const v of chunk) kept.add(v.videoId)
+      }
+    }),
+  )
+
+  return kept
+}
+
+const LCD_STOPWORDS = new Set([
+  'video', 'videos', 'footage', 'caught', 'camera', 'clip', 'clips', 'watch', 'seen',
+  'strange', 'mysterious', 'mystery', 'unexplained', 'real', 'caughtoncamera', 'viral',
+  'tiktok', 'youtube', 'compilation', 'part', 'episode', 'full', 'interview', 'podcast',
+  'documentary', 'official', 'new', 'latest', 'breaking', 'shocking', 'insane', 'crazy',
+  'with', 'from', 'that', 'this', 'what', 'when', 'where', 'over', 'into', 'about', 'after',
+  'before', 'under', 'their', 'there', 'they', 'were', 'have', 'been', 'more', 'most',
+])
+
+interface LcdOccurrence {
+  postId: number | string
+  postSlug: string
+  postTitle: string
+  videoId: string
+  channelTitle: string
+  publishedOn: string
+  clipTitle: string
+  startSec: number
+  creatorHandle?: string | null
+}
+
+interface LcdCluster {
+  key: string
+  label: string
+  earliestDate: string
+  isLikelyOlderRecycled: boolean
+  occurrences: LcdOccurrence[]
+}
+
+function extractLcdTokens(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter(
+    (t) => !LCD_STOPWORDS.has(t) && !/^\d+$/.test(t),
+  )
+}
+
+/**
+ * Cross-video Least Common Denominator (LCD) detector:
+ * Identifies specific episodes, eyewitness handles, or sighting cases appearing across
+ * 2+ distinct YouTube videos in the portal's recent archive.
+ */
+async function computeCrossVideoLcdClusters(
+  payload: Payload,
+  tenantId: number,
+): Promise<{ clusters: LcdCluster[]; countByVideoClip: Map<string, number> }> {
+  const countByVideoClip = new Map<string, number>()
+  try {
+    const recent = await payload.find({
+      collection: 'posts',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { sourceType: { equals: 'youtube' } },
+          { _status: { equals: 'published' } },
+        ],
       },
-    )
-    if (!res.ok) return allIds
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      sort: '-publishedOn',
+      limit: 120,
+      depth: 0,
+      overrideAccess: true,
+      select: {
+        title: true,
+        slug: true,
+        publishedOn: true,
+        sourceUrl: true,
+        videoMeta: true,
+        geo: true,
+      },
+    })
+
+    const entries: Array<LcdOccurrence & { tokens: Set<string>; handleKey: string | null }> = []
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const doc of (recent.docs || []) as any[]) {
+      const vm = (doc.videoMeta || {}) as PostVideoMeta
+      if (vm.isDailyPrecis) continue
+      const vid =
+        vm.videoId ||
+        (typeof doc.sourceUrl === 'string'
+          ? (doc.sourceUrl.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || [])[1] || String(doc.id)
+          : String(doc.id))
+      const clips = Array.isArray(vm.clips) && vm.clips.length > 0
+        ? vm.clips
+        : [{ title: String(doc.title || ''), startSec: vm.featuredStartSec || 0, summary: vm.hookSummary || '' }]
+
+      for (const c of clips) {
+        const handleRaw = (c.originalPoster || c.creatorHandle || '').trim().toLowerCase()
+        const handleKey = handleRaw && handleRaw.length >= 3 ? handleRaw.replace(/^@/, '') : null
+        const tokenSet = new Set(
+          extractLcdTokens(`${c.title || ''} ${c.summary || ''} ${doc.geo?.locationName || ''}`),
+        )
+        if (!handleKey && tokenSet.size < 3) continue
+        entries.push({
+          postId: doc.id,
+          postSlug: String(doc.slug || ''),
+          postTitle: String(doc.title || ''),
+          videoId: vid,
+          channelTitle: String(vm.channelTitle || ''),
+          publishedOn: String(doc.publishedOn || doc.createdAt || ''),
+          clipTitle: String(c.title || doc.title || ''),
+          startSec: Number(c.startSec || 0),
+          creatorHandle: c.originalPoster || c.creatorHandle || null,
+          tokens: tokenSet,
+          handleKey,
+        })
+      }
     }
-    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
-    if (!text) return allIds
-    const parsed = JSON.parse(text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as {
-      inScopeIds?: unknown
+
+    // Group entries that share the same @handle OR >= 3 rare tokens across DIFFERENT videoIds
+    const parent = entries.map((_, i) => i)
+    const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)))
+    const union = (a: number, b: number) => {
+      const ra = find(a)
+      const rb = find(b)
+      if (ra !== rb) parent[rb] = ra
     }
-    if (Array.isArray(parsed.inScopeIds)) {
-      return new Set(parsed.inScopeIds.map((id) => String(id)))
+
+    for (let i = 0; i < entries.length; i++) {
+      const a = entries[i]!
+      for (let j = i + 1; j < entries.length; j++) {
+        const b = entries[j]!
+        if (a.videoId === b.videoId) continue
+        if (a.handleKey && b.handleKey && a.handleKey === b.handleKey) {
+          union(i, j)
+          continue
+        }
+        let shared = 0
+        for (const tok of a.tokens) {
+          if (b.tokens.has(tok)) {
+            shared++
+            if (shared >= 3) break
+          }
+        }
+        if (shared >= 3) union(i, j)
+      }
     }
-    return allIds
+
+    const groups = new Map<number, typeof entries>()
+    for (let i = 0; i < entries.length; i++) {
+      const r = find(i)
+      const g = groups.get(r) || []
+      g.push(entries[i]!)
+      groups.set(r, g)
+    }
+
+    const clusters: LcdCluster[] = []
+    const oldCutoffMs = Date.now() - 14 * 86_400_000
+
+    for (const g of groups.values()) {
+      // Deduplicate to 1 representative occurrence per distinct videoId
+      const byVid = new Map<string, (typeof entries)[number]>()
+      for (const item of g) {
+        if (!byVid.has(item.videoId)) byVid.set(item.videoId, item)
+      }
+      if (byVid.size < 2) continue
+
+      const occs = Array.from(byVid.values()).sort(
+        (a, b) => (Date.parse(a.publishedOn) || Infinity) - (Date.parse(b.publishedOn) || Infinity),
+      )
+      const earliest = occs[0]!
+      const earliestMs = Date.parse(earliest.publishedOn)
+      const earliestDate = Number.isFinite(earliestMs)
+        ? new Date(earliestMs).toISOString().slice(0, 10)
+        : 'Unknown'
+      const isLikelyOlderRecycled =
+        byVid.size >= 3 || (Number.isFinite(earliestMs) && earliestMs < oldCutoffMs)
+
+      const handleTag = occs.find((o) => o.creatorHandle)?.creatorHandle
+      const label = handleTag
+        ? `${earliest.clipTitle} (${handleTag})`
+        : earliest.clipTitle
+
+      for (const item of g) {
+        countByVideoClip.set(`${item.videoId}:${item.startSec}`, byVid.size)
+      }
+
+      clusters.push({
+        key: `${earliest.videoId}-${earliest.startSec}`,
+        label,
+        earliestDate,
+        isLikelyOlderRecycled,
+        occurrences: occs.map((o) => ({
+          postId: o.postId,
+          postSlug: o.postSlug,
+          postTitle: o.postTitle,
+          videoId: o.videoId,
+          channelTitle: o.channelTitle,
+          publishedOn: o.publishedOn,
+          clipTitle: o.clipTitle,
+          startSec: o.startSec,
+          creatorHandle: o.creatorHandle,
+        })),
+      })
+    }
+
+    clusters.sort((a, b) => b.occurrences.length - a.occurrences.length)
+    return { clusters: clusters.slice(0, 15), countByVideoClip }
   } catch {
-    return allIds
+    return { clusters: [], countByVideoClip }
   }
 }
 
@@ -1093,27 +1340,70 @@ export async function runVideoHarvesterForTenant(
     { videoId: string; title: string; channelId: string; channelTitle: string; publishedAt: string; category: string }
   >()
 
+  // Pre-load already-imported YouTube video IDs on this tenant in 1 fast query so
+  // multi-page Liked sweeps never waste AI tokens or run-cap slots on already-imported videos.
+  const existingVideoIds = new Set<string>()
+  try {
+    const existingPosts = await payload.find({
+      collection: 'posts',
+      where: {
+        and: [
+          { tenant: { equals: numTenantId } },
+          { sourceType: { equals: 'youtube' } },
+        ],
+      },
+      limit: 1000,
+      depth: 0,
+      overrideAccess: true,
+      select: { sourceUrl: true, videoMeta: true },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const doc of (existingPosts.docs || []) as any[]) {
+      if (doc.videoMeta?.videoId) existingVideoIds.add(String(doc.videoMeta.videoId))
+      if (typeof doc.sourceUrl === 'string') {
+        const m = doc.sourceUrl.match(/(?:[?&]v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/)
+        if (m?.[1]) existingVideoIds.add(m[1])
+      }
+    }
+  } catch {
+    // Non-fatal: per-item check still runs as fallback
+  }
+
   if (isLikedMode) {
     try {
       const liked = await fetchLikedYouTubeVideos(payload, numTenantId, {
         accountKey: config.sourceAccountKey || 'default',
-        maxResults: 50,
+        maxResults: config.likedScanDepth || 350,
+        likedWithinDays: config.likedLookbackDays || 7,
       })
       likedScanned = liked.length
       if (liked.length > 0) {
-        const inScopeIds = await filterLikedVideosByEditorialBrief(liked, config.editorialBrief)
+        const unimportedLiked: LikedYouTubeVideoItem[] = []
         for (const item of liked) {
-          if (!inScopeIds.has(item.videoId)) continue
-          likedMatchedScope++
-          if (!candidateMap.has(item.videoId)) {
-            candidateMap.set(item.videoId, {
-              videoId: item.videoId,
-              title: item.title,
-              channelId: item.channelId,
-              channelTitle: item.channelTitle,
-              publishedAt: item.publishedAt || runAt,
-              category: config.defaultCategory || config.precisCategoryName,
-            })
+          if (existingVideoIds.has(item.videoId)) {
+            skippedDuplicates++
+          } else {
+            unimportedLiked.push(item)
+          }
+        }
+        if (unimportedLiked.length > 0) {
+          const inScopeIds = await filterLikedVideosByEditorialBrief(
+            unimportedLiked,
+            config.editorialBrief,
+          )
+          for (const item of unimportedLiked) {
+            if (!inScopeIds.has(item.videoId)) continue
+            likedMatchedScope++
+            if (!candidateMap.has(item.videoId)) {
+              candidateMap.set(item.videoId, {
+                videoId: item.videoId,
+                title: item.title,
+                channelId: item.channelId,
+                channelTitle: item.channelTitle,
+                publishedAt: item.publishedAt || runAt,
+                category: config.defaultCategory || config.precisCategoryName,
+              })
+            }
           }
         }
       }
@@ -1186,227 +1476,249 @@ export async function runVideoHarvesterForTenant(
     { accessToken },
   )
 
-  // 3. Process up to `maxVideosPerRun` new videos
+  // 3. Process up to `maxVideosPerRun` new videos (3-way concurrency for fast 7-day sweeps)
   const updatedPlaylists = { ...config.categoryPlaylists }
   let playlistsMutated = false
 
-  for (const cand of candidates) {
-    if (createdItems.length >= config.maxVideosPerRun) break
-
-    const sourceUrl = `https://www.youtube.com/watch?v=${cand.videoId}`
-    const existing = await payload.find({
-      collection: 'posts',
-      where: {
-        and: [
-          { tenant: { equals: numTenantId } },
-          { sourceUrl: { contains: cand.videoId } },
-        ],
-      },
-      limit: 1,
-      depth: 0,
-      overrideAccess: true,
+  const eligibleToProcess = candidates
+    .filter((cand) => {
+      if (existingVideoIds.has(cand.videoId)) {
+        if (!isLikedMode) skippedDuplicates++
+        return false
+      }
+      return true
     })
-    if ((existing.docs || []).length > 0) {
-      skippedDuplicates++
-      continue
-    }
+    .slice(0, config.maxVideosPerRun)
 
-    const detail = detailsMap.get(cand.videoId)
-    const rawTitle = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
-    const description = detail?.description || ''
-    const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
-    if (
-      !isLikedMode &&
-      config.maxDurationSeconds != null &&
-      durationSeconds != null &&
-      durationSeconds > config.maxDurationSeconds
-    ) {
-      skippedDuration++
-      continue
-    }
-    const durationLabel = formatDurationLabel(durationSeconds)
-    const lengthBucket = classifyVideoLength(durationSeconds)
-    if (lengthBucket === 'road-trip') roadTripsFlagged++
-
-    // Fetch transcript (best-effort, non-fatal)
-    let segments: TranscriptSegment[] = []
-    let fullText = ''
-    let wordCount = 0
-    try {
-      const tr = await fetchYouTubeTranscript(cand.videoId)
-      if (tr && 'segments' in tr && Array.isArray(tr.segments) && tr.segments.length > 0) {
-        segments = tr.segments
-        fullText = tr.fullText
-        wordCount = tr.wordCount
-      }
-    } catch {
-      // Proceed without transcript
-    }
-
-    // AI framing + clip pointers + on-the-spot English translation + optional geo coordinates
-    const frame = await analyzeVideoForClips({
-      title: rawTitle,
-      description,
-      durationSeconds,
-      segments,
-      editorialBrief: config.editorialBrief,
-    })
-    const title = frame.englishTitle || rawTitle
-
-    // Programmatically ensure & append to Unlisted YouTube Playlist for this category
-    let playlistId: string | null = updatedPlaylists[cand.category] || null
-    if (!opts.dryRun && config.autoManagePlaylists && accessToken) {
-      const plRes = await ensureYouTubePlaylist(payload, {
-        tenantId: numTenantId,
-        title: cand.category,
-        description: `Curated ${cand.category} playlist managed automatically by Angel OS.`,
-        privacyStatus: config.playlistPrivacy,
-        existingPlaylistId: playlistId,
-      })
-      if (plRes.ok && plRes.playlistId) {
-        if (updatedPlaylists[cand.category] !== plRes.playlistId) {
-          updatedPlaylists[cand.category] = plRes.playlistId
-          playlistsMutated = true
-        }
-        playlistId = plRes.playlistId
-        const addRes = await addVideoToYouTubePlaylist(payload, {
-          tenantId: numTenantId,
-          playlistId,
-          videoId: cand.videoId,
-        })
-        if (addRes.ok && addRes.added) playlistAdded++
-      }
-    }
-
-    const videoMeta: PostVideoMeta = {
-      videoId: cand.videoId,
-      channelId: detail?.channelId || cand.channelId || null,
-      channelTitle: detail?.channelTitle || cand.channelTitle || null,
-      durationLabel,
-      lengthBucket,
-      featuredStartSec: frame.featuredStartSec,
-      featuredEndSec: frame.featuredEndSec,
-      hookSummary: frame.hookSummary,
-      playlistId,
-      harvestedAt: runAt,
-      clips: frame.clips,
-    }
-
-    const categoryIds: Array<number | string> = []
-    const primaryCatId = await ensureCategoryId(payload, numTenantId, cand.category)
-    if (primaryCatId != null) categoryIds.push(primaryCatId)
-    if (lengthBucket === 'road-trip') {
-      const rtId = await ensureCategoryId(payload, numTenantId, 'Road Trips')
-      if (rtId != null && !categoryIds.includes(rtId)) categoryIds.push(rtId)
-    }
-
-    const contentChildren: unknown[] = [
-      lexicalHeading('h2', 'Framed Highlight'),
-      lexicalParagraph([lexicalTextNode(frame.hookSummary)]),
-    ]
-    if (frame.clips.length > 0) {
-      contentChildren.push(lexicalHeading('h3', 'Indexed Clip Pointers'))
-      for (const clip of frame.clips.slice(0, 12)) {
-        const ts = formatTimestamp(clip.startSec) || '00:00'
-        const rowNodes: unknown[] = [
-          lexicalTextNode(`[${ts}] `, 1),
-          lexicalTextNode(clip.title),
-        ]
-        if (clip.summary) {
-          rowNodes.push(lexicalTextNode(` — ${clip.summary}`))
-        }
-        if (clip.sourceUrl) {
-          rowNodes.push(lexicalTextNode(' ('))
-          rowNodes.push(lexicalLinkNode(clip.creatorHandle || 'Original Source', clip.sourceUrl))
-          rowNodes.push(lexicalTextNode(')'))
-        }
-        contentChildren.push(lexicalParagraph(rowNodes))
-      }
-    }
-
-    const layout: unknown[] = [buildContentBlock(contentChildren, 'harvester-framing')]
-    if (segments.length > 0) {
-      layout.push({
-        blockType: 'transcript',
-        heading: 'Full Video Transcript',
-        videoUrl: sourceUrl,
-        sourceLabel: 'YouTube Captions',
-        language: 'en',
-        defaultCollapsed: true,
-        enableSearch: true,
-        wordCount,
-        durationLabel: durationLabel || undefined,
-        fullText,
-        segments,
-      })
-    }
-
-    const slug = `${slugify(title)}-${cand.videoId.toLowerCase().slice(0, 6)}`
-
-    if (!opts.dryRun) {
-      try {
-        const created = await payload.create({
+  const CONCURRENCY = 3
+  for (let batchStart = 0; batchStart < eligibleToProcess.length; batchStart += CONCURRENCY) {
+    const batch = eligibleToProcess.slice(batchStart, batchStart + CONCURRENCY)
+    await Promise.all(
+      batch.map(async (cand) => {
+        const sourceUrl = `https://www.youtube.com/watch?v=${cand.videoId}`
+        const existing = await payload.find({
           collection: 'posts',
-          data: {
-            title,
-            slug,
-            tenant: numTenantId,
-            _status: config.publishStatus,
-            publishedOn: detail?.publishedAt || cand.publishedAt || runAt,
-            sourceUrl,
-            sourceType: 'youtube',
-            durationSeconds: durationSeconds ?? undefined,
-            videoMeta,
-            categories: categoryIds,
-            layout,
-            meta: {
-              title: title.slice(0, 65),
-              description: frame.hookSummary.slice(0, 160),
-            },
-            ...(frame.geo
-              ? {
-                  geo: {
-                    latitude: frame.geo.latitude,
-                    longitude: frame.geo.longitude,
-                    locationName: frame.geo.locationName,
-                    eventDate: frame.geo.eventDate,
-                    category: frame.geo.category,
-                  },
-                }
-              : {}),
-          } as never,
+          where: {
+            and: [
+              { tenant: { equals: numTenantId } },
+              { sourceUrl: { contains: cand.videoId } },
+            ],
+          },
+          limit: 1,
+          depth: 0,
           overrideAccess: true,
         })
+        if ((existing.docs || []).length > 0) {
+          skippedDuplicates++
+          return
+        }
 
-        createdItems.push({
-          postId: created.id,
-          slug: String((created as { slug?: string }).slug || slug),
-          title,
-          videoId: cand.videoId,
-          channelTitle: videoMeta.channelTitle || '',
+        const detail = detailsMap.get(cand.videoId)
+        const rawTitle = (detail?.title || cand.title || `YouTube Video ${cand.videoId}`).trim()
+        const description = detail?.description || ''
+        const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
+        if (
+          !isLikedMode &&
+          config.maxDurationSeconds != null &&
+          durationSeconds != null &&
+          durationSeconds > config.maxDurationSeconds
+        ) {
+          skippedDuration++
+          return
+        }
+        const durationLabel = formatDurationLabel(durationSeconds)
+        const lengthBucket = classifyVideoLength(durationSeconds)
+        if (lengthBucket === 'road-trip') roadTripsFlagged++
+
+        // Fetch transcript (best-effort, non-fatal)
+        let segments: TranscriptSegment[] = []
+        let fullText = ''
+        let wordCount = 0
+        try {
+          const tr = await fetchYouTubeTranscript(cand.videoId)
+          if (tr && 'segments' in tr && Array.isArray(tr.segments) && tr.segments.length > 0) {
+            segments = tr.segments
+            fullText = tr.fullText
+            wordCount = tr.wordCount
+          }
+        } catch {
+          // Proceed without transcript
+        }
+
+        // AI framing + up to 30 sub-clip pointers + on-the-spot English translation + optional geo coordinates
+        const frame = await analyzeVideoForClips({
+          title: rawTitle,
+          description,
           durationSeconds,
+          segments,
+          editorialBrief: config.editorialBrief,
+        })
+        const title = frame.englishTitle || rawTitle
+
+        // Programmatically ensure & append to Unlisted YouTube Playlist for this category
+        let playlistId: string | null = updatedPlaylists[cand.category] || null
+        if (!opts.dryRun && config.autoManagePlaylists && accessToken) {
+          const plRes = await ensureYouTubePlaylist(payload, {
+            tenantId: numTenantId,
+            title: cand.category,
+            description: `Curated ${cand.category} playlist managed automatically by Angel OS.`,
+            privacyStatus: config.playlistPrivacy,
+            existingPlaylistId: playlistId,
+          })
+          if (plRes.ok && plRes.playlistId) {
+            if (updatedPlaylists[cand.category] !== plRes.playlistId) {
+              updatedPlaylists[cand.category] = plRes.playlistId
+              playlistsMutated = true
+            }
+            playlistId = plRes.playlistId
+            const addRes = await addVideoToYouTubePlaylist(payload, {
+              tenantId: numTenantId,
+              playlistId,
+              videoId: cand.videoId,
+            })
+            if (addRes.ok && addRes.added) playlistAdded++
+          }
+        }
+
+        const videoMeta: PostVideoMeta = {
+          videoId: cand.videoId,
+          channelId: detail?.channelId || cand.channelId || null,
+          channelTitle: detail?.channelTitle || cand.channelTitle || null,
           durationLabel,
           lengthBucket,
           featuredStartSec: frame.featuredStartSec,
+          featuredEndSec: frame.featuredEndSec,
           hookSummary: frame.hookSummary,
-          clipCount: frame.clips.length,
-        })
-      } catch (err) {
-        errors.push(`create post ${cand.videoId}: ${err instanceof Error ? err.message : String(err)}`)
-      }
-    }
+          playlistId,
+          harvestedAt: runAt,
+          clips: frame.clips,
+        }
+
+        const categoryIds: Array<number | string> = []
+        const primaryCatId = await ensureCategoryId(payload, numTenantId, cand.category)
+        if (primaryCatId != null) categoryIds.push(primaryCatId)
+        if (lengthBucket === 'road-trip') {
+          const rtId = await ensureCategoryId(payload, numTenantId, 'Road Trips')
+          if (rtId != null && !categoryIds.includes(rtId)) categoryIds.push(rtId)
+        }
+
+        const contentChildren: unknown[] = [
+          lexicalHeading('h2', 'Framed Highlight'),
+          lexicalParagraph([lexicalTextNode(frame.hookSummary)]),
+        ]
+        if (frame.clips.length > 0) {
+          contentChildren.push(lexicalHeading('h3', `Indexed Sub-Clips & Timestamps (${frame.clips.length})`))
+          for (const clip of frame.clips.slice(0, 30)) {
+            const ts = formatTimestamp(clip.startSec) || '00:00'
+            const platBadge =
+              clip.platform && clip.platform !== 'youtube' ? ` [${clip.platform.toUpperCase()}]` : ''
+            const handleBadge = clip.creatorHandle ? ` ${clip.creatorHandle}` : ''
+            const rowNodes: unknown[] = [
+              lexicalTextNode(`[${ts}] `, 1),
+              lexicalTextNode(`${clip.title}${platBadge}${handleBadge}`),
+            ]
+            if (clip.summary) {
+              rowNodes.push(lexicalTextNode(` — ${clip.summary}`))
+            }
+            if (clip.sourceUrl) {
+              rowNodes.push(lexicalTextNode(' ('))
+              rowNodes.push(lexicalLinkNode(clip.creatorHandle || 'Original Source', clip.sourceUrl))
+              rowNodes.push(lexicalTextNode(')'))
+            }
+            contentChildren.push(lexicalParagraph(rowNodes))
+          }
+        }
+
+        const layout: unknown[] = [buildContentBlock(contentChildren, 'harvester-framing')]
+        if (segments.length > 0) {
+          layout.push({
+            blockType: 'transcript',
+            heading: 'Full Video Transcript',
+            videoUrl: sourceUrl,
+            sourceLabel: 'YouTube Captions',
+            language: 'en',
+            defaultCollapsed: true,
+            enableSearch: true,
+            wordCount,
+            durationLabel: durationLabel || undefined,
+            fullText,
+            segments,
+          })
+        }
+        layout.push({ blockType: 'comments', heading: 'Comments' })
+
+        const slug = `${slugify(title)}-${cand.videoId.toLowerCase().slice(0, 6)}`
+
+        if (!opts.dryRun) {
+          try {
+            const created = await payload.create({
+              collection: 'posts',
+              data: {
+                title,
+                slug,
+                tenant: numTenantId,
+                _status: config.publishStatus,
+                publishedOn: detail?.publishedAt || cand.publishedAt || runAt,
+                sourceUrl,
+                sourceType: 'youtube',
+                durationSeconds: durationSeconds ?? undefined,
+                videoMeta,
+                categories: categoryIds,
+                layout,
+                meta: {
+                  title: title.slice(0, 65),
+                  description: frame.hookSummary.slice(0, 160),
+                },
+                ...(frame.geo
+                  ? {
+                      geo: {
+                        latitude: frame.geo.latitude,
+                        longitude: frame.geo.longitude,
+                        locationName: frame.geo.locationName,
+                        eventDate: frame.geo.eventDate,
+                        category: frame.geo.category,
+                      },
+                    }
+                  : {}),
+              } as never,
+              overrideAccess: true,
+            })
+
+            createdItems.push({
+              postId: created.id,
+              slug: String((created as { slug?: string }).slug || slug),
+              title,
+              videoId: cand.videoId,
+              channelTitle: videoMeta.channelTitle || '',
+              durationSeconds,
+              durationLabel,
+              lengthBucket,
+              featuredStartSec: frame.featuredStartSec,
+              hookSummary: frame.hookSummary,
+              clipCount: frame.clips.length,
+            })
+          } catch (err) {
+            errors.push(`create post ${cand.videoId}: ${err instanceof Error ? err.message : String(err)}`)
+          }
+        }
+      }),
+    )
   }
 
   if (playlistsMutated && !opts.dryRun) {
     await saveHarvesterConfig(payload, numTenantId, { categoryPlaylists: updatedPlaylists }, safeProfileId)
   }
 
-  // 4. Synthesize & publish the Above-the-Fold Daily Précis / Digest post when new videos landed
+  // 4. Cross-Video Multi-LCD Analysis + Above-the-Fold Daily Précis / Digest synthesis
   let precisPostId: number | string | null = null
   let precisPostSlug: string | null = null
+  let lcdClustersFound = 0
 
   if (!opts.dryRun && config.generateDailyPrecis && createdItems.length > 0) {
     try {
+      const { clusters: lcdClusters } = await computeCrossVideoLcdClusters(payload, numTenantId)
+      lcdClustersFound = lcdClusters.length
+
       const dateStamp = runAt.slice(0, 10)
       const prettyDate = new Date(runAt).toLocaleDateString('en-US', {
         month: 'short',
@@ -1425,12 +1737,56 @@ export async function runVideoHarvesterForTenant(
 
       const precisCatId = await ensureCategoryId(payload, numTenantId, config.precisCategoryName)
 
-      const introText = `Today's automated harvest indexed ${createdItems.length} new ${createdItems.length === 1 ? 'video' : 'videos'}${roadTripsFlagged > 0 ? ` (including ${roadTripsFlagged} 3h+ road-trip ${roadTripsFlagged === 1 ? 'broadcast' : 'broadcasts'})` : ''}. Jump straight to the framed highlights below:`
+      const introText = `Today's automated harvest indexed ${createdItems.length} new ${createdItems.length === 1 ? 'video' : 'videos'}${roadTripsFlagged > 0 ? ` (including ${roadTripsFlagged} 3h+ road-trip ${roadTripsFlagged === 1 ? 'broadcast' : 'broadcasts'})` : ''}${lcdClusters.length > 0 ? ` and flagged ${lcdClusters.length} recurring cross-video LCD ${lcdClusters.length === 1 ? 'episode' : 'episodes'}` : ''}. Jump straight to the framed highlights below:`
 
       const precisChildren: unknown[] = [
         lexicalHeading('h2', `Daily Briefing — ${prettyDate}`),
         lexicalParagraph([lexicalTextNode(introText)]),
       ]
+
+      if (lcdClusters.length > 0) {
+        precisChildren.push(
+          lexicalHeading(
+            'h2',
+            `Recurring Sightings & Multi-Source LCDs (${lcdClusters.length})`,
+          ),
+        )
+        precisChildren.push(
+          lexicalParagraph([
+            lexicalTextNode(
+              'Episodes & sub-clips appearing across 2+ independent videos in the archive (3+ appearances or older earliest-upload dates often indicate recycled viral clips worth deep-tracing to the original witness):',
+            ),
+          ]),
+        )
+        for (const cl of lcdClusters.slice(0, 10)) {
+          const ageFlag = cl.isLikelyOlderRecycled
+            ? ` · Earliest upload ${cl.earliestDate} (likely older/recycled — candidate for origin trace)`
+            : ` · First seen ${cl.earliestDate}`
+          precisChildren.push(
+            lexicalHeading(
+              'h3',
+              `${cl.label} [Seen in ${cl.occurrences.length} videos${ageFlag}]`,
+            ),
+          )
+          const linkNodes: unknown[] = []
+          cl.occurrences.slice(0, 5).forEach((occ, idx) => {
+            if (idx > 0) linkNodes.push(lexicalTextNode(' · '))
+            const href =
+              occ.startSec > 0
+                ? `/posts/${occ.postSlug}?t=${occ.startSec}`
+                : `/posts/${occ.postSlug}`
+            const chLabel = occ.channelTitle || occ.postTitle.slice(0, 32)
+            linkNodes.push(
+              lexicalLinkNode(
+                `${chLabel} (${formatTimestamp(occ.startSec) || '00:00'})`,
+                href,
+              ),
+            )
+          })
+          precisChildren.push(lexicalParagraph(linkNodes))
+        }
+        precisChildren.push(lexicalHeading('h2', `All Newly Indexed Videos (${createdItems.length})`))
+      }
 
       for (const item of createdItems) {
         const jumpPath =
@@ -1524,11 +1880,14 @@ export async function runVideoHarvesterForTenant(
         videoMeta: precisVideoMeta,
         categories: precisCatId != null ? [precisCatId] : [],
         relatedPosts: createdItems.map((it) => it.postId),
-        layout: [buildContentBlock(precisChildren, 'daily-precis-body')],
+        layout: [
+          buildContentBlock(precisChildren, 'daily-precis-body'),
+          { blockType: 'comments', heading: 'Comments' },
+        ],
         ...(precisMediaId
           ? {
               hero: {
-                type: 'lowImpact',
+                type: 'mediumImpact',
                 media: precisMediaId,
               },
             }
@@ -1596,8 +1955,8 @@ export async function runVideoHarvesterForTenant(
     errors.length === 0 ? 'SUCCESS' : createdItems.length > 0 ? 'PARTIAL' : 'FAILED'
 
   const summary = isLikedMode
-    ? `Liked Videos: scanned ${likedScanned} → ${likedMatchedScope} matched scope → +${createdItems.length} new Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''} · ${skippedDuplicates} already imported${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
-    : `Tracked Channels: ${candidates.length} candidates → +${createdItems.length} new Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''} · ${skippedDuplicates} already imported${skippedDuration > 0 ? ` · ${skippedDuration} over duration cap` : ''}${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
+    ? `Liked Videos: scanned ${likedScanned} → ${likedMatchedScope} new in-scope → +${createdItems.length} Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''}${lcdClustersFound > 0 ? ` · ${lcdClustersFound} LCD clusters` : ''} · ${skippedDuplicates} already imported${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
+    : `Tracked Channels: ${candidates.length} candidates → +${createdItems.length} new Posts${roadTripsFlagged > 0 ? ` (${roadTripsFlagged} 3h+)` : ''}${lcdClustersFound > 0 ? ` · ${lcdClustersFound} LCD clusters` : ''} · ${skippedDuplicates} already imported${skippedDuration > 0 ? ` · ${skippedDuration} over duration cap` : ''}${precisPostSlug ? ` · Digest /posts/${precisPostSlug}` : ''}${errors.length > 0 ? ` · ${errors.length} errors` : ''}`
 
   const receipt: HarvesterAuditReceipt = {
     runAt,
@@ -1612,6 +1971,7 @@ export async function runVideoHarvesterForTenant(
     createdPosts: createdItems.length,
     skippedDuplicates,
     ...(skippedDuration > 0 ? { skippedDuration } : {}),
+    ...(lcdClustersFound > 0 ? { lcdClustersFound } : {}),
     playlistAdded,
     roadTripsFlagged,
     precisPostId,
@@ -1657,4 +2017,294 @@ export async function runVideoHarvesterForTenant(
   }
 
   return receipt
+}
+
+export interface TracedClipSummary {
+  clipIndex: number
+  timestamp: string
+  title: string
+  platform: VideoClipPointer['platform']
+  creatorHandle?: string | null
+  originalPoster?: string | null
+  originalUrl?: string | null
+  firstSeenDate?: string | null
+  lcdCount?: number | null
+  provenanceNote?: string | null
+}
+
+export async function tracePostClipOrigins(
+  payload: Payload,
+  params: {
+    tenantId: number
+    postId?: number
+    slug?: string
+    clipIndex?: number
+  },
+): Promise<{
+  ok: boolean
+  error?: string
+  postId?: number | string
+  postSlug?: string
+  postTitle?: string
+  tracedCount: number
+  lcdMatches: number
+  clips: TracedClipSummary[]
+}> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let doc: any = null
+    if (params.postId != null) {
+      doc = await payload.findByID({
+        collection: 'posts',
+        id: params.postId,
+        depth: 0,
+        overrideAccess: true,
+      })
+    } else if (params.slug) {
+      const found = await payload.find({
+        collection: 'posts',
+        where: {
+          and: [
+            { tenant: { equals: params.tenantId } },
+            { slug: { equals: params.slug } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      doc = found.docs?.[0] ?? null
+    } else {
+      const latest = await payload.find({
+        collection: 'posts',
+        where: {
+          and: [
+            { tenant: { equals: params.tenantId } },
+            { sourceType: { equals: 'youtube' } },
+          ],
+        },
+        sort: '-publishedOn',
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      doc = latest.docs?.[0] ?? null
+    }
+
+    if (!doc) {
+      return { ok: false, error: 'Target video post not found on this portal.', tracedCount: 0, lcdMatches: 0, clips: [] }
+    }
+
+    const vm = (doc.videoMeta && typeof doc.videoMeta === 'object' ? doc.videoMeta : {}) as PostVideoMeta
+    const layoutBlocks = Array.isArray(doc.layout)
+      ? (doc.layout as Array<{ blockType?: string; segments?: TranscriptSegment[]; fullText?: string }>)
+      : []
+    const transcriptBlock = layoutBlocks.find((b) => b?.blockType === 'transcript')
+    const segments: TranscriptSegment[] = Array.isArray(transcriptBlock?.segments)
+      ? transcriptBlock!.segments!
+      : []
+
+    let existingClips: VideoClipPointer[] = Array.isArray(vm.clips) ? [...vm.clips] : []
+    if (existingClips.length === 0) {
+      const framed = await analyzeVideoForClips({
+        title: String(doc.title || ''),
+        description: String(doc.meta?.description || ''),
+        durationSeconds: typeof doc.durationSeconds === 'number' ? doc.durationSeconds : null,
+        segments,
+        editorialBrief: 'Index every distinct sub-clip, eyewitness account, TikTok/IG/Reddit source, and timestamp.',
+      })
+      existingClips = framed.clips
+    }
+
+    if (existingClips.length === 0) {
+      return {
+        ok: false,
+        error: 'No timestamped sub-clips or transcript segments available to trace on this post.',
+        tracedCount: 0,
+        lcdMatches: 0,
+        clips: [],
+      }
+    }
+
+    const { countByVideoClip } = await computeCrossVideoLcdClusters(payload, params.tenantId)
+    const videoId =
+      vm.videoId ||
+      (typeof doc.sourceUrl === 'string'
+        ? (doc.sourceUrl.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || [])[1] || ''
+        : '')
+
+    const indicesToTrace =
+      params.clipIndex != null && params.clipIndex >= 0 && params.clipIndex < existingClips.length
+        ? [params.clipIndex]
+        : existingClips.map((_, idx) => idx)
+
+    // Gather transcript windows around each sub-clip for spoken attribution / watermark / date clues
+    const clipPayloads = indicesToTrace.map((idx) => {
+      const c = existingClips[idx]!
+      const windowEnd = c.endSec ?? existingClips[idx + 1]?.startSec ?? c.startSec + 180
+      const excerpt = segments
+        .filter((s) => s.startSec >= Math.max(0, c.startSec - 10) && s.startSec <= windowEnd)
+        .map((s) => s.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .slice(0, 550)
+      return {
+        clipIndex: idx,
+        startSec: c.startSec,
+        title: c.title,
+        existingHandle: c.creatorHandle || null,
+        existingPlatform: c.platform || null,
+        existingUrl: c.sourceUrl || null,
+        summary: c.summary || '',
+        transcriptExcerpt: excerpt,
+      }
+    })
+
+    const apiKey = process.env.GOOGLE_AI_API_KEY
+    if (apiKey && clipPayloads.length > 0) {
+      try {
+        const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+        const prompt = [
+          'You are an investigative open-source intelligence (OSINT) provenance researcher tracing sub-clips inside a YouTube compilation back to their ORIGINAL poster, platform (TikTok, Instagram, Reddit, X, or YouTube), and earliest sighting date.',
+          `Compilation Video: "${doc.title}" (${doc.sourceUrl || ''})`,
+          'For each sub-clip below, inspect spoken host credits ("posted by...", "user @...", "on Reddit r/..."), locations, witness names, and viral case history.',
+          'Return STRICT JSON (no markdown fences):',
+          '{ "traced": [{ "clipIndex": number, "platform": "tiktok"|"instagram"|"reddit"|"x"|"youtube"|"other", "originalPoster": "@handle, u/username, or witness name (or null if genuinely unknown)", "searchQuery": "concise query to locate earliest upload", "firstSeenDate": "YYYY-MM-DD or YYYY-MM or YYYY if known, else null", "provenanceNote": "1 concise sentence explaining original source, location, or repost context" }] }',
+          `Sub-Clips:\n${JSON.stringify(clipPayloads)}`,
+        ].join('\n')
+
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.15, responseMimeType: 'application/json' },
+            }),
+            signal: AbortSignal.timeout(25_000),
+          },
+        )
+        if (res.ok) {
+          const json = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+          }
+          const raw = json.candidates?.[0]?.content?.parts?.[0]?.text || ''
+          const parsed = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, '').trim()) as {
+            traced?: Array<Record<string, unknown>>
+          }
+          if (Array.isArray(parsed.traced)) {
+            for (const item of parsed.traced) {
+              const idx = Number(item.clipIndex)
+              if (!Number.isFinite(idx) || !existingClips[idx]) continue
+              const cur = existingClips[idx]!
+              const plat =
+                item.platform === 'tiktok' ||
+                item.platform === 'instagram' ||
+                item.platform === 'reddit' ||
+                item.platform === 'x' ||
+                item.platform === 'youtube' ||
+                item.platform === 'other'
+                  ? item.platform
+                  : cur.platform || 'other'
+              const poster =
+                typeof item.originalPoster === 'string' && item.originalPoster.trim()
+                  ? item.originalPoster.trim()
+                  : cur.originalPoster || cur.creatorHandle || null
+
+              // Build direct profile / search provenance link when no explicit sourceUrl exists yet
+              let resolvedUrl = cur.originalUrl || cur.sourceUrl || null
+              if (!resolvedUrl && poster) {
+                const cleanHandle = poster.replace(/^@/, '').replace(/^u\//, '')
+                if (plat === 'tiktok' && /^[a-zA-Z0-9._-]+$/.test(cleanHandle)) {
+                  resolvedUrl = `https://www.tiktok.com/@${cleanHandle}`
+                } else if (plat === 'instagram' && /^[a-zA-Z0-9._-]+$/.test(cleanHandle)) {
+                  resolvedUrl = `https://www.instagram.com/${cleanHandle}/`
+                } else if (plat === 'reddit' && /^r\/[a-zA-Z0-9_]+$/i.test(poster)) {
+                  resolvedUrl = `https://www.reddit.com/${poster}/`
+                } else if (plat === 'x' && /^[a-zA-Z0-9_]+$/.test(cleanHandle)) {
+                  resolvedUrl = `https://x.com/${cleanHandle}`
+                }
+              }
+
+              existingClips[idx] = {
+                ...cur,
+                platform: plat,
+                originalPoster: poster,
+                ...(poster && !cur.creatorHandle ? { creatorHandle: poster } : {}),
+                ...(resolvedUrl ? { originalUrl: resolvedUrl } : {}),
+                firstSeenDate:
+                  typeof item.firstSeenDate === 'string' && item.firstSeenDate.trim()
+                    ? item.firstSeenDate.trim()
+                    : cur.firstSeenDate || null,
+                provenanceNote:
+                  typeof item.provenanceNote === 'string' && item.provenanceNote.trim()
+                    ? item.provenanceNote.trim().slice(0, 220)
+                    : cur.provenanceNote || null,
+              }
+            }
+          }
+        }
+      } catch {
+        // Proceed with deterministic LCD + handle extraction
+      }
+    }
+
+    let lcdMatches = 0
+    for (let i = 0; i < existingClips.length; i++) {
+      const c = existingClips[i]!
+      const lcd = videoId ? countByVideoClip.get(`${videoId}:${c.startSec}`) : undefined
+      if (lcd && lcd > 1) {
+        lcdMatches++
+        existingClips[i] = { ...c, lcdCount: lcd }
+      }
+    }
+
+    await payload.update({
+      collection: 'posts',
+      id: doc.id,
+      data: {
+        videoMeta: {
+          ...vm,
+          clips: existingClips,
+        },
+      } as never,
+      context: { skipAutoCover: true },
+      overrideAccess: true,
+    })
+
+    const summaryClips: TracedClipSummary[] = indicesToTrace.map((idx) => {
+      const c = existingClips[idx]!
+      return {
+        clipIndex: idx,
+        timestamp: formatTimestamp(c.startSec) || '00:00',
+        title: c.title,
+        platform: c.platform ?? null,
+        creatorHandle: c.creatorHandle ?? null,
+        originalPoster: c.originalPoster ?? null,
+        originalUrl: c.originalUrl || c.sourceUrl || null,
+        firstSeenDate: c.firstSeenDate ?? null,
+        lcdCount: c.lcdCount ?? null,
+        provenanceNote: c.provenanceNote ?? null,
+      }
+    })
+
+    return {
+      ok: true,
+      postId: doc.id,
+      postSlug: String(doc.slug || ''),
+      postTitle: String(doc.title || ''),
+      tracedCount: summaryClips.length,
+      lcdMatches,
+      clips: summaryClips,
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      tracedCount: 0,
+      lcdMatches: 0,
+      clips: [],
+    }
+  }
 }

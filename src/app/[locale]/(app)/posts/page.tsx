@@ -6,7 +6,9 @@ import React from 'react'
 import Link from 'next/link'
 
 import type { Post } from '@/payload-types'
-import { CollectionArchive, POSTS_PER_PAGE } from '@/components/CollectionArchive'
+import { POSTS_PER_PAGE } from '@/components/CollectionArchive'
+import { InfiniteArchiveGrid } from '@/components/CollectionArchive/InfiniteArchiveGrid'
+import type { PostCardData } from '@/components/CollectionArchive/PostCard'
 import { CollectionHero } from '@/components/CollectionHero'
 import { PageRange } from '@/components/PageRange'
 import { Pagination } from '@/components/Pagination'
@@ -17,7 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { tenant } = await resolveTenantFromHeaders()
   const siteName = tenant?.branding?.siteName || tenant?.name || 'Angel OS'
   return {
-    title: 'Posts', // bare — the (app) layout's title.template appends the portal name
+    title: 'Posts',
     description: `Stories, social updates, and insights from ${siteName}.`,
   }
 }
@@ -28,70 +30,109 @@ type Props = {
   searchParams: Promise<SearchParams>
 }
 
+interface PortalCategoryPill {
+  id: number | string
+  title: string
+  slug: string
+}
+
 /**
- * Posts listing page — tenant-aware with optional ?category= filtering and search.
- * When a portal defines a `social-posts` category (like MLB), `/posts` scopes by
- * default to `social-posts` so Shows (/shows) and Database (/database) stay distinct;
- * all other portals list their full published Posts collection cleanly.
+ * Posts listing page — infinite-scroll enabled and tenant-aware:
+ *   - Supports `?category=<slug>`, `?view=all`, and `?q=<search>`.
+ *   - When a portal defines `social-posts` (like MLB), `/posts` scopes by default
+ *     to `social-posts` so Shows (/shows) and Database (/database) stay distinct.
+ *   - When a portal defines `youtube-sync` ("Channel Videos", e.g. Clearwater Cruisin'),
+ *     `/posts` hides automated YouTube channel uploads by default so articles & curated
+ *     series (like "The Detour") stay front-and-center, while exposing 1-click pills
+ *     for `Channel Videos` and `All Posts`.
  */
 export default async function PostsPage({ searchParams }: Props) {
-  const { q: searchValue, page: pageParam, category: catParam } = (await searchParams) || {}
+  const { q: searchValue, page: pageParam, category: catParam, view: viewParam } =
+    (await searchParams) || {}
   const pageRaw = Array.isArray(pageParam) ? pageParam[0] : pageParam
   const page = Math.max(1, Number.parseInt(pageRaw || '1', 10) || 1)
   const q = typeof searchValue === 'string' && searchValue.trim() ? searchValue.trim() : undefined
   const categorySlug =
     typeof catParam === 'string' && catParam.trim() ? catParam.trim() : undefined
+  const viewMode = typeof viewParam === 'string' && viewParam.trim() ? viewParam.trim() : undefined
 
   let posts: PaginatedDocs<Post> | null = null
   let heroImage: string | null = null
   let isSocialScoped = false
+  let isHidingChannelSync = false
   let activeCategoryTitle: string | null = null
+  let resolvedTenantId: number | string | null = null
+  let categoryFilterId: number | string | null = null
+  let excludeCategoryIds: Array<number | string> = []
+  let portalCategories: PortalCategoryPill[] = []
+  let youtubeSyncCategory: PortalCategoryPill | null = null
 
   try {
     const payload = await getPayload({ config: configPromise })
     const { tenantFilter, tenant } = await resolveTenantFromHeaders()
+    resolvedTenantId = tenant?.id ?? null
     heroImage = tenantHeroImage(tenant, 'posts')
 
-    let categoryFilterId: number | string | null = null
+    if (tenant?.id != null) {
+      const allCats = await payload.find({
+        collection: 'categories',
+        where: { tenant: { equals: tenant.id } },
+        limit: 40,
+        depth: 0,
+        sort: 'title',
+        overrideAccess: true,
+      })
+      for (const doc of (allCats.docs || []) as Array<{
+        id: number | string
+        title?: string | null
+        slug?: string | null
+      }>) {
+        if (doc.slug && doc.title) {
+          const pill = { id: doc.id, title: doc.title, slug: doc.slug }
+          portalCategories.push(pill)
+          if (doc.slug === 'youtube-sync') {
+            youtubeSyncCategory = pill
+          }
+        }
+      }
+    }
+
     let categoryMiss = false
 
     if (categorySlug) {
-      const catRes = await payload.find({
-        collection: 'categories',
-        where: {
-          and: [
-            { slug: { equals: categorySlug } },
-            ...(tenant?.id != null ? [{ tenant: { equals: tenant.id } }] : []),
-          ],
-        },
-        limit: 1,
-        depth: 0,
-        overrideAccess: true,
-      })
-      const matched = catRes.docs?.[0] as { id?: number | string; title?: string } | undefined
-      if (matched?.id != null) {
+      const matched = portalCategories.find((c) => c.slug === categorySlug)
+      if (matched) {
         categoryFilterId = matched.id
-        activeCategoryTitle = matched.title || categorySlug
+        activeCategoryTitle = matched.title
       } else {
-        categoryMiss = true
+        const catRes = await payload.find({
+          collection: 'categories',
+          where: {
+            and: [
+              { slug: { equals: categorySlug } },
+              ...(tenant?.id != null ? [{ tenant: { equals: tenant.id } }] : []),
+            ],
+          },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        })
+        const found = catRes.docs?.[0] as { id?: number | string; title?: string } | undefined
+        if (found?.id != null) {
+          categoryFilterId = found.id
+          activeCategoryTitle = found.title || categorySlug
+        } else {
+          categoryMiss = true
+        }
       }
-    } else if (tenant?.id != null) {
-      const socialCatRes = await payload.find({
-        collection: 'categories',
-        where: {
-          and: [
-            { tenant: { equals: tenant.id } },
-            { slug: { equals: 'social-posts' } },
-          ],
-        },
-        limit: 1,
-        depth: 0,
-        overrideAccess: true,
-      })
-      const socialCat = socialCatRes.docs?.[0] as { id?: number | string } | undefined
-      if (socialCat?.id != null) {
+    } else if (tenant?.id != null && viewMode !== 'all') {
+      const socialCat = portalCategories.find((c) => c.slug === 'social-posts')
+      if (socialCat) {
         categoryFilterId = socialCat.id
         isSocialScoped = true
+      } else if (youtubeSyncCategory) {
+        excludeCategoryIds = [youtubeSyncCategory.id]
+        isHidingChannelSync = true
       }
     }
 
@@ -102,7 +143,9 @@ export default async function PostsPage({ searchParams }: Props) {
         ? ([{ categories: { in: [-1] } }] as Where[])
         : categoryFilterId != null
           ? ([{ categories: { in: [categoryFilterId] } }] as Where[])
-          : []),
+          : excludeCategoryIds.length > 0
+            ? ([{ categories: { not_in: excludeCategoryIds } }] as Where[])
+            : []),
       ...(q
         ? ([
             {
@@ -119,7 +162,7 @@ export default async function PostsPage({ searchParams }: Props) {
     posts = (await payload.find({
       collection: 'posts',
       draft: false,
-      depth: 1,
+      depth: 2,
       limit: POSTS_PER_PAGE,
       overrideAccess: true,
       pagination: true,
@@ -131,6 +174,8 @@ export default async function PostsPage({ searchParams }: Props) {
         title: true,
         slug: true,
         publishedOn: true,
+        durationSeconds: true,
+        videoMeta: true,
         meta: true,
         hero: true,
         categories: true,
@@ -144,6 +189,10 @@ export default async function PostsPage({ searchParams }: Props) {
     console.error('[PostsPage] Query failed:', err)
   }
 
+  const editorialCategories = portalCategories.filter(
+    (c) => c.slug !== 'youtube-sync' && c.slug !== 'social-posts',
+  )
+
   return (
     <div className="container py-8">
       <CollectionHero
@@ -151,20 +200,78 @@ export default async function PostsPage({ searchParams }: Props) {
         subtitle={
           isSocialScoped
             ? 'Social posts, community updates & creator dispatches'
-            : 'Stories, updates, and insights'
+            : isHidingChannelSync
+              ? 'Articles, field notes & curated video features'
+              : 'Stories, updates, and insights'
         }
         icon="📝"
         image={heroImage}
       />
 
+      {/* Category & Channel-Sync Filter Pills */}
+      {(youtubeSyncCategory || editorialCategories.length > 0) && !isSocialScoped && (
+        <div className="mt-6 flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            href="/posts"
+            className={`rounded-full border px-3 py-1.5 font-semibold transition ${
+              !categorySlug && viewMode !== 'all'
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {youtubeSyncCategory ? 'Articles & Curated' : 'Latest'}
+          </Link>
+
+          {editorialCategories.slice(0, 10).map((cat) => (
+            <Link
+              key={cat.slug}
+              href={`/posts?category=${encodeURIComponent(cat.slug)}`}
+              className={`rounded-full border px-3 py-1.5 font-semibold transition ${
+                categorySlug === cat.slug
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {cat.title}
+            </Link>
+          ))}
+
+          {youtubeSyncCategory && (
+            <>
+              <Link
+                href={`/posts?category=${encodeURIComponent(youtubeSyncCategory.slug)}`}
+                className={`rounded-full border px-3 py-1.5 font-semibold transition ${
+                  categorySlug === youtubeSyncCategory.slug
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {youtubeSyncCategory.title}
+              </Link>
+              <Link
+                href="/posts?view=all"
+                className={`rounded-full border px-3 py-1.5 font-semibold transition ${
+                  !categorySlug && viewMode === 'all'
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                All Posts
+              </Link>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="my-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <form method="GET" action="/posts" className="relative w-full max-w-md">
           {categorySlug && <input type="hidden" name="category" value={categorySlug} />}
+          {viewMode && <input type="hidden" name="view" value={viewMode} />}
           <input
             type="search"
             name="q"
             defaultValue={q || ''}
-            placeholder="Search articles and updates..."
+            placeholder="Search articles, transcripts, and updates..."
             className="w-full rounded-md border border-border bg-background px-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <button
@@ -185,7 +292,7 @@ export default async function PostsPage({ searchParams }: Props) {
         )}
       </div>
 
-      {(q || categorySlug) && (
+      {(q || categorySlug || viewMode === 'all') && (
         <p className="mb-6 text-sm text-muted-foreground">
           {activeCategoryTitle && (
             <>
@@ -200,7 +307,7 @@ export default async function PostsPage({ searchParams }: Props) {
           )}
           &mdash;{' '}
           <Link href="/posts" className="underline hover:text-foreground">
-            Clear filters
+            Reset view
           </Link>
         </p>
       )}
@@ -255,17 +362,38 @@ export default async function PostsPage({ searchParams }: Props) {
         </div>
       ) : (
         <>
-          <CollectionArchive posts={posts.docs} showCategories />
+          <InfiniteArchiveGrid
+            key={`${resolvedTenantId ?? ''}:${categorySlug ?? ''}:${viewMode ?? ''}:${q ?? ''}:${posts.page ?? 1}`}
+            initialPosts={posts.docs as unknown as PostCardData[]}
+            initialPage={posts.page ?? 1}
+            totalPages={posts.totalPages ?? 1}
+            totalDocs={posts.totalDocs ?? posts.docs.length}
+            limit={POSTS_PER_PAGE}
+            columns={3}
+            showCategories
+            basePath="/posts"
+            disableContainer
+            feedParams={{
+              tenantId: resolvedTenantId,
+              ...(categoryFilterId != null ? { categoryIds: [categoryFilterId] } : {}),
+              ...(categoryFilterId == null && excludeCategoryIds.length > 0
+                ? { excludeCategoryIds }
+                : {}),
+              q,
+            }}
+          />
           {posts.totalPages > 1 && posts.page && (
-            <div className="mt-8">
-              <Pagination
-                basePath="/posts"
-                useQueryParam={Boolean(q || categorySlug)}
-                queryParams={{ category: categorySlug, q }}
-                page={posts.page}
-                totalPages={posts.totalPages}
-              />
-            </div>
+            <noscript>
+              <div className="mt-8">
+                <Pagination
+                  basePath="/posts"
+                  useQueryParam={Boolean(q || categorySlug || viewMode)}
+                  queryParams={{ category: categorySlug, q, view: viewMode }}
+                  page={posts.page}
+                  totalPages={posts.totalPages}
+                />
+              </div>
+            </noscript>
           )}
         </>
       )}

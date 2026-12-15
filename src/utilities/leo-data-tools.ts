@@ -1716,24 +1716,32 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'ingest_youtube_url',
     description:
-      'Ingest a YouTube video URL and create a blog post from it. Fetches video metadata (title, thumbnail, channel), creates a post with embedded video, and stores the source URL for deduplication. Skips if the video was already ingested.',
+      'Create a curated editorial blog post from a YouTube video URL (e.g. "Post <url> to The Detour" or paste a YouTube link in Nimue/chat). Fetches full transcript & video metadata, generates a deep editorial feature breakdown (thesis, evidence/claims, takeaways, and up to 30 timestamped clip pointers), attaches a searchable Transcript + Comments block, and assigns the requested category (or automatically selects the best-fitting category on the active portal when none is specified).',
     input_schema: {
       type: 'object' as const,
       properties: {
-        url: { type: 'string', description: 'YouTube video URL (watch, youtu.be, or embed format)' },
-        status: {
+        url: { type: 'string', description: 'YouTube video URL (watch, youtu.be, shorts, live, or embed format)' },
+        category: {
           type: 'string',
-          enum: ['draft', 'published'],
-          description: 'Publication status — defaults to "draft"',
+          description: 'Target category name (e.g. "The Detour"). If omitted, LEO automatically picks the best-fitting category for this portal.',
         },
         categories: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Category names to assign (optional)',
+          description: 'Optional list of category names to assign.',
+        },
+        editorialAngle: {
+          type: 'string',
+          description: 'Optional user commentary or editorial angle to emphasize in the summary.',
+        },
+        status: {
+          type: 'string',
+          enum: ['draft', 'published'],
+          description: 'Publication status — defaults to "published" so curated shares go live immediately.',
         },
         additionalContent: {
           type: 'string',
-          description: 'Extra text to add below the video embed (optional)',
+          description: 'Extra text to include in the editorial body (optional).',
         },
       },
       required: ['url'],
@@ -9235,8 +9243,10 @@ async function createQuest(
 // ---------------------------------------------------------------------------
 
 /**
- * ingest_youtube_url — Fetch metadata from a YouTube video and create a blog post.
- * Deduplicates via sourceUrl field.
+ * ingest_youtube_url — Curated deep-dive blog post generator from a YouTube URL.
+ * Pulls full transcript + video details, synthesizes an editorial analysis sharper
+ * than stock YouTube summaries, indexes up to 30 sub-clips, attaches Transcript +
+ * Comments blocks, and auto-selects the best category for the active portal when omitted.
  */
 async function ingestYouTubeUrl(
   payload: Payload,
@@ -9246,62 +9256,366 @@ async function ingestYouTubeUrl(
   const url = (input.url as string)?.trim()
   if (!url) return 'Error: YouTube URL is required.'
 
-  // Fetch metadata
   const meta = await fetchYouTubeVideoMeta(url)
   if (!meta || !meta.videoId) return `Error: Could not extract YouTube video from URL: ${url}`
 
-  // Check for duplicate (already ingested)
+  const ingestTenant = await resolveWriteTenant(payload, ctx)
+
+  // Tenant-scoped deduplication check
   const existing = await payload.find({
     collection: 'posts',
-    where: { sourceUrl: { equals: meta.sourceUrl } } as Where,
+    where: {
+      and: [
+        ...(ingestTenant ? [{ tenant: { equals: ingestTenant } }] : []),
+        {
+          or: [
+            { sourceUrl: { equals: meta.sourceUrl } },
+            { sourceUrl: { contains: meta.videoId } },
+          ],
+        },
+      ],
+    } as Where,
     limit: 1,
     overrideAccess: true,
   })
   if (existing.docs[0]) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const existingPost = existing.docs[0] as any
-    return `This video was already ingested as "${existingPost.title}" (Post ID: ${existingPost.id}). Skipping duplicate.`
+    return `This video is already on this portal as **"${existingPost.title}"** (\`/posts/${existingPost.slug}\`, Post ID: ${existingPost.id}).`
   }
 
-  const title = meta.title || `Video: ${meta.videoId}`
-  const status = (input.status as string) || 'draft'
+  const status = (input.status as string) || 'published'
   if (status !== 'draft' && status !== 'published') {
     return 'Error: Status must be "draft" or "published".'
   }
 
-  // Build post content: video embed + description
-  const contentParts: string[] = []
-  if (meta.channelName) contentParts.push(`From **${meta.channelName}**`)
-  contentParts.push(`[Watch on YouTube](${meta.sourceUrl})`)
-  if (meta.description) contentParts.push('', meta.description)
-  const additionalContent = input.additionalContent as string | undefined
-  if (additionalContent) contentParts.push('', additionalContent)
+  // Enrich with YouTube Data API duration/description + full transcript
+  const [{ fetchYouTubeVideosBatch }, { fetchYouTubeTranscript }, { parseIsoDurationToSeconds, formatDurationLabel, classifyVideoLength }, { formatTimestamp }] =
+    await Promise.all([
+      import('@/lib/youtube/youtubeOAuth'),
+      import('@/utilities/youtubeTranscripts'),
+      import('@/utilities/videoMeta'),
+      import('@/utilities/transcriptUtils'),
+    ])
+
+  const batchMap = await fetchYouTubeVideosBatch([meta.videoId]).catch(() => new Map())
+  const detail = batchMap.get(meta.videoId)
+  const title = (detail?.title || meta.title || `Video: ${meta.videoId}`).trim().slice(0, 140)
+  const channelName = detail?.channelTitle || meta.channelName || 'YouTube Creator'
+  const rawDescription = detail?.description || meta.description || ''
+  const durationSeconds = parseIsoDurationToSeconds(detail?.isoDuration)
+  const durationLabel = formatDurationLabel(durationSeconds)
+  const lengthBucket = classifyVideoLength(durationSeconds)
+
+  const transcriptRes = await fetchYouTubeTranscript(meta.videoId).catch(() => null)
+  const segments =
+    transcriptRes && 'segments' in transcriptRes && Array.isArray(transcriptRes.segments)
+      ? transcriptRes.segments
+      : []
+  const fullText = transcriptRes && 'fullText' in transcriptRes ? transcriptRes.fullText || '' : ''
+  const wordCount = transcriptRes && 'wordCount' in transcriptRes ? transcriptRes.wordCount || 0 : 0
+
+  // Load this portal's existing editorial categories (excluding raw sync buckets)
+  let portalCats: Array<{ id: number | string; title: string; slug: string }> = []
+  if (ingestTenant) {
+    const catRes = await payload
+      .find({
+        collection: 'categories',
+        where: { tenant: { equals: ingestTenant } } as Where,
+        limit: 40,
+        depth: 0,
+        overrideAccess: true,
+      })
+      .catch(() => ({ docs: [] }))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    portalCats = (catRes.docs as any[])
+      .filter((c) => c?.title && c?.slug && !['youtube-sync', 'videos', 'social-posts'].includes(String(c.slug)))
+      .map((c) => ({ id: c.id, title: String(c.title), slug: String(c.slug) }))
+  }
+
+  const explicitCategoryNames: string[] = []
+  if (typeof input.category === 'string' && input.category.trim()) {
+    explicitCategoryNames.push(input.category.trim())
+  }
+  if (Array.isArray(input.categories)) {
+    for (const c of input.categories) {
+      if (typeof c === 'string' && c.trim() && !explicitCategoryNames.includes(c.trim())) {
+        explicitCategoryNames.push(c.trim())
+      }
+    }
+  }
+
+  const editorialAngle =
+    typeof input.editorialAngle === 'string' && input.editorialAngle.trim()
+      ? input.editorialAngle.trim()
+      : ''
+  const additionalContent =
+    typeof input.additionalContent === 'string' && input.additionalContent.trim()
+      ? input.additionalContent.trim()
+      : ''
+
+  // Synthesize deep editorial feature + clip pointers + auto-category pick via Gemini
+  let hookSummary = rawDescription.replace(/\s+/g, ' ').trim().slice(0, 240) || `Featured video from ${channelName}.`
+  let featuredStartSec = 0
+  let clips: Array<{
+    title: string
+    startSec: number
+    endSec?: number | null
+    summary?: string | null
+    creatorHandle?: string | null
+    sourceUrl?: string | null
+    platform?: 'youtube' | 'tiktok' | 'instagram' | 'reddit' | 'x' | 'other'
+  }> = []
+  let editorialMarkdown = ''
+  let chosenCategoryName = explicitCategoryNames[0] || ''
+
+  const apiKey = process.env.GOOGLE_AI_API_KEY
+  if (apiKey) {
+    try {
+      const model = process.env.GOOGLE_MODEL || 'gemini-2.5-flash'
+      const sampleLines: string[] = []
+      let budget = 0
+      for (const seg of segments) {
+        const line = `[${formatTimestamp(seg.startSec) || '00:00'}] ${seg.text.replace(/\s+/g, ' ').trim()}`
+        if (budget + line.length > 22_000) break
+        sampleLines.push(line)
+        budget += line.length + 1
+      }
+      const existingCatList = portalCats.map((c) => c.title).join(', ') || '(none yet)'
+      const prompt = [
+        'You are LEO, writing an insightful, high-signal curated video essay & breakdown for an Angel OS portal (substantially sharper, deeper, and more readable than stock YouTube summaries).',
+        editorialAngle ? `User's Editorial Angle: ${editorialAngle}` : '',
+        `Portal's Existing Editorial Categories: ${existingCatList}`,
+        'Return STRICT JSON (no markdown fences):',
+        '{',
+        '  "hookSummary": "2-sentence compelling executive hook (max 280 chars)",',
+        '  "featuredStartSec": number (seconds where the highest-signal segment starts, or 0),',
+        '  "recommendedCategory": "Exact match from Portal Existing Editorial Categories if one fits well, otherwise a clean 1-3 word category name",',
+        '  "thesisSection": "2 crisp paragraphs explaining the core thesis, context, and why this video matters",',
+        '  "keyBreakdowns": ["4 to 7 rich bullet points unpacking the strongest evidence, claims, stories, or technical insights with concrete specifics"],',
+        '  "criticalTakeaways": "1-2 paragraphs of synthesis, open questions, or takeaways for readers",',
+        '  "clips": [{"title": "segment or sub-clip label (max 75 chars)", "startSec": number, "endSec": number|null, "summary": "1 crisp sentence", "creatorHandle": "@handle if mentioned/watermarked else null", "platform": "tiktok"|"instagram"|"reddit"|"x"|"youtube"}] (extract up to 30 distinct chapters or compilation sub-clips)',
+        '}',
+        `Video Title: ${title}`,
+        `Channel: ${channelName} (${durationLabel || 'unknown length'})`,
+        `Description:\n${rawDescription.slice(0, 3000)}`,
+        sampleLines.length > 0 ? `Transcript:\n${sampleLines.join('\n')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+
+      const aiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.25, responseMimeType: 'application/json' },
+          }),
+          signal: AbortSignal.timeout(25_000),
+        },
+      )
+      if (aiRes.ok) {
+        const aiJson = (await aiRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+        }
+        const rawTxt = aiJson.candidates?.[0]?.content?.parts?.[0]?.text || ''
+        const parsed = JSON.parse(rawTxt.replace(/^```json\s*|\s*```$/g, '').trim()) as Record<
+          string,
+          unknown
+        >
+        if (typeof parsed.hookSummary === 'string' && parsed.hookSummary.trim()) {
+          hookSummary = parsed.hookSummary.trim().slice(0, 320)
+        }
+        if (typeof parsed.featuredStartSec === 'number' && Number.isFinite(parsed.featuredStartSec)) {
+          featuredStartSec = Math.max(0, Math.floor(parsed.featuredStartSec))
+        }
+        if (!chosenCategoryName && typeof parsed.recommendedCategory === 'string' && parsed.recommendedCategory.trim()) {
+          chosenCategoryName = parsed.recommendedCategory.trim()
+        }
+        if (Array.isArray(parsed.clips)) {
+          clips = parsed.clips
+            .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+            .map((c) => {
+              const plat =
+                c.platform === 'tiktok' ||
+                c.platform === 'instagram' ||
+                c.platform === 'reddit' ||
+                c.platform === 'x' ||
+                c.platform === 'youtube'
+                  ? c.platform
+                  : ('youtube' as const)
+              return {
+                title: String(c.title || '').trim().slice(0, 80),
+                startSec: Math.max(0, Math.floor(Number(c.startSec) || 0)),
+                endSec:
+                  typeof c.endSec === 'number' && Number.isFinite(c.endSec)
+                    ? Math.floor(c.endSec)
+                    : null,
+                summary: typeof c.summary === 'string' ? c.summary.trim().slice(0, 220) : null,
+                creatorHandle:
+                  typeof c.creatorHandle === 'string' && c.creatorHandle.trim()
+                    ? c.creatorHandle.trim()
+                    : null,
+                platform: plat,
+              }
+            })
+            .filter((c) => Boolean(c.title))
+            .slice(0, 30)
+        }
+
+        const mdSections: string[] = []
+        mdSections.push(`## Why This Matters`, String(parsed.thesisSection || hookSummary).trim())
+        if (Array.isArray(parsed.keyBreakdowns) && parsed.keyBreakdowns.length > 0) {
+          mdSections.push(
+            `## Key Claims & Breakdown`,
+            parsed.keyBreakdowns.map((b) => `- ${String(b).trim()}`).join('\n'),
+          )
+        }
+        if (typeof parsed.criticalTakeaways === 'string' && parsed.criticalTakeaways.trim()) {
+          mdSections.push(`## Takeaways & Open Questions`, parsed.criticalTakeaways.trim())
+        }
+        if (clips.length > 0) {
+          mdSections.push(
+            `## Timestamped Highlights`,
+            clips
+              .slice(0, 20)
+              .map(
+                (c) =>
+                  `- **[${formatTimestamp(c.startSec) || '00:00'}]** **${c.title}**${c.creatorHandle ? ` (${c.creatorHandle})` : ''}${c.summary ? ` — ${c.summary}` : ''}`,
+              )
+              .join('\n'),
+          )
+        }
+        mdSections.push(`Source: **${channelName}** · [Watch original on YouTube](${meta.sourceUrl})`)
+        if (additionalContent) mdSections.push(additionalContent)
+        editorialMarkdown = mdSections.join('\n\n')
+      }
+    } catch {
+      // Fallback to clean deterministic markdown below
+    }
+  }
+
+  if (!editorialMarkdown) {
+    const fallbackParts = [
+      `## Overview`,
+      hookSummary,
+      `From **${channelName}** · [Watch on YouTube](${meta.sourceUrl})`,
+    ]
+    if (rawDescription) fallbackParts.push(rawDescription.slice(0, 2500))
+    if (additionalContent) fallbackParts.push(additionalContent)
+    editorialMarkdown = fallbackParts.join('\n\n')
+  }
+
+  // Resolve or auto-create target category(ies) scoped strictly to ingestTenant
+  const targetCatNames =
+    explicitCategoryNames.length > 0
+      ? explicitCategoryNames
+      : chosenCategoryName
+        ? [chosenCategoryName]
+        : portalCats[0]?.title
+          ? [portalCats[0].title]
+          : ['Featured']
+
+  const categoryIds: Array<number | string> = []
+  const assignedCatTitles: string[] = []
+  for (const rawCatName of targetCatNames) {
+    const cleanName = rawCatName.trim()
+    if (!cleanName) continue
+    const catSlug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48)
+    try {
+      const found = await payload.find({
+        collection: 'categories',
+        where: {
+          and: [
+            ...(ingestTenant ? [{ tenant: { equals: ingestTenant } }] : []),
+            {
+              or: [
+                { slug: { equals: catSlug } },
+                { title: { equals: cleanName } },
+                { title: { like: cleanName } },
+              ],
+            },
+          ],
+        } as Where,
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (found.docs[0]?.id != null) {
+        if (!categoryIds.includes(found.docs[0].id)) {
+          categoryIds.push(found.docs[0].id)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          assignedCatTitles.push(String((found.docs[0] as any).title || cleanName))
+        }
+      } else if (ingestTenant) {
+        const createdCat = await payload.create({
+          collection: 'categories',
+          data: {
+            title: cleanName,
+            slug: catSlug || 'featured',
+            tenant: ingestTenant,
+          } as never,
+          overrideAccess: true,
+        })
+        categoryIds.push(createdCat.id)
+        assignedCatTitles.push(cleanName)
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const layoutBlocks: Array<Record<string, any>> = [...textToContentLayout(editorialMarkdown)]
+  if (segments.length > 0) {
+    layoutBlocks.push({
+      blockType: 'transcript',
+      heading: 'Full Video Transcript',
+      videoUrl: meta.sourceUrl,
+      sourceLabel: 'YouTube Captions',
+      language: 'en',
+      defaultCollapsed: true,
+      enableSearch: true,
+      wordCount,
+      durationLabel: durationLabel || undefined,
+      fullText,
+      segments,
+    })
+  }
+  layoutBlocks.push({ blockType: 'comments', heading: 'Comments' })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const postData: Record<string, any> = {
     title,
     _status: status,
+    publishedOn: detail?.publishedAt || new Date().toISOString(),
     sourceUrl: meta.sourceUrl,
     sourceType: 'youtube',
-    layout: textToContentLayout(contentParts.join('\n\n')),
-  }
-
-  const ingestTenant = await resolveWriteTenant(payload, ctx)
-  if (ingestTenant) postData.tenant = ingestTenant
-
-  // Resolve categories
-  const categoryNames = input.categories as string[] | undefined
-  if (categoryNames?.length) {
-    const categoryIds: (number | string)[] = []
-    for (const name of categoryNames) {
-      const found = await payload.find({
-        collection: 'categories',
-        where: { title: { contains: name } } as Where,
-        limit: 1,
-        overrideAccess: true,
-      })
-      if (found.docs[0]) categoryIds.push(found.docs[0].id)
-    }
-    if (categoryIds.length) postData.categories = categoryIds
+    ...(durationSeconds != null ? { durationSeconds } : {}),
+    videoMeta: {
+      videoId: meta.videoId,
+      channelId: detail?.channelId || null,
+      channelTitle: channelName,
+      durationLabel,
+      lengthBucket,
+      featuredStartSec,
+      hookSummary,
+      isChannelSync: false,
+      clips,
+    },
+    ...(categoryIds.length > 0 ? { categories: categoryIds } : {}),
+    ...(ingestTenant ? { tenant: ingestTenant } : {}),
+    meta: {
+      title: title.slice(0, 65),
+      description: hookSummary.slice(0, 155),
+    },
+    layout: layoutBlocks,
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -9313,16 +9627,15 @@ async function ingestYouTubeUrl(
 
   const slug = str(result, 'slug')
   const lines = [
-    `YouTube video ingested successfully!`,
-    `- **${title}**`,
-    `- Channel: ${meta.channelName || 'Unknown'}`,
-    `- Post ID: ${result.id} (${status})`,
+    `Curated video feature published!`,
+    `- **${title}** (${durationLabel || 'Video'} · ${clips.length} highlights indexed)`,
+    `- Category: **${assignedCatTitles.join(', ') || 'Uncategorized'}**${explicitCategoryNames.length === 0 ? ' *(auto-matched to portal)*' : ''}`,
+    `- Channel: ${channelName}`,
+    `- Summary: ${hookSummary}`,
+    `- Live URL: \`/posts/${slug}\` (Post ID: ${result.id}, ${status})`,
   ]
   lines.push(...docLocationLines('posts', result.id as number, slug, status))
-  if (meta.thumbnailUrl) lines.push(`- Thumbnail: ${meta.thumbnailUrl}`)
-  lines.push(`- Source: ${meta.sourceUrl}`)
-
-  return lines.join('\n') + navDirective('/dashboard/content-hub', 'View Content Hub')
+  return lines.join('\n')
 }
 
 /**

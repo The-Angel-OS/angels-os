@@ -307,22 +307,245 @@ export const harvesterBackfillCoversHandler: PayloadHandler = async (req) => {
     }
   }
 
-  const limit = Math.max(1, Math.min(10, Number(body.limit ?? url.searchParams.get('limit')) || 5))
+  const backfillComments =
+    body.backfillComments === true || url.searchParams.get('backfillComments') === '1'
+  const allTenants =
+    (body.allTenants === true || url.searchParams.get('allTenants') === '1') && isCronAuthorized(req)
+  const tagChannelSync =
+    body.tagChannelSync === true || url.searchParams.get('tagChannelSync') === '1'
+  const rawLimit = body.limit ?? url.searchParams.get('limit')
+  const limit =
+    rawLimit === 0 || rawLimit === '0'
+      ? 0
+      : Math.max(1, Math.min(15, Number(rawLimit) || 5))
 
   try {
-    const postsRes = await req.payload.find({
-      collection: 'posts',
-      where: {
-        and: [
-          { tenant: { equals: tenantId } },
-          { _status: { equals: 'published' } },
-        ],
-      },
-      sort: '-publishedOn',
-      limit: 50,
-      depth: 0,
-      overrideAccess: true,
-    })
+    let commentsInserted = 0
+    let versionCommentsInserted = 0
+    let channelSyncTagged = 0
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pool = (req.payload.db as any)?.pool as
+      | { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number | null }> }
+      | undefined
+
+    // 1. Zero-token idempotent SQL backfill for Comments block across existing Posts
+    if (backfillComments && pool) {
+      const blockTablesRes = await pool.query(`
+        SELECT c1.table_name
+        FROM information_schema.columns c1
+        JOIN information_schema.columns c2
+          ON c1.table_schema = c2.table_schema AND c1.table_name = c2.table_name
+        WHERE c1.table_schema = 'public'
+          AND c1.table_name LIKE 'posts_blocks_%'
+          AND c1.column_name = '_parent_id'
+          AND c2.column_name = '_order'
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns c3
+            WHERE c3.table_schema = 'public'
+              AND c3.table_name = c1.table_name
+              AND c3.column_name = '_path'
+          )
+      `)
+      const postBlockTables = blockTablesRes.rows
+        .map((r) => String(r.table_name || ''))
+        .filter((t) => /^posts_blocks_[a-z0-9_]+$/.test(t))
+
+      const orderUnions =
+        postBlockTables.length > 0
+          ? postBlockTables
+              .map((t) => `SELECT "_parent_id", "_order" FROM "${t}" WHERE "_path" = 'layout'`)
+              .join(' UNION ALL ')
+          : `SELECT "_parent_id", "_order" FROM "posts_blocks_comments" WHERE 1=0`
+
+      const tenantWhere = allTenants ? '' : 'AND p.tenant_id = $1'
+      const insertCommentsSql = `
+        WITH max_orders AS (
+          SELECT "_parent_id", MAX("_order") AS max_order
+          FROM (${orderUnions}) u
+          GROUP BY "_parent_id"
+        )
+        INSERT INTO "posts_blocks_comments" ("_order", "_parent_id", "_path", "id", "heading")
+        SELECT
+          COALESCE(m.max_order, 0) + 1,
+          p.id,
+          'layout',
+          'cmt_' || p.id::text,
+          'Comments'
+        FROM "posts" p
+        LEFT JOIN max_orders m ON m."_parent_id" = p.id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM "posts_blocks_comments" c WHERE c."_parent_id" = p.id
+        )
+        ${tenantWhere}
+        ON CONFLICT ("id") DO NOTHING
+      `
+      const insRes = await pool.query(insertCommentsSql, allTenants ? [] : [tenantId])
+      commentsInserted = insRes.rowCount ?? 0
+
+      // Mirror into latest _posts_v version rows so opening in Payload Admin keeps the Comments block
+      const vBlockTablesRes = await pool.query(`
+        SELECT c1.table_name
+        FROM information_schema.columns c1
+        JOIN information_schema.columns c2
+          ON c1.table_schema = c2.table_schema AND c1.table_name = c2.table_name
+        WHERE c1.table_schema = 'public'
+          AND c1.table_name LIKE '_posts_v_blocks_%'
+          AND c1.column_name = '_parent_id'
+          AND c2.column_name = '_order'
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns c3
+            WHERE c3.table_schema = 'public'
+              AND c3.table_name = c1.table_name
+              AND c3.column_name = '_path'
+          )
+      `)
+      const vBlockTables = vBlockTablesRes.rows
+        .map((r) => String(r.table_name || ''))
+        .filter((t) => /^_posts_v_blocks_[a-z0-9_]+$/.test(t))
+
+      const vOrderUnions =
+        vBlockTables.length > 0
+          ? vBlockTables
+              .map((t) => `SELECT "_parent_id", "_order" FROM "${t}" WHERE "_path" = 'version.layout'`)
+              .join(' UNION ALL ')
+          : `SELECT "_parent_id", "_order" FROM "_posts_v_blocks_comments" WHERE 1=0`
+
+      const vTenantWhere = allTenants ? '' : 'AND v.version_tenant_id = $1'
+      const insertVCommentsSql = `
+        WITH vmax_orders AS (
+          SELECT "_parent_id", MAX("_order") AS max_order
+          FROM (${vOrderUnions}) u
+          GROUP BY "_parent_id"
+        )
+        INSERT INTO "_posts_v_blocks_comments" ("_order", "_parent_id", "_path", "heading", "_uuid")
+        SELECT
+          COALESCE(m.max_order, 0) + 1,
+          v.id,
+          COALESCE((SELECT "_path" FROM "_posts_v_blocks_content" LIMIT 1), 'version.layout'),
+          'Comments',
+          'cmt_' || COALESCE(v.parent_id::text, v.id::text)
+        FROM "_posts_v" v
+        LEFT JOIN vmax_orders m ON m."_parent_id" = v.id
+        WHERE v.latest = true
+          AND NOT EXISTS (
+            SELECT 1 FROM "_posts_v_blocks_comments" vc WHERE vc."_parent_id" = v.id
+          )
+          ${vTenantWhere}
+      `
+      const vInsRes = await pool.query(insertVCommentsSql, allTenants ? [] : [tenantId])
+      versionCommentsInserted = vInsRes.rowCount ?? 0
+    }
+
+    // 2. Generic YouTube Channel Sync categorization backfill (e.g. Clearwater Cruisin')
+    //    Tags own-channel YouTube posts into "Channel Videos" (slug: youtube-sync) while preserving
+    //    curated video posts in editorial categories like "The Detour".
+    if (tagChannelSync && pool) {
+      let syncCatId: number | null = null
+      const existingCat = await req.payload.find({
+        collection: 'categories',
+        where: {
+          and: [
+            { tenant: { equals: tenantId } },
+            { slug: { equals: 'youtube-sync' } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (existingCat.docs?.[0]?.id != null) {
+        syncCatId = Number(existingCat.docs[0].id)
+      } else {
+        const createdCat = await req.payload.create({
+          collection: 'categories',
+          data: {
+            title: 'Channel Videos',
+            slug: 'youtube-sync',
+            tenant: tenantId,
+          } as never,
+          overrideAccess: true,
+        })
+        syncCatId = Number(createdCat.id)
+      }
+
+      if (syncCatId && Number.isFinite(syncCatId)) {
+        const tagSql = `
+          WITH eligible_posts AS (
+            SELECT p.id
+            FROM "posts" p
+            WHERE p.tenant_id = $1
+              AND p.source_type = 'youtube'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM "posts_rels" pr
+                JOIN "categories" c ON c.id = pr.categories_id
+                WHERE pr.parent_id = p.id
+                  AND pr.path = 'categories'
+                  AND LOWER(c.slug) NOT IN ('videos', 'youtube-sync')
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                FROM "posts_rels" pr2
+                WHERE pr2.parent_id = p.id
+                  AND pr2.path = 'categories'
+                  AND pr2.categories_id = $2
+              )
+          )
+          INSERT INTO "posts_rels" ("order", "parent_id", "path", "categories_id")
+          SELECT
+            COALESCE((SELECT MAX(r."order") FROM "posts_rels" r WHERE r.parent_id = ep.id AND r.path = 'categories'), 0) + 1,
+            ep.id,
+            'categories',
+            $2
+          FROM eligible_posts ep
+        `
+        const tagRes = await pool.query(tagSql, [tenantId, syncCatId])
+        channelSyncTagged = tagRes.rowCount ?? 0
+
+        // Mirror category relation into latest _posts_v_rels
+        await pool
+          .query(
+            `
+          INSERT INTO "_posts_v_rels" ("order", "parent_id", "path", "categories_id")
+          SELECT
+            COALESCE((SELECT MAX(vr."order") FROM "_posts_v_rels" vr WHERE vr.parent_id = v.id AND vr.path = 'version.categories'), 0) + 1,
+            v.id,
+            'version.categories',
+            $2
+          FROM "_posts_v" v
+          JOIN "posts_rels" pr ON pr.parent_id = v.parent_id AND pr.path = 'categories' AND pr.categories_id = $2
+          WHERE v.latest = true
+            AND v.version_tenant_id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM "_posts_v_rels" vr2
+              WHERE vr2.parent_id = v.id
+                AND vr2.path = 'version.categories'
+                AND vr2.categories_id = $2
+            )
+        `,
+            [tenantId, syncCatId],
+          )
+          .catch(() => {})
+      }
+    }
+
+    const postsRes =
+      limit > 0
+        ? await req.payload.find({
+            collection: 'posts',
+            where: {
+              and: [
+                { tenant: { equals: tenantId } },
+                { _status: { equals: 'published' } },
+              ],
+            },
+            sort: '-publishedOn',
+            limit: 50,
+            depth: 0,
+            overrideAccess: true,
+          })
+        : { docs: [] }
 
     const updated: Array<{ id: number | string; slug: string; mediaId: number | string }> = []
     const errors: string[] = []
@@ -361,7 +584,10 @@ export const harvesterBackfillCoversHandler: PayloadHandler = async (req) => {
           data: {
             hero: {
               ...(doc.hero && typeof doc.hero === 'object' ? doc.hero : {}),
-              type: doc.hero?.type && doc.hero.type !== 'none' ? doc.hero.type : 'lowImpact',
+              type:
+                doc.hero?.type && doc.hero.type !== 'none' && doc.hero.type !== 'lowImpact'
+                  ? doc.hero.type
+                  : 'mediumImpact',
               media: gen.mediaId,
             },
             meta: {
@@ -433,6 +659,9 @@ export const harvesterBackfillCoversHandler: PayloadHandler = async (req) => {
     return Response.json({
       ok: true,
       tenantId,
+      commentsInserted,
+      versionCommentsInserted,
+      channelSyncTagged,
       updatedCount: updated.length,
       updated,
       updatedEndeavorsCount: updatedEndeavors.length,

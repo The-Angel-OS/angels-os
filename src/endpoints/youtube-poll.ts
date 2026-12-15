@@ -284,8 +284,38 @@ async function pollSingleChannel(
     }
   }
 
-  // Resolve categories once (tenant-scoped, by name → ID)
+  // Resolve categories once (tenant-scoped, by name → ID) + ensure generic 'youtube-sync' ("Channel Videos") category
   const categoryIds: (number | string)[] = []
+  try {
+    const syncCatRes = await (payload as any).find({
+      collection: 'categories',
+      where: {
+        and: [
+          { tenant: { equals: tenantId } },
+          { slug: { equals: 'youtube-sync' } },
+        ],
+      } as Where,
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (syncCatRes.docs?.[0]?.id != null) {
+      categoryIds.push(syncCatRes.docs[0].id)
+    } else {
+      const createdSyncCat = await (payload as any).create({
+        collection: 'categories',
+        data: {
+          title: 'Channel Videos',
+          slug: 'youtube-sync',
+          tenant: tenantId,
+        },
+        overrideAccess: true,
+      })
+      if (createdSyncCat?.id != null) categoryIds.push(createdSyncCat.id)
+    }
+  } catch {
+    // Non-critical
+  }
   if (categoryNames?.length) {
     for (const name of categoryNames) {
       try {
@@ -300,7 +330,9 @@ async function pollSingleChannel(
           limit: 1,
           overrideAccess: true,
         })
-        if (found.docs[0]) categoryIds.push(found.docs[0].id)
+        if (found.docs[0] && !categoryIds.includes(found.docs[0].id)) {
+          categoryIds.push(found.docs[0].id)
+        }
       } catch {
         // Non-critical — skip category
       }
@@ -523,6 +555,7 @@ async function pollSingleChannel(
         }),
       ]
       if (transcriptBlock) layout.push(transcriptBlock)
+      layout.push({ blockType: 'comments', heading: 'Comments' })
 
       const postData: Record<string, any> = {
         title: cleanTitle,
@@ -531,6 +564,12 @@ async function pollSingleChannel(
         access: 'public',
         sourceUrl: video.sourceUrl,
         sourceType: 'youtube',
+        videoMeta: {
+          videoId: video.videoId || null,
+          channelId,
+          channelTitle: video.channelName || null,
+          isChannelSync: true,
+        },
         publishedOn: video.publishedAt || new Date().toISOString(),
         layout,
         ...(reciprocal?.summary ? { meta: { description: reciprocal.summary.slice(0, 160) } } : {}),

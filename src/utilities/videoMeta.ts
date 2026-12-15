@@ -25,6 +25,8 @@ export const VIDEO_LENGTH_BUCKETS: readonly VideoLengthBucketDef[] = [
   { id: 'road-trip', label: 'Road Trips (3h+)', shortLabel: 'Road Trip', minSec: 10800, maxSec: null },
 ] as const
 
+export type ClipPlatform = 'youtube' | 'tiktok' | 'instagram' | 'reddit' | 'x' | 'other'
+
 export interface VideoClipPointer {
   title: string
   startSec: number
@@ -32,7 +34,17 @@ export interface VideoClipPointer {
   summary?: string | null
   sourceUrl?: string | null
   creatorHandle?: string | null
-  platform?: 'youtube' | 'tiktok' | 'x' | 'other' | null
+  platform?: ClipPlatform | null
+  /** Traced original uploader / primary witness handle when resolved by trace_clip_origin */
+  originalPoster?: string | null
+  /** Direct URL to earliest traced source upload */
+  originalUrl?: string | null
+  /** Earliest upload / sighting date discovered during provenance trace */
+  firstSeenDate?: string | null
+  /** Number of harvested videos in the archive referencing this same LCD clip/episode */
+  lcdCount?: number | null
+  /** Short provenance note (e.g. watermark clue, repost trail) */
+  provenanceNote?: string | null
 }
 
 export interface PostVideoMeta {
@@ -46,6 +58,8 @@ export interface PostVideoMeta {
   hookSummary?: string | null
   playlistId?: string | null
   isDailyPrecis?: boolean
+  /** True when ingested automatically by a portal's own YouTube Channel Poller connector */
+  isChannelSync?: boolean
   harvestedAt?: string | null
   clips?: VideoClipPointer[]
 }
@@ -143,9 +157,26 @@ export function normalizePostVideoMeta(
       creatorHandle:
         typeof c.creatorHandle === 'string' && c.creatorHandle.trim() ? c.creatorHandle.trim() : null,
       platform:
-        c.platform === 'youtube' || c.platform === 'tiktok' || c.platform === 'x' || c.platform === 'other'
+        c.platform === 'youtube' ||
+        c.platform === 'tiktok' ||
+        c.platform === 'instagram' ||
+        c.platform === 'reddit' ||
+        c.platform === 'x' ||
+        c.platform === 'other'
           ? c.platform
           : null,
+      originalPoster:
+        typeof c.originalPoster === 'string' && c.originalPoster.trim() ? c.originalPoster.trim() : null,
+      originalUrl:
+        typeof c.originalUrl === 'string' && c.originalUrl.trim() ? c.originalUrl.trim() : null,
+      firstSeenDate:
+        typeof c.firstSeenDate === 'string' && c.firstSeenDate.trim() ? c.firstSeenDate.trim() : null,
+      lcdCount:
+        typeof c.lcdCount === 'number' && Number.isFinite(c.lcdCount) && c.lcdCount > 1
+          ? Math.floor(c.lcdCount)
+          : null,
+      provenanceNote:
+        typeof c.provenanceNote === 'string' && c.provenanceNote.trim() ? c.provenanceNote.trim() : null,
     })
   }
   clips.sort((a, b) => a.startSec - b.startSec)
@@ -177,6 +208,7 @@ export function normalizePostVideoMeta(
     hookSummary: typeof obj?.hookSummary === 'string' && obj.hookSummary.trim() ? obj.hookSummary.trim() : null,
     playlistId: typeof obj?.playlistId === 'string' && obj.playlistId.trim() ? obj.playlistId.trim() : null,
     isDailyPrecis: Boolean(obj?.isDailyPrecis),
+    isChannelSync: Boolean(obj?.isChannelSync),
     harvestedAt: typeof obj?.harvestedAt === 'string' ? obj.harvestedAt : null,
     clips,
   }
