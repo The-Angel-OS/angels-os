@@ -1314,7 +1314,7 @@ export async function getDismissedVideoIds(
   try {
     const arr = await getJsonSetting<string[]>(
       payload,
-      { entityName: HARVESTER_ENTITY, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
+      { entityName: ENTITY_HARVESTER, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
       DISMISSED_SETTING_KEY,
     )
     return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [])
@@ -1334,7 +1334,7 @@ export async function dismissHarvesterVideoId(
   set.add(clean)
   await setJsonSetting(
     payload,
-    { entityName: HARVESTER_ENTITY, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
+    { entityName: ENTITY_HARVESTER, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
     DISMISSED_SETTING_KEY,
     Array.from(set).slice(-2000),
     { isPrivate: false },
@@ -1461,7 +1461,9 @@ export async function runVideoHarvesterForTenant(
                 title: item.title,
                 channelId: item.channelId,
                 channelTitle: item.channelTitle,
-                publishedAt: item.publishedAt || runAt,
+                // In Liked / Curated mode, use likedAt so freshly curated videos
+                // immediately appear at the top of the chronological feed.
+                publishedAt: item.likedAt || item.publishedAt || runAt,
                 category: config.defaultCategory || config.precisCategoryName,
               })
             }

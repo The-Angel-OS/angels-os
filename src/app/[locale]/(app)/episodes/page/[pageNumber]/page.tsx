@@ -5,13 +5,15 @@ type Args = {
 }
 
 /**
- * Legacy `/episodes/page/[pageNumber]` fallback — redirects cleanly into the
- * infinite-scroll `/episodes` archive (preserving `?page=N`) so bookmarked
- * pagination links never 404.
+ * Legacy `/episodes/page/[pageNumber]` redirect straight into the single canonical
+ * infinite-scroll `/posts` archive — eliminates `/episodes/page/2` 404s permanently.
  */
 export default async function EpisodesPageNumberRedirect({ params }: Args) {
   const { pageNumber } = await params
   const parsed = Number.parseInt(pageNumber, 10)
-  const page = Number.isFinite(parsed) && parsed > 1 ? parsed : 1
-  redirect(page > 1 ? `/episodes?page=${page}` : '/episodes')
+  const sp = new URLSearchParams({ sourceTypes: 'youtube,vimeo', view: 'all' })
+  if (Number.isFinite(parsed) && parsed > 1) {
+    sp.set('page', String(parsed))
+  }
+  redirect(`/posts?${sp.toString()}`)
 }

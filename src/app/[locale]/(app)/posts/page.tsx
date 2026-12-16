@@ -47,14 +47,27 @@ interface PortalCategoryPill {
  *     for `Channel Videos` and `All Posts`.
  */
 export default async function PostsPage({ searchParams }: Props) {
-  const { q: searchValue, page: pageParam, category: catParam, view: viewParam } =
-    (await searchParams) || {}
+  const {
+    q: searchValue,
+    page: pageParam,
+    category: catParam,
+    view: viewParam,
+    sourceTypes: sourceTypesParam,
+  } = (await searchParams) || {}
   const pageRaw = Array.isArray(pageParam) ? pageParam[0] : pageParam
   const page = Math.max(1, Number.parseInt(pageRaw || '1', 10) || 1)
   const q = typeof searchValue === 'string' && searchValue.trim() ? searchValue.trim() : undefined
   const categorySlug =
     typeof catParam === 'string' && catParam.trim() ? catParam.trim() : undefined
   const viewMode = typeof viewParam === 'string' && viewParam.trim() ? viewParam.trim() : undefined
+  const sourceTypesRaw = Array.isArray(sourceTypesParam) ? sourceTypesParam[0] : sourceTypesParam
+  const sourceTypes =
+    typeof sourceTypesRaw === 'string' && sourceTypesRaw.trim()
+      ? sourceTypesRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : []
 
   let posts: PaginatedDocs<Post> | null = null
   let heroImage: string | null = null
@@ -139,6 +152,7 @@ export default async function PostsPage({ searchParams }: Props) {
     const postWhereConditions: Where[] = [
       { _status: { equals: 'published' } },
       tenantFilter,
+      ...(sourceTypes.length > 0 ? ([{ sourceType: { in: sourceTypes } }] as Where[]) : []),
       ...(categoryMiss
         ? ([{ categories: { in: [-1] } }] as Where[])
         : categoryFilterId != null
@@ -363,7 +377,7 @@ export default async function PostsPage({ searchParams }: Props) {
       ) : (
         <>
           <InfiniteArchiveGrid
-            key={`${resolvedTenantId ?? ''}:${categorySlug ?? ''}:${viewMode ?? ''}:${q ?? ''}:${posts.page ?? 1}`}
+            key={`${resolvedTenantId ?? ''}:${categorySlug ?? ''}:${viewMode ?? ''}:${sourceTypes.join(',')}:${q ?? ''}:${posts.page ?? 1}`}
             initialPosts={posts.docs as unknown as PostCardData[]}
             initialPage={posts.page ?? 1}
             totalPages={posts.totalPages ?? 1}
@@ -379,6 +393,7 @@ export default async function PostsPage({ searchParams }: Props) {
               ...(categoryFilterId == null && excludeCategoryIds.length > 0
                 ? { excludeCategoryIds }
                 : {}),
+              ...(sourceTypes.length > 0 ? { sourceTypes } : {}),
               q,
             }}
           />
