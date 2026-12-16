@@ -15,6 +15,7 @@ import type { PayloadHandler } from 'payload'
 
 import {
   buildAiHarvesterFilter,
+  dismissHarvesterVideoId,
   getHarvesterConfig,
   getLastHarvesterReceipt,
   listHarvesterProfiles,
@@ -217,6 +218,12 @@ export const harvesterRunHandler: PayloadHandler = async (req) => {
   }
 
   const dryRun = url.searchParams.get('dryRun') === '1' || body.dryRun === true
+  const fullSweep = url.searchParams.get('fullSweep') === '1' || body.fullSweep === true
+  const lookbackRaw = body.lookbackHours ?? url.searchParams.get('lookbackHours')
+  const lookbackHours =
+    lookbackRaw != null && String(lookbackRaw).trim() !== '' && Number.isFinite(Number(lookbackRaw))
+      ? Number(lookbackRaw)
+      : undefined
   const profileId =
     (typeof body.profileId === 'string' && body.profileId.trim()) ||
     url.searchParams.get('profileId') ||
@@ -226,12 +233,81 @@ export const harvesterRunHandler: PayloadHandler = async (req) => {
       manual: !cronOk,
       dryRun,
       profileId,
+      lookbackHours,
+      fullSweep,
     })
     return Response.json({ ok: receipt.status !== 'FAILED', receipt })
   } catch (err) {
     logCaughtError('harvester-ops/run', err)
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : 'Harvester run failed' },
+      { status: 500 },
+    )
+  }
+}
+
+/**
+ * POST /api/harvester-ops/hide-post
+ * Owner-only 1-click Hide: unpublishes a Post (`_status: 'draft'`) AND records its
+ * YouTube videoId in the tenant's dismissed blocklist so future 7-day sweeps never re-sync it.
+ */
+export const harvesterHidePostHandler: PayloadHandler = async (req) => {
+  const body = (await req.json?.().catch(() => ({}))) as {
+    postId?: number | string
+    tenantId?: number | string
+  }
+  const postId = body.postId
+  if (postId == null || String(postId).trim() === '') {
+    return Response.json({ ok: false, error: 'postId is required' }, { status: 400 })
+  }
+  if (!req.user) {
+    return Response.json({ ok: false, error: 'Authentication required' }, { status: 401 })
+  }
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const post = (await req.payload.findByID({
+      collection: 'posts',
+      id: postId,
+      depth: 0,
+      overrideAccess: true,
+    })) as any
+    if (!post) {
+      return Response.json({ ok: false, error: 'Post not found' }, { status: 404 })
+    }
+
+    const postTenantId =
+      typeof post.tenant === 'object' && post.tenant != null ? post.tenant.id : post.tenant
+    const tenantId = Number(postTenantId || body.tenantId || 1)
+
+    if (!isCronAuthorized(req) && !(await canManagePortal(req.payload, req.user, tenantId))) {
+      return Response.json({ ok: false, error: 'Portal manager permission required' }, { status: 403 })
+    }
+
+    // 1. Unpublish cleanly (keeps row in DB so dedup also sees it)
+    await (req.payload as any).update({
+      collection: 'posts',
+      id: post.id,
+      data: { _status: 'draft' },
+      overrideAccess: true,
+      context: { disableTranscriptIndex: true },
+    })
+
+    // 2. Also record videoId in tenant dismissed list (belt & suspenders if hard-deleted later)
+    let videoId = String(post.videoMeta?.videoId || '').trim()
+    if (!videoId && typeof post.sourceUrl === 'string') {
+      const m = post.sourceUrl.match(/(?:[?&]v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/)
+      if (m?.[1]) videoId = m[1]
+    }
+    if (videoId) {
+      await dismissHarvesterVideoId(req.payload, tenantId, videoId)
+    }
+
+    return Response.json({ ok: true, postId: post.id, hidden: true, dismissedVideoId: videoId || null })
+  } catch (err) {
+    logCaughtError('harvester-ops/hide-post', err)
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Could not hide post' },
       { status: 500 },
     )
   }

@@ -35,6 +35,9 @@ export const PostCard: React.FC<{
   locked?: boolean
   isUnlockedMember?: boolean
   onLockedClick?: (post: PostCardData, thumbnailUrl: string | null) => void
+  /** Optional owner-only 1-click Hide (unpublishes & blocks future harvester re-sync). */
+  onHide?: (post: PostCardData) => void
+  hiding?: boolean
 }> = ({
   className,
   post,
@@ -43,6 +46,8 @@ export const PostCard: React.FC<{
   locked = false,
   isUnlockedMember = false,
   onLockedClick,
+  onHide,
+  hiding = false,
 }) => {
   const {
     slug,
@@ -180,14 +185,33 @@ export const PostCard: React.FC<{
             {title}
           </Link>
         </h3>
-        {publishedOn && (
-          <time
-            dateTime={new Date(publishedOn).toISOString()}
-            className="mt-1 block text-sm text-muted-foreground"
-          >
-            {new Date(publishedOn).toLocaleDateString()}
-          </time>
-        )}
+        <div className="mt-1 flex items-center justify-between gap-2">
+          {publishedOn ? (
+            <time
+              dateTime={new Date(publishedOn).toISOString()}
+              className="block text-sm text-muted-foreground"
+            >
+              {new Date(publishedOn).toLocaleDateString()}
+            </time>
+          ) : (
+            <span />
+          )}
+          {onHide && post.id != null && (
+            <button
+              type="button"
+              disabled={hiding}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onHide(post)
+              }}
+              title="Hide from feed and prevent future auto-sync"
+              className="rounded border border-border/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground opacity-70 transition-opacity hover:border-destructive/50 hover:text-destructive hover:opacity-100 disabled:opacity-40"
+            >
+              {hiding ? 'Hiding…' : 'Hide'}
+            </button>
+          )}
+        </div>
         {description && (
           <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{description}</p>
         )}

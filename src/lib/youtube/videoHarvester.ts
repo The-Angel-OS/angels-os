@@ -1304,14 +1304,72 @@ async function computeCrossVideoLcdClusters(
   }
 }
 
+const DISMISSED_ENTITY_ID = 'dismissed'
+const DISMISSED_SETTING_KEY = 'videoIds'
+
+export async function getDismissedVideoIds(
+  payload: Payload,
+  tenantId: number | string,
+): Promise<Set<string>> {
+  try {
+    const arr = await getJsonSetting<string[]>(
+      payload,
+      { entityName: HARVESTER_ENTITY, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
+      DISMISSED_SETTING_KEY,
+    )
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export async function dismissHarvesterVideoId(
+  payload: Payload,
+  tenantId: number | string,
+  videoId: string,
+): Promise<void> {
+  const clean = (videoId || '').trim()
+  if (!clean) return
+  const set = await getDismissedVideoIds(payload, tenantId)
+  set.add(clean)
+  await setJsonSetting(
+    payload,
+    { entityName: HARVESTER_ENTITY, entityId: DISMISSED_ENTITY_ID, tenantId: Number(tenantId) },
+    DISMISSED_SETTING_KEY,
+    Array.from(set).slice(-2000),
+    { isPrivate: false },
+  )
+}
+
 export async function runVideoHarvesterForTenant(
   payload: Payload,
   tenantId: number | string,
-  opts: { manual?: boolean; dryRun?: boolean; profileId?: string } = {},
+  opts: {
+    manual?: boolean
+    dryRun?: boolean
+    profileId?: string
+    lookbackHours?: number
+    fullSweep?: boolean
+  } = {},
 ): Promise<HarvesterAuditReceipt> {
   const numTenantId = Number(tenantId)
   const runAt = new Date().toISOString()
-  const config = await getHarvesterConfig(payload, numTenantId, opts.profileId)
+  const baseConfig = await getHarvesterConfig(payload, numTenantId, opts.profileId)
+  const overrideLookback =
+    typeof opts.lookbackHours === 'number' && Number.isFinite(opts.lookbackHours)
+      ? Math.max(6, Math.min(720, Math.round(opts.lookbackHours)))
+      : null
+  const config: VideoHarvesterConfig = opts.fullSweep
+    ? {
+        ...baseConfig,
+        lookbackHours: overrideLookback ?? Math.max(baseConfig.lookbackHours, 168),
+        likedLookbackDays: Math.max(baseConfig.likedLookbackDays || 7, 7),
+        maxVideosPerRun: Math.max(baseConfig.maxVideosPerRun, 100),
+        maxPerChannelPerRun: Math.max(baseConfig.maxPerChannelPerRun, 15),
+      }
+    : overrideLookback != null
+      ? { ...baseConfig, lookbackHours: overrideLookback }
+      : baseConfig
 
   const safeProfileId = sanitizeHarvesterProfileId(opts.profileId ?? config.profileId)
   const isLikedMode = config.sourceMode === 'liked' || Boolean(config.includeLikedVideos)
@@ -1368,6 +1426,9 @@ export async function runVideoHarvesterForTenant(
   } catch {
     // Non-fatal: per-item check still runs as fallback
   }
+  // Also merge permanently hidden/dismissed video IDs so hidden posts never re-sync
+  const dismissedIds = await getDismissedVideoIds(payload, numTenantId)
+  for (const id of dismissedIds) existingVideoIds.add(id)
 
   if (isLikedMode) {
     try {
@@ -1468,7 +1529,11 @@ export async function runVideoHarvesterForTenant(
   })
   const candidates = isLikedMode
     ? filteredCandidates
-    : interleaveCandidatesRoundRobin(filteredCandidates, config.maxPerChannelPerRun)
+    : opts.fullSweep
+      ? [...filteredCandidates].sort(
+          (a, b) => (Date.parse(b.publishedAt || '') || 0) - (Date.parse(a.publishedAt || '') || 0),
+        )
+      : interleaveCandidatesRoundRobin(filteredCandidates, config.maxPerChannelPerRun)
 
   // 2. Batch-fetch video details (duration + full description) in 1 quota unit
   const detailsMap = await fetchYouTubeVideosBatch(

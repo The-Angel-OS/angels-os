@@ -145,13 +145,15 @@ export function VideoHarvesterPanel({
     }
   }
 
-  const handleRunNow = async () => {
+  const handleRunNow = async (runOpts?: { fullSweep?: boolean; lookbackHours?: number }) => {
     if (!config) return
+    const isFull7d = Boolean(runOpts?.fullSweep)
     setRunning(true)
     setStatusBanner({
       kind: 'info',
-      text:
-        (config.sourceMode === 'liked' || config.includeLikedVideos)
+      text: isFull7d
+        ? 'Sweeping the full 7-day chronological window across all feeds (skipping already-synced & hidden videos)…'
+        : (config.sourceMode === 'liked' || config.includeLikedVideos)
           ? 'Scanning your Liked Videos across all YouTube channels, filtering against your Inclusion Heuristic, extracting transcripts, and framing highlights…'
           : 'Polling tracked channels & topic queries, extracting transcripts, and framing Daily Digest highlights…',
     })
@@ -163,7 +165,11 @@ export function VideoHarvesterPanel({
       const res = await fetch('/api/harvester-ops/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId, profileId: activeProfileId }),
+        body: JSON.stringify({
+          tenantId,
+          profileId: activeProfileId,
+          ...(isFull7d ? { fullSweep: true, lookbackHours: runOpts?.lookbackHours ?? 168 } : {}),
+        }),
       })
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean
@@ -449,6 +455,16 @@ export function VideoHarvesterPanel({
           >
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {running ? 'Harvesting Now…' : 'Save & Run Harvest Now'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleRunNow({ fullSweep: true, lookbackHours: 168 })}
+            disabled={running || saving}
+            title="Sync all un-imported videos from the last 7 days in chronological descending order (skips hidden/dismissed videos)"
+            className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-600 dark:text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            Sweep Full 7 Days
           </button>
           <button
             type="button"

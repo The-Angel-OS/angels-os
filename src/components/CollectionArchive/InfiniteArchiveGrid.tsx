@@ -15,6 +15,7 @@ export interface InfiniteArchiveFeedParams {
   tenantId?: number | string | null
   categoryIds?: Array<number | string>
   excludeCategoryIds?: Array<number | string>
+  sourceTypes?: string[]
   q?: string
 }
 
@@ -73,6 +74,30 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
   const [totalCount, setTotalCount] = useState<number>(totalDocs)
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
+  const [hidingId, setHidingId] = useState<string | null>(null)
+
+  const handleHidePost = useCallback(
+    async (target: PostCardData) => {
+      if (target.id == null) return
+      const key = String(target.id)
+      setHidingId(key)
+      try {
+        const res = await fetch('/api/harvester-ops/hide-post', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ postId: target.id, tenantId: feedParams.tenantId }),
+        })
+        if (res.ok) {
+          setPosts((prev) => prev.filter((p) => String(p.id) !== key))
+          setTotalCount((c) => Math.max(0, c - 1))
+        }
+      } finally {
+        setHidingId(null)
+      }
+    },
+    [feedParams.tenantId],
+  )
 
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const loadingRef = useRef<boolean>(false)
@@ -82,6 +107,7 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
 
   const categoryKey = (feedParams.categoryIds || []).map(String).join(',')
   const excludeCategoryKey = (feedParams.excludeCategoryIds || []).map(String).join(',')
+  const sourceTypesKey = (feedParams.sourceTypes || []).map(String).join(',')
 
   useEffect(() => {
     abortRef.current?.abort()
@@ -117,6 +143,9 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
       sp.set('categories', categoryKey)
     } else if (excludeCategoryKey) {
       sp.set('excludeCategories', excludeCategoryKey)
+    }
+    if (sourceTypesKey) {
+      sp.set('sourceTypes', sourceTypesKey)
     }
     if (feedParams.q && feedParams.q.trim()) {
       sp.set('q', feedParams.q.trim())
@@ -236,6 +265,8 @@ export const InfiniteArchiveGrid: React.FC<InfiniteArchiveGridProps> = ({
               onLockedClick={(clickedPost, thumbUrl) =>
                 setModalTarget({ post: clickedPost, thumbnailUrl: thumbUrl })
               }
+              onHide={clientStanding?.isAdmin ? handleHidePost : undefined}
+              hiding={post.id != null && hidingId === String(post.id)}
             />
           )
         })}

@@ -213,6 +213,7 @@ import {
   harvesterConfigPostHandler,
   harvesterCronHandler,
   harvesterRunHandler,
+  harvesterHidePostHandler,
   harvesterSubscriptionsHandler,
 } from '@/endpoints/video-harvester-ops'
 import { ensureTranscriptBlockTablesHandler } from '@/endpoints/ensure-transcript-block-tables'
@@ -1925,6 +1926,11 @@ export default buildConfig({
       path: '/harvester-ops/subscriptions',
       method: 'get',
       handler: harvesterSubscriptionsHandler,
+    },
+    {
+      path: '/harvester-ops/hide-post',
+      method: 'post',
+      handler: harvesterHidePostHandler,
     },
     // Net-new Transcript block tables (live + versioned on posts & pages) + post_transcript_chunks RAG table
     {

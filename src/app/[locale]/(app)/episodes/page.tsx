@@ -7,10 +7,10 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import type { Post } from '@/payload-types'
-import { CollectionArchive, POSTS_PER_PAGE } from '@/components/CollectionArchive'
+import { POSTS_PER_PAGE } from '@/components/CollectionArchive'
+import { InfiniteArchiveGrid } from '@/components/CollectionArchive/InfiniteArchiveGrid'
 import { CollectionHero } from '@/components/CollectionHero'
 import { PageRange } from '@/components/PageRange'
-import { Pagination } from '@/components/Pagination'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { tenantHeroImage } from '@/utilities/tenantHeroImage'
 
@@ -41,10 +41,12 @@ export default async function EpisodesPage({ searchParams }: Props) {
   let posts: PaginatedDocs<Post> | null = null
   let heroImage: string | null = null
   let redirectTarget: string | null = null
+  let resolvedTenantId: number | string | null = null
 
   try {
     const payload = await getPayload({ config: configPromise })
     const { tenantFilter, tenant } = await resolveTenantFromHeaders()
+    resolvedTenantId = tenant?.id ?? null
     heroImage = tenantHeroImage(tenant, 'posts')
 
     if (tenant?.id) {
@@ -177,14 +179,21 @@ export default async function EpisodesPage({ searchParams }: Props) {
           )}
         </div>
       ) : (
-        <>
-          <CollectionArchive posts={posts.docs} showCategories basePath="/posts" />
-          {posts.totalPages > 1 && posts.page && (
-            <div className="mt-8">
-              <Pagination page={posts.page} totalPages={posts.totalPages} />
-            </div>
-          )}
-        </>
+        <InfiniteArchiveGrid
+          initialPosts={posts.docs}
+          initialPage={posts.page || page}
+          totalPages={posts.totalPages || 1}
+          totalDocs={posts.totalDocs || posts.docs.length}
+          limit={POSTS_PER_PAGE}
+          showCategories
+          basePath="/posts"
+          disableContainer
+          feedParams={{
+            tenantId: resolvedTenantId,
+            sourceTypes: ['youtube', 'vimeo'],
+            q,
+          }}
+        />
       )}
     </div>
   )
