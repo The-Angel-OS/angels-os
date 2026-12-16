@@ -37,6 +37,7 @@ import { notificationsPollHandler } from '@/endpoints/notifications-poll'
 import { verifyOnboardingHandler } from '@/endpoints/verify-onboarding'
 import { solvencyBriefingHandler } from '@/endpoints/solvency-briefing'
 import { chronicleCronTickHandler } from '@/endpoints/chronicle-ops'
+import { emitSchedulerReport } from '@/jobs/cronTasks'
 
 /**
  * Oqtane Management Suite #21.3 — Scheduled Jobs Console API
@@ -444,6 +445,16 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
     }
     list[idx] = updated
     await saveDynamicJobInstances(req.payload, tenantId, list)
+    await emitSchedulerReport(req, {
+      tenantId,
+      jobId: updated.id,
+      jobName: updated.name,
+      durationMs: updated.lastDurationMs ?? 0,
+      summary,
+      status,
+      triggeredBy: updated.lastRunBy || 'manual',
+      body: { ok: status === 'ok', profileId: inst.profileId, summary },
+    })
     return Response.json({ ok: status === 'ok', job: buildDynamicJobView(updated) })
   }
 
@@ -534,6 +545,17 @@ export const jobsRunHandler: PayloadHandler = async (req: PayloadRequest) => {
     JSON.stringify(next),
     { isPrivate: true },
   )
+
+  await emitSchedulerReport(req, {
+    tenantId,
+    jobId: def.id,
+    jobName: def.name,
+    durationMs,
+    summary,
+    status,
+    triggeredBy: next.lastRunBy || 'manual',
+    body: { ok: status === 'ok', summary },
+  })
 
   return Response.json({ ok: status === 'ok', job: buildJobView(def, next) }, { status: 200 })
 }

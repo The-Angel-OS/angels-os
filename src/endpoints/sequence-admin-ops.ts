@@ -14,6 +14,7 @@ import { getJsonSetting } from '@/services/SettingService'
 import { resolveEmailSender } from '@/utilities/resolveEmailSender'
 import { getServerSideURL } from '@/utilities/getURL'
 import { sequenceTickHandler } from '@/endpoints/sequence-tick'
+import { emitSchedulerReport } from '@/jobs/cronTasks'
 
 const MANAGER_ROLES = new Set(['tenant_admin', 'tenant_manager'])
 
@@ -269,6 +270,7 @@ export const sequenceRunNowHandler: PayloadHandler = async (req) => {
   const gate = await requireSequenceManager(req)
   if (!gate.ok) return gate.res
 
+  const startedAt = Date.now()
   const secret = process.env.CRON_SECRET || ''
   const headers = new Headers(req.headers)
   if (secret) headers.set('authorization', `Bearer ${secret}`)
@@ -283,5 +285,27 @@ export const sequenceRunNowHandler: PayloadHandler = async (req) => {
     headers,
     json: async () => ({}),
   } as unknown as Parameters<PayloadHandler>[0]
-  return sequenceTickHandler(proxyReq)
+  const res = await sequenceTickHandler(proxyReq)
+  const durationMs = Date.now() - startedAt
+
+  // Report completion to the active portal's AI Bus #scheduler channel so LEO has full telemetry
+  try {
+    const cloned = res.clone()
+    const payloadJson = (await cloned.json().catch(() => ({}))) as Record<string, unknown>
+    const summary = `sent=${payloadJson.sent ?? 0}, skippedPaused=${payloadJson.skippedPaused ?? 0}, dailyCapped=${payloadJson.capped ?? 0}, failed=${payloadJson.failed ?? 0}`
+    await emitSchedulerReport(req, {
+      tenantId: gate.tenantId,
+      jobId: 'sequence-tick',
+      jobName: 'Drip Sequences Tick',
+      durationMs,
+      summary,
+      status: res.ok ? 'ok' : 'error',
+      triggeredBy: (req.user as { email?: string } | null)?.email || 'manual',
+      body: payloadJson,
+    })
+  } catch {
+    /* non-fatal */
+  }
+
+  return res
 }

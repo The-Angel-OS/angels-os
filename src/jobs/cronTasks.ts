@@ -70,7 +70,7 @@ const CRON_SLUG_TO_JOB_ID: Record<string, string> = {
  * Post a concise completion summary to the AI Bus `scheduler` channel.
  * Lazily ensures the `scheduler` channel row exists on the AI Bus space; strictly non-fatal.
  */
-async function emitSchedulerReport(
+export async function emitSchedulerReport(
   req: PayloadRequest,
   opts: {
     tenantId: number | string
@@ -79,6 +79,8 @@ async function emitSchedulerReport(
     durationMs: number
     summary: string
     body: Record<string, unknown>
+    status?: 'ok' | 'error'
+    triggeredBy?: string
   },
 ): Promise<void> {
   try {
@@ -86,8 +88,14 @@ async function emitSchedulerReport(
       collection: 'spaces',
       where: {
         and: [
-          { tenant: { equals: opts.tenantId } },
-          { slug: { equals: AI_BUS_SPACE_SLUG } },
+          { tenant: { equals: Number(opts.tenantId) } },
+          {
+            or: [
+              { slug: { equals: AI_BUS_SPACE_SLUG } },
+              { slug: { contains: 'ai-bus' } },
+              { name: { contains: 'AI Bus' } },
+            ],
+          },
         ],
       },
       limit: 1,
@@ -121,18 +129,22 @@ async function emitSchedulerReport(
           type: 'general',
           isDefault: false,
           space: aiBusSpace.id,
-          tenant: opts.tenantId as number,
+          tenant: Number(opts.tenantId),
         } as any,
         overrideAccess: true,
       })
       channelId = created.id
     }
 
-    const line = `⏱️ **${opts.jobName}** (\`${opts.jobId}\`) completed in ${formatDurationMs(opts.durationMs)} — ${opts.summary}`
+    const icon = opts.status === 'error' ? '🚨' : '⏱️'
+    const triggerTag = opts.triggeredBy ? ` [${opts.triggeredBy}]` : ''
+    const line = `${icon} **${opts.jobName}** (\`${opts.jobId}\`)${triggerTag} finished in ${formatDurationMs(opts.durationMs)} — ${opts.summary}`
     const content = createSystemActionContent(line, {
       type: 'scheduler_report',
       jobId: opts.jobId,
       jobName: opts.jobName,
+      status: opts.status || 'ok',
+      triggeredBy: opts.triggeredBy || 'cron',
       durationMs: opts.durationMs,
       summary: opts.summary,
       output: opts.body,
@@ -148,13 +160,15 @@ async function emitSchedulerReport(
         channelRef: channelId,
         messageType: 'system',
         visibility: 'tenant',
-        priority: 'normal',
+        priority: opts.status === 'error' ? 'high' : 'normal',
         metadata: {
           source: `cron/${opts.jobId}`,
           jobId: opts.jobId,
+          status: opts.status || 'ok',
+          triggeredBy: opts.triggeredBy || 'cron',
           durationMs: opts.durationMs,
         },
-        tenant: opts.tenantId as number,
+        tenant: Number(opts.tenantId),
       } as any,
       overrideAccess: true,
     })
