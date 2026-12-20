@@ -35,6 +35,12 @@ jobs:
           tests/unit/endpoints/auth-google.test.ts
           tests/unit/phaseElevenStorage.test.ts
           tests/unit/phaseTwelve.test.ts
+          tests/unit/phaseThirteen.test.ts
+          tests/unit/payments/square.test.ts
+          tests/unit/payments/fulfillment.test.ts
+          tests/unit/fulfillment/printful-pod.test.ts
+          tests/unit/membershipSubscriptionMetadata.test.ts
+          tests/unit/joinTenantOnMembership.test.ts
           tests/unit/phaseEleven.test.ts
           tests/unit/phaseTen.test.ts
           tests/unit/phaseNine.test.ts

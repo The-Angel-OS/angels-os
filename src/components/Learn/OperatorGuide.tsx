@@ -25,9 +25,17 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Set up supporter tiers and verify the seller', steps: [
+    <>Open Memberships. New portals start with five hidden tiers. Review the amount, billing interval and seller before using Activate. Existing menus are preserved.</>,
+    <>Independent memberships require the connected Square location. A card payment and a bank deposit are separate events. Review unavailable payout details in Square.</>,
+    <>Spreadshop orders stay with the supplier. Build Printful or Printify products at the provider, import drafts, then check prices and shipping before publication.</>,
+  ], href: {label:'Memberships',url:'/dashboard/memberships'} },
+  { q: 'Find missing cover images', steps: [
+    <>Open the private briefing and review the post IDs missing a share image. Look for a suitable existing photo before requesting new artwork.</>,
+  ], href: {label:'Cover review',url:'https://www.spacesangels.com/api/guardian/bridge#covers'} },
   { q: 'Draft a pull request from a Core issue', steps: [
     <>Open the engineering queue, expand Core issue intake and select an issue. Leo ranks priority labels first and shows the oldest update in each group first.</>,
-    <>Download the proposed text. A reviewed patch is optional. Check its relevance and rerun tests before opening a GitHub pull request.</>,
+    <>Download the proposed text. A reviewed patch is optional. Export an approved patch for a local dry run. Check its relevance and rerun tests before opening a GitHub pull request.</>,
   ], href: {label:'Engineering queue',url:'https://www.spacesangels.com/api/guardian/bridge#engineering'} },
   { q: 'Tune research novelty', steps: [
     <>The UAP desk compares each eligible clip with the closest match in another video. A higher novelty score means less overlap. Check the original evidence separately.</>,

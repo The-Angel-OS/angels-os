@@ -1,3 +1,4 @@
+import { requireSeller } from '../seller'
 /**
  * Square Payment Rail Provider (Primary)
  *
@@ -257,6 +258,9 @@ export async function createSquareCheckout(
   req: CheckoutSessionRequest,
 ): Promise<CheckoutSessionResult> {
   const envCfg = getPlatformSquareEnv()
+  if (req.chargeModel === 'direct' || req.connectedSquare) {
+    requireSeller('square', req.connectedSquare, envCfg.environment)
+  }
   const usingConnected = Boolean(req.connectedSquare?.accessToken && req.connectedSquare?.locationId)
   const accessToken = usingConnected ? req.connectedSquare!.accessToken : envCfg.accessToken
   const env = usingConnected ? req.connectedSquare!.environment : envCfg.environment

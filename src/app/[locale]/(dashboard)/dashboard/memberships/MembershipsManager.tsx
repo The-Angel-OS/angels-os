@@ -105,7 +105,7 @@ export function MembershipsManager({
             amountCents: cents,
             interval,
             description: description.trim() || undefined,
-            active: true,
+            active: editingId ? plans.find(p => p.id === editingId)?.active !== false : true,
           },
         }),
       })
@@ -251,7 +251,7 @@ export function MembershipsManager({
             </p>
             <p className="text-xs opacity-90">
               You can draft tiers here anytime. Accepting paid recurring memberships unlocks on the{' '}
-              <strong>Creator plan ($10/mo, 4% fee)</strong>.
+              <strong>Creator plan ($10/mo)</strong>.
             </p>
           </div>
           <Link

@@ -1,3 +1,4 @@
+import {coverQueue} from './coverQueue'
 import {issues,intakeHTML} from './issueIntake'
 import type {Payload} from 'payload'
 import base from './guardianSnapshot.json'
@@ -27,7 +28,9 @@ export async function engineeringContext(payload:Payload,user:number){
  const rows=await engineeringJobs(payload,user)
  const feed=await issues(payload).catch(()=>null)
  const intake=feed&&!feed.stale?feed.items.slice(0,6).map(({number,area,priority})=>({number,area,priority})):[]
- return rows.length||intake.length?'\nEngineering queue for this operator. Read-only context. Approval never means deployed. Draft PR descriptions in /api/guardian/bridge#engineering. '+JSON.stringify({reviews:rows.slice(0,6),issues:intake}):''
+ const missing=await coverQueue(payload).catch(()=>null)
+ const missingShareImagePostIds=missing?.items.map(p=>p.id)??[]
+ return rows.length||intake.length||missingShareImagePostIds.length?'\nEngineering queue for this operator. Read-only context. Approval never means deployed. Draft PR descriptions in /api/guardian/bridge#engineering. '+JSON.stringify({reviews:rows.slice(0,6),issues:intake,missingShareImagePostIds}):''
 }
 const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 export async function engineeringHTML(payload:Payload){

@@ -1,5 +1,8 @@
+import { cartSeller } from '@/lib/payments/seller'
+import { spreadshopLink } from '@/utilities/spreadshopLink'
+import { getBillingMode } from '@/utilities/billingMode'
 /**
- * Unified Dual-Rail Payment Endpoints — /api/payment-ops/*
+ * Unified Dual-Rail Payment Endpoints â€” /api/payment-ops/*
  *
  *   - GET  /api/payment-ops/providers          (active rails for host tenant)
  *   - POST /api/payment-ops/checkout           (shop cart hosted checkout)
@@ -123,7 +126,7 @@ function verifyOAuthState(stateRaw: string): Record<string, unknown> | null {
   }
 }
 
-// ── 1. GET /api/payment-ops/providers ────────────────────────────────────────
+// â”€â”€ 1. GET /api/payment-ops/providers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const paymentProvidersHandler: PayloadHandler = async (req) => {
   const { payload } = req
@@ -150,7 +153,7 @@ export const paymentProvidersHandler: PayloadHandler = async (req) => {
   })
 }
 
-// ── 2. POST /api/payment-ops/checkout (Unified Shop Cart Checkout) ───────────
+// â”€â”€ 2. POST /api/payment-ops/checkout (Unified Shop Cart Checkout) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const paymentCheckoutHandler: PayloadHandler = async (req) => {
   const { payload, user } = req
@@ -201,41 +204,29 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
       return Response.json({ error: 'Cart is empty or not found.' }, { status: 404 })
     }
 
-    // Compute exact amount in cents from cart subtotal or line items
-    let amountCents = Number(cart.subtotal || 0)
-    const itemTitles: string[] = []
-    let inferredTenantId: number | undefined
-
-    for (const item of cart.items) {
-      const prod = typeof item.product === 'object' ? item.product : null
-      const variant = typeof item.variant === 'object' ? item.variant : null
-      if (prod?.title) itemTitles.push(`${prod.title}${item.quantity > 1 ? ` x${item.quantity}` : ''}`)
-      if (inferredTenantId == null && prod?.tenant) {
-        inferredTenantId = Number(typeof prod.tenant === 'object' ? prod.tenant.id : prod.tenant)
-      }
-      if (!amountCents) {
-        const unit = Number(variant?.priceInUSD ?? prod?.priceInUSD ?? 0)
-        amountCents += unit * (Number(item.quantity) || 1)
-      }
+    const seller = cartSeller(cart.items, cart.tenant)
+    if (!seller || cart.items.some((item: any) => spreadshopLink(item.product?.description))) {
+      return Response.json({ error: 'Use one portal per cart. Spreadshop products must be ordered directly from the supplier.' }, { status: 409 })
     }
-
-    if (!Number.isFinite(amountCents) || amountCents <= 0) {
-      return Response.json({ error: 'Cart total must be greater than zero.' }, { status: 400 })
-    }
-
+    const independent = await getBillingMode(payload, seller) === 'connect'
+    const inferredTenantId = seller
     const headerSlug = req.headers?.get?.('x-tenant-id') || ''
-    if (inferredTenantId == null && cart.tenant) {
-      inferredTenantId = Number(typeof cart.tenant === 'object' ? cart.tenant.id : cart.tenant)
+    const itemTitles: string[] = []
+    let amountCents = 0
+    for (const item of cart.items) {
+      const prod = item.product
+      const variant = item.variant
+      const unit = Number(variant?.priceInUSD ?? prod?.priceInUSD)
+      const count = Number(item.quantity)
+      if (!Number.isSafeInteger(unit) || unit < 0 || !Number.isSafeInteger(count) || count < 1 ||
+          (variant && Number(variant.product?.id ?? variant.product) !== Number(prod.id))) {
+        return Response.json({ error: 'Refresh your cart to verify prices and variants.' }, { status: 409 })
+      }
+      amountCents += unit * count
+      if (prod.title) itemTitles.push(prod.title + (count > 1 ? ' x' + count : ''))
     }
-    if (inferredTenantId == null && headerSlug && headerSlug !== 'default') {
-      const tRes = await payload.find({
-        collection: 'tenants',
-        where: { slug: { equals: headerSlug } },
-        limit: 1,
-        depth: 0,
-        overrideAccess: true,
-      })
-      if (tRes.docs?.[0]?.id != null) inferredTenantId = Number(tRes.docs[0].id)
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+      return Response.json({ error: 'A positive cart total is required.' }, { status: 400 })
     }
 
     let tenantName = 'Angel OS Store'
@@ -256,6 +247,9 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
         ? await resolveConnectedSquareForTenant(payload, inferredTenantId)
         : null
 
+    if (independent && !connectedSquare) {
+      return Response.json({ error: 'This portal needs a connected Square seller.' }, { status: 409 })
+    }
     let applicationFeeCents = 0
     if (connectedSquare && inferredTenantId != null) {
       const baseFee = feeCents(amountCents, await getPlatformFeeBps(payload, inferredTenantId))
@@ -326,7 +320,7 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
   }
 }
 
-// ── 3. POST /api/payment-ops/confirm (Server-Verified Return Handler) ────────
+// â”€â”€ 3. POST /api/payment-ops/confirm (Server-Verified Return Handler) â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const paymentConfirmHandler: PayloadHandler = async (req) => {
   const { payload } = req
@@ -390,7 +384,7 @@ export const paymentConfirmHandler: PayloadHandler = async (req) => {
           rawStatus: verified.rawStatus,
           error:
             verified.status === 'pending'
-              ? 'Payment is still finalizing — please retry in a moment.'
+              ? 'Payment is still finalizing â€” please retry in a moment.'
               : 'Payment was not completed.',
         },
         { status: code },
@@ -425,7 +419,7 @@ export const paymentConfirmHandler: PayloadHandler = async (req) => {
   }
 }
 
-// ── 4. POST /api/payment-ops/webhooks/square ─────────────────────────────────
+// â”€â”€ 4. POST /api/payment-ops/webhooks/square â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const squareWebhookHandler: PayloadHandler = async (req) => {
   const { payload } = req
@@ -464,6 +458,15 @@ export const squareWebhookHandler: PayloadHandler = async (req) => {
   if (parsed.ref && parsed.status) {
     const intent = await getCheckoutIntent(payload, parsed.ref)
     if (intent) {
+      const event = JSON.parse(rawBody)
+      const obj = event.data?.object
+      const location = obj?.payment?.location_id ?? obj?.order?.location_id ?? obj?.subscription?.location_id
+      if (intent.provider !== 'square' || intent.environment !== sqEnv.environment ||
+          (intent.chargeModel === 'direct' && (!intent.connectedMerchantId ||
+            intent.connectedMerchantId !== event.merchant_id ||
+            (location && location !== intent.connectedLocationId)))) {
+        return Response.json({received:true, ignored:true})
+      }
       await fulfillVerifiedPayment(payload, {
         idempotencyKey: `square:${parsed.eventId}`,
         intent,
@@ -502,7 +505,7 @@ export const squareWebhookHandler: PayloadHandler = async (req) => {
   return Response.json({ received: true })
 }
 
-// ── 5. POST /api/payment-ops/webhooks/paypal ─────────────────────────────────
+// â”€â”€ 5. POST /api/payment-ops/webhooks/paypal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const paypalWebhookHandler: PayloadHandler = async (req) => {
   const { payload } = req
@@ -563,9 +566,11 @@ export const paypalWebhookHandler: PayloadHandler = async (req) => {
   return Response.json({ received: true })
 }
 
-// ── 6. Square Multi-Tenant OAuth Connect / Callback / Disconnect ─────────────
+// â”€â”€ 6. Square Multi-Tenant OAuth Connect / Callback / Disconnect â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const SQUARE_OAUTH_SCOPES = [
+  'PAYOUTS_READ',
+  'BANK_ACCOUNTS_READ',
   'PAYMENTS_READ',
   'PAYMENTS_WRITE',
   'PAYMENTS_WRITE_ADDITIONAL_RECIPIENTS',
@@ -766,7 +771,7 @@ export const squareDisconnectHandler: PayloadHandler = async (req) => {
   return Response.json({ ok: true })
 }
 
-// ── 7. GET|POST /api/payment-ops/setup (Self-Test + Webhook Bootstrap) ──────
+// â”€â”€ 7. GET|POST /api/payment-ops/setup (Self-Test + Webhook Bootstrap) â”€â”€â”€â”€â”€â”€
 
 export const paymentSetupDiagnosticsHandler: PayloadHandler = async (req) => {
   if (!isCronOrSuperAdmin(req)) {
