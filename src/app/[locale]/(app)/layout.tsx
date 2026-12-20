@@ -17,8 +17,6 @@ import { FloatingBubble } from '@/components/ChatControl/FloatingBubble'
 import { PageComments } from '@/components/ChatControl/PageComments'
 import { hasFeature } from '@/utilities/tenantFeatures'
 import { TenantCookieSync } from '@/components/TenantCookieSync'
-import { Analytics } from '@vercel/analytics/next'
-import { SpeedInsights } from '@vercel/speed-insights/next'
 import { GoogleAnalytics } from '@/components/GoogleAnalytics'
 import { fetchTenantByDomain, fetchTenantByExactDomain } from '@/utilities/fetchTenantByDomain'
 import { fetchTenantBySlug } from '@/utilities/fetchTenantBySlug'
@@ -256,14 +254,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <FloatingBubble spaceId={defaultSpaceId} />
           {hasFeature(tenant, 'pageComments') && <PageComments spaceId={defaultSpaceId} />}
           {tenant?.id && <TenantCookieSync tenantId={String(tenant.id)} />}
-          {/* Vercel analytics beacons only work on Vercel — off-Vercel (self-host)
-              they 404 /_vercel/insights/* and spam the console. Gate to Vercel. */}
-          {process.env.VERCEL === '1' && (
-            <>
-              <Analytics />
-              <SpeedInsights />
-            </>
-          )}
         </Providers>
       </body>
     </html>

@@ -60,8 +60,8 @@ export const debugConnectivityHandler: PayloadHandler = async (req) => {
       node: {
         serverUrl: process.env.NEXT_PUBLIC_SERVER_URL || process.env.PAYLOAD_PUBLIC_SERVER_URL || null,
         nodeEnv: process.env.NODE_ENV || null,
-        region: process.env.VERCEL_REGION || null,
-        commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || null,
+        region: process.env.RAILWAY_REPLICA_REGION || null,
+        commit: process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) || null,
       },
       database,
       port: dbPort,

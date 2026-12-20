@@ -33,9 +33,10 @@ export async function prepareBundle(input:Record<string,unknown>){
  if(new Set(edits.map(e=>e.path)).size!==edits.length)throw Error('Duplicate file')
  const parts=await Promise.all(edits.map(e=>prepare(e)))
  if(parts.some(p=>p.revision!==base.revision))throw Error('Inconsistent revision')
+ const integration=parts.every(p=>p.status==='passed')?(await runLab({edits})).status:'skipped'
  const diff=parts.map(p=>p.diff).join('')
  return {path:parts.map(p=>p.path).join(' + '),revision:base.revision,digest:sha256(diff),diff,
-   status:parts.every(p=>p.status==='passed')?'passed':'failed',reviewRequired:true,applied:false,
+   integration,status:integration==='passed'?'passed':'failed',reviewRequired:true,applied:false,
    tests:parts.map(p=>({path:p.path,status:p.status}))}
 }
 
@@ -73,7 +74,7 @@ export function renderReview(rows:Row[],report:Report=null){
     return `<article><small>Requested by user ${r.requester} · ${esc(new Date(r.created_at).toISOString())}</small>
 <h2>${esc(r.module_path)}</h2><p>Lab result <strong>${status}</strong> · ${esc(r.decision || 'Awaiting review')}${r.reviewer?' by user '+r.reviewer:''}</p>
 <small>Base ${esc(r.revision)}<br>Patch SHA-256 ${esc(r.digest)}</small>
-${r.module_path?.includes(' + ')?'<p>Each module was tested separately. Run integration tests on the combined patch before merging.</p>':''}
+${r.module_path?.includes(' + ')?'<p>Passing requires the individual tests and the combined publication workflow. Run the full repository suite before merging.</p>':''}
 <pre>${esc(r.diff)}</pre>
 <a href="?id=${esc(r.id)}&amp;download=1">Download patch</a>
 ${active?`<form action="${route}" method="post">

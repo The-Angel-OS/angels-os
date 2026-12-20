@@ -8,7 +8,7 @@ import { MessageInput } from './MessageInput'
 import { SpaceSelector } from './SpaceSelector'
 import { useChat } from './useChat'
 import { useChatContext } from './ChatProvider'
-import { useIsMobile } from '@/utilities/useMediaQuery'
+import { useMediaQuery } from '@/utilities/useMediaQuery'
 import type { ChatControlProps } from './types'
 
 /**
@@ -24,11 +24,35 @@ export function SidebarChat({
   spaceId,
   channelSlug = 'general',
   tenantId,
+  userId,
   className = '',
 }: ChatControlProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [showChannelMenu, setShowChannelMenu] = useState(false)
-  const isMobile = useIsMobile()
+  const isMobile = useMediaQuery('(max-width: 1023px)')
+  const toggle = React.useRef<HTMLButtonElement>(null)
+  const panelKey = userId && tenantId ? 'leo.panel.' + tenantId + '.' + userId : ''
+  const [restored, setRestored] = useState('')
+  useEffect(() => {
+    try { setIsExpanded(!!panelKey && localStorage.getItem(panelKey) === 'open') }
+    catch { setIsExpanded(false) }
+    setRestored(panelKey)
+    const handle = (event: KeyboardEvent) => {
+      if (event.repeat || event.defaultPrevented || event.isComposing) return
+      if (event.key === 'Escape') setIsExpanded(false)
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        toggle.current?.click()
+      }
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [panelKey])
+  useEffect(() => {
+    if (panelKey && restored === panelKey) {
+      try { localStorage.setItem(panelKey, isExpanded ? 'open' : 'closed') } catch {}
+    }
+  }, [isExpanded, panelKey, restored])
 
   // Try ChatProvider context first (persistent LEO DM)
   const chatCtx = useChatContext()
@@ -99,6 +123,18 @@ export function SidebarChat({
     }
   }, [isMobile, isExpanded])
 
+  const lastReply = [...messages].reverse().find(m => m.role === 'leo')?.id
+  const [unread, setUnread] = useState(false)
+  useEffect(() => {
+    if (!panelKey || !lastReply || !activeChannel) { setUnread(false); return }
+    const key = panelKey + '.seen.' + activeChannel
+    try {
+      const seen = localStorage.getItem(key)
+      if (!seen || isExpanded) localStorage.setItem(key, String(lastReply))
+      setUnread(!isExpanded && !!seen && seen !== String(lastReply))
+    } catch { setUnread(false) }
+  }, [panelKey, lastReply, activeChannel, isExpanded])
+
   const activeChannelData = channels.find((c) => c.slug === activeChannel)
   // The header follows the ACTIVE channel, not merely the existence of a LEO DM —
   // otherwise switching channels changed the messages but left the label stuck on "LEO DM".
@@ -109,6 +145,9 @@ export function SidebarChat({
     <>
       {/* Toggle Button — always visible */}
       <button
+        ref={toggle}
+        aria-expanded={isExpanded}
+        aria-keyshortcuts="Control+Shift+L Meta+Shift+L"
         onClick={() => {
           const next = !isExpanded
           setIsExpanded(next)
@@ -128,8 +167,9 @@ export function SidebarChat({
           isMobile ? 'h-14 w-10' : 'h-12 w-8'
         }`}
         title={isExpanded ? 'Close LEO' : 'Chat with LEO'}
-        aria-label={isExpanded ? 'Close LEO panel' : 'Open LEO panel'}
+        aria-label={isExpanded ? 'Close LEO panel' : unread ? 'Open LEO panel, unread reply' : 'Open LEO panel'}
       >
+        {unread && !isExpanded && <span className="absolute left-1 top-1 h-2 w-2 rounded-full bg-amber-400" />}
         {isExpanded ? (
           <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5l7 7-7 7" />

@@ -4,7 +4,7 @@ import {pool} from './guardianTurn'
 import {recap} from './researchDesk'
 
 const scope={tenantId:1,entityName:'GuardianResearch',entityId:'editor'}
-type Entry={day:string;mlb:number;uap:number|null;video:string;motif:string;other:string|null}
+type Entry={day:string;createdAt?:string;mlb:number;uap:number|null;video:string;motif:string;other:string|null}
 type Candidate={id:number;video_url:string;motif:string}
 export function promptFor(motif:string){
  const sky=['star chart','constellation','astronomy','planetarium'].includes(motif)
@@ -56,7 +56,7 @@ export async function collectFieldNote(payload:Payload){
    .filter(id=>!history.some(e=>e.other?.endsWith('='+id)))
  const pair=ids.length?(await db.query(matchSQL,[source.id,ids,source.motif])).rows[0]:null
  const match=pair?.score>=0.62?pair:null
- const entry:Entry={day,mlb:source.id,video:source.video_url,motif:source.motif,uap:match?.id??null,other:match?.video_url??null}
+ const entry:Entry={day,createdAt:new Date().toISOString(),mlb:source.id,video:source.video_url,motif:source.motif,uap:match?.id??null,other:match?.video_url??null}
  await setJsonSetting(payload,scope,key,[entry,...history].slice(0,90),{isPrivate:true})
 }
 
@@ -77,7 +77,7 @@ export async function fieldNotes(payload:Payload){
  return history.flatMap(e=>{
    const primary=link(e.mlb,45,e.video)
    if(!primary)return []
-   return [{day:e.day,motif:e.motif,primary,comparison:link(e.uap,46,e.other),
+   return [{day:e.day,createdAt:e.createdAt,motif:e.motif,primary,comparison:link(e.uap,46,e.other),
      question:'Which dated photograph, chart or observation could independently test the reference to “'+e.motif+'”?'}]
  })
 }

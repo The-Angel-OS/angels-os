@@ -14,8 +14,7 @@ import {
 const ENV_KEYS = [
   'NEXT_PUBLIC_SERVER_URL',
   'PAYLOAD_PUBLIC_SERVER_URL',
-  'VERCEL_PROJECT_PRODUCTION_URL',
-  'VERCEL_URL',
+  'RAILWAY_PUBLIC_DOMAIN',
   'SERVER_URL',
 ]
 
@@ -38,14 +37,15 @@ describe('getServerSideURL', () => {
     expect(getServerSideURL()).toBe('https://payload.myapp.com')
   })
 
-  it('returns https://VERCEL_PROJECT_PRODUCTION_URL when Vercel production set', () => {
-    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'myapp.vercel.app'
-    expect(getServerSideURL()).toBe('https://myapp.vercel.app')
+  it('prefers the runtime server origin over the Railway domain', () => {
+    process.env.SERVER_URL = 'https://custom.com'
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'service.up.railway.app'
+    expect(getServerSideURL()).toBe('https://custom.com')
   })
 
-  it('returns https://VERCEL_URL for preview deployments', () => {
-    process.env.VERCEL_URL = 'myapp-abc123.vercel.app'
-    expect(getServerSideURL()).toBe('https://myapp-abc123.vercel.app')
+  it('returns https://RAILWAY_PUBLIC_DOMAIN as a final hosting fallback', () => {
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'myapp-abc123.up.railway.app'
+    expect(getServerSideURL()).toBe('https://myapp-abc123.up.railway.app')
   })
 
   it('falls back to SERVER_URL when the build-time NEXT_PUBLIC_ var was never baked in', () => {
@@ -63,9 +63,9 @@ describe('getServerSideURL', () => {
     expect(getServerSideURL()).toBe('http://localhost:3000')
   })
 
-  it('NEXT_PUBLIC_SERVER_URL takes priority over VERCEL_URL', () => {
+  it('NEXT_PUBLIC_SERVER_URL takes priority over RAILWAY_PUBLIC_DOMAIN', () => {
     process.env.NEXT_PUBLIC_SERVER_URL = 'https://custom.com'
-    process.env.VERCEL_URL = 'myapp.vercel.app'
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'myapp.up.railway.app'
     expect(getServerSideURL()).toBe('https://custom.com')
   })
 })

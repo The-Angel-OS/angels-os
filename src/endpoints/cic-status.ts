@@ -239,12 +239,12 @@ export const cicStatusHandler: PayloadHandler = async (req) => {
     // ── Platform Health (basic checks) ─────────────────────────────
     const platforms: CICStatusResponse['platforms'] = []
 
-    // Vercel — check if env vars suggest a Vercel deployment
-    if (process.env.VERCEL || process.env.VERCEL_URL) {
+    // Railway — check if env vars suggest a Railway deployment
+    if (process.env.RAILWAY_SERVICE_ID || process.env.RAILWAY_PUBLIC_DOMAIN) {
       platforms.push({
-        name: 'Vercel',
+        name: 'Railway',
         status: 'connected',
-        detail: process.env.VERCEL_URL || 'deployed',
+        detail: process.env.RAILWAY_PUBLIC_DOMAIN || 'deployed',
       })
     }
 

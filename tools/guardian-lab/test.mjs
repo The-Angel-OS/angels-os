@@ -12,4 +12,15 @@ try{
   console.log(remote?'Cloudflare':'workerd',i,want,result.status,res.status,result.revision?.slice(0,8))
   if(result.status!==want || !result.reviewRequired || result.engine!=='quickjs')process.exitCode=1
  }
+ if(!remote){
+   const first={path:paths[1],before:'return "critical"',after:'return /* check */ "critical"'}
+   const second={path:paths[4],before:'!reserved.has(slug)',after:'!reserved.has(slug) /* check */'}
+   const conflict={...second,after:'!reserved.has(slug) && !slug.startsWith("video-")'}
+   for(const [input,want] of [[conflict,'passed'],[{edits:[first,second]},'passed'],[{edits:[first,conflict]},'failed'],[{edits:[first,first]},'rejected']]){
+     const response=await server.fetch('/review',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)})
+     const result=await response.json()
+     console.log('Combined fixture',want,result.status)
+     if(result.status!==want)process.exitCode=1
+   }
+ }
 } catch(e){console.error(e.message?.slice(0,200));process.exitCode=1} finally{await server?.stop()}

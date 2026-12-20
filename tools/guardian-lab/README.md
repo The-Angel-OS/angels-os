@@ -1,3 +1,7 @@
+## Combined review
+
+For two to five distinct supported edits, run each fixture separately and replay the edited snapshots together in QuickJS. The shared publication must retain the expected origin, canonical URL, video ID, channel and routing tier. A passing review grants no write or deployment authority. See [Phase Ten](../../docs/guardian-phase-ten.md).
+
 # Guardian Lab
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.

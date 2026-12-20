@@ -2,7 +2,7 @@
  * Solvency Briefing — GET /api/solvency-ops/briefing
  *
  * The daily "are the dollars still positive?" ping — pushed to Kenneth without
- * him opening anything. Runs on the Vercel cron (see vercel.json), CRON_SECRET or
+ * him opening anything. Runs on the Railway scheduler (see src/jobs/cronTasks.ts), CRON_SECRET or
  * super_admin gated (mirrors log-consolidate).
  *
  * Deliberately MEDIUM-AGNOSTIC. Gotify is not the concept — escalation is. This

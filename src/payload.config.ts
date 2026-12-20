@@ -1280,8 +1280,8 @@ export default buildConfig({
       handler: solvencySnapshotHandler,
     },
     // Daily "are the dollars still positive?" ping — pushed via the GENERIC
-    // escalation layer (medium-agnostic; Gotify is one connector). Vercel cron +
-    // CRON_SECRET. @see vercel.json crons.
+    // escalation layer (medium-agnostic; Gotify is one connector). Railway scheduler +
+    // CRON_SECRET. @see src/jobs/cronTasks.ts.
     {
       path: '/solvency-ops/briefing',
       method: 'get',
