@@ -25,10 +25,19 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Check whether two reports are independent', steps: [
+    <>Open a case and read the topic match separately from the channel and wording checks. Different channels may repeat one source.</>,
+    <>Play both clips. Follow the question under the lead, then save a dated citation or a reason to doubt it.</>,
+    <>On Nimue 208, turn on owner alerts in Settings and allow notifications. Keep the app active on the flagship for private watch alerts. Tap to open Home. Ask Leo about the latest lead in your private DM.</>,
+  ] },
+  { q: 'Toggle Leo or check a proposed repair', steps: [
+    <>Use Ctrl or Command with Shift and L to toggle Leo. Escape closes the panel. An amber dot marks a new reply in the active channel.</>,
+    <>In Guardian reviews, inspect a multi-file diff. Passing requires both the module checks and a combined publication test. Approval records a decision only.</>,
+  ] },
   { q: 'Schedule a research watch', steps: [
     <>Follow a field note in the flagship briefing. Open the case and choose daily or weekly checks. Off stops the schedule. Closing the case hides it from Leo.</>,
     <>Check the last scan time and open matching clips from My Lunch Break or selected UAP favorites. Similarity is a lead. Check the original date and source.</>,
-    <>Ask Leo for the Captain’s briefing to compare recent field notes and UAP picks. A multi-file engineering review can group two to five independently tested modules.</>,
+    <>Ask Leo for the Captain’s briefing to compare recent field notes and UAP picks. A repair review groups two to five modules and tests them together.</>,
   ] },
   { q: 'Follow a field note', steps: [
     <>Play the linked clip at the marked time. Look for a dated source that could challenge the claim.</>,

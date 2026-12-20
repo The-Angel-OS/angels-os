@@ -8,8 +8,6 @@ import React from 'react'
 import { TenantFonts } from '@/components/TenantFonts'
 import { TenantStyles } from '@/components/TenantStyles'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
-import { Analytics } from '@vercel/analytics/next'
-import { SpeedInsights } from '@vercel/speed-insights/next'
 import { GoogleAnalytics } from '@/components/GoogleAnalytics'
 import type { Metadata } from 'next'
 import type { Media } from '@/payload-types'
@@ -60,14 +58,6 @@ export default async function DashboardGroupLayout({ children }: { children: Rea
       </head>
       <body>
         <Providers>{children}</Providers>
-        {/* Vercel analytics beacons only work on Vercel — off-Vercel (self-host)
-            they 404 /_vercel/insights/* and spam the console. Gate to Vercel. */}
-        {process.env.VERCEL === '1' && (
-          <>
-            <Analytics />
-            <SpeedInsights />
-          </>
-        )}
       </body>
     </html>
   )

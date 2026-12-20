@@ -1,3 +1,4 @@
+import {researchAlerts} from '@/services/researchSignals'
 /**
  * Native Gotify-Free Owner Alert Bus for Nimue & Angel OS Core.
  *
@@ -52,6 +53,7 @@ export const alertsFeedHandler: PayloadHandler = async (req) => {
   if (rateLimited) return rateLimited
 
   const url = new URL(req.url || 'http://localhost/api/alerts-ops/feed')
+  const cursor = new Date().toISOString()
   const sinceParam = url.searchParams.get('since') || ''
   const limit = Math.max(1, Math.min(40, Number(url.searchParams.get('limit') || 20)))
 
@@ -157,11 +159,13 @@ export const alertsFeedHandler: PayloadHandler = async (req) => {
       }
     })
 
+    const research=await researchAlerts(payload,Number(user.id),Number(tenantId),headers.get('host')||'',sinceParam,isSuperAdmin)
+      .catch(()=>{payload.logger?.warn?.('Research notification check unavailable');return []})
     return Response.json({
       ok: true,
-      serverTime: new Date().toISOString(),
-      alerts,
-    })
+      serverTime: cursor,
+      alerts: [...alerts.filter(a=>a.priority==='critical'),...research,...alerts.filter(a=>a.priority!=='critical')].slice(0,limit),
+    },{headers:{'Cache-Control':'private, no-store'}})
   } catch (err) {
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : 'Failed to load alerts feed' },

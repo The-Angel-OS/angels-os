@@ -35,6 +35,30 @@ const cases = [
     [['dog-walks'],true],[['general'],true],[['dm-owner'],false],
     [['catch-all'],false],[['errors'],false],[['../private'],false],[[''],false]]]
 ]
+// Exercise a portal publication through all five modules in one isolated runtime.
+cases.push(['publication',[
+  [['https://platform.spacesangels.com','https://youtu.be/Abc12345_-x'],'true|true|high'],
+  [['https://mlb.spacesangels.com','https://youtu.be/bad'],'false|false|high']
+]])
+function combined(edits){
+  if(!Array.isArray(edits)||edits.length<2||edits.length>paths.length)throw Error('Invalid bundle')
+  const used=new Set()
+  const code=[...sources.code]
+  for(const edit of edits){
+    const i=paths.indexOf(edit.path)
+    if(i<0||used.has(i)||Object.keys(edit).some(k=>!['path','before','after'].includes(k)))throw Error('Invalid module')
+    used.add(i)
+    code[i]=propose({...edit,source:code[i]}).candidate
+  }
+  return code.map((source,i)=>'const f'+i+'=(()=>{\n'+source+'\nreturn '+cases[i][0]+';})();').join('\n')+
+    `\nfunction publication(origin,url){
+      const canonical=f0(origin)
+      const visible=f2({published:true,publicAccess:true,canonical:{origin:'https://www.spacesangels.com'},searchVisibility:'full'},canonical)
+      const id=f3(url)
+      const channel=id?'video-'+id.toLowerCase().replace(/_/g,'-'):'dm-missing'
+      return visible+'|'+f4(channel)+'|'+f1('hi',['admin'])
+    }`
+}
 let engine
 async function test(index, candidate) {
   const mod=await (engine ??= newQuickJSWASMModuleFromVariant(newVariant(variant,{wasmModule})))
@@ -87,9 +111,14 @@ export default {
         text+=decoder.decode(value,{stream:true})
       }
       edit=JSON.parse(text+decoder.decode())
+      if(edit&&Object.keys(edit).length===1&&Array.isArray(edit.edits)){
+        index=paths.length
+        candidate=combined(edit.edits)
+      }else{
       index=paths.indexOf(edit.path)
       if(index<0||Object.keys(edit).some(k=>!['path','before','after'].includes(k)))return reply('rejected',400)
       candidate=propose({...edit,source:sources.code[index]}).candidate
+      }
     } catch {return reply('rejected',400)}
     try {return reply(await test(index,candidate))}
     catch {engine=undefined;return reply('unavailable',503)}

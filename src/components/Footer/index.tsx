@@ -11,12 +11,7 @@ import pkg from '../../../package.json'
 
 const { COMPANY_NAME, SITE_NAME } = process.env
 
-// Per-release build tag so we always know which version is live. Vercel injects
-// VERCEL_GIT_COMMIT_SHA at build time; falls back to "dev" locally.
-const COMMIT_SHA = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7)
-// `· dev` was printing on the LIVE site: COMMIT_SHA comes from a Vercel env var
-// that self-hosting never sets, so production advertised itself as a dev build.
-// No sha → just the version.
+const COMMIT_SHA = process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7)
 const BUILD_TAG = `v${pkg.version}${COMMIT_SHA ? ` · ${COMMIT_SHA}` : ''}`
 
 type Props = {
@@ -190,7 +185,7 @@ export async function Footer({ tenant }: Props) {
             <span className="text-neutral-300 dark:text-neutral-600" aria-hidden="true">&middot;</span>
             <span
               className="font-mono text-xs text-neutral-400 dark:text-neutral-500"
-              title={process.env.VERCEL_GIT_COMMIT_SHA || 'local dev build'}
+              title={process.env.RAILWAY_GIT_COMMIT_SHA || 'version build'}
             >
               {BUILD_TAG}
             </span>

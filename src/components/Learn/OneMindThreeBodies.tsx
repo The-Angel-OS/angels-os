@@ -130,7 +130,7 @@ export function OneMindThreeBodies() {
         <text x={0} y={4}>▹ OpenRouter (broker)</text>
         <text x={0} y={24}>▹ NVIDIA NIM (free / eval)</text>
         <text x={0} y={44}>▹ Ollama (local, on Merlin)</text>
-        <text x={0} y={64}>▹ Vercel AI Gateway</text>
+        <text x={0} y={64}>▹ AI model routing</text>
         <text x={0} y={84} fill="#4fcf9c">→ eventually: just Merlins</text>
       </g>
 

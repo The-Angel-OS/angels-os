@@ -79,12 +79,12 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>
 <article>Human decisions<b>${pending} pending</b><a href="/api/guardian/reviews">Inspect queue</a></article></div>
-<section><h2>Across the archives</h2>
+<section><h2>Across the archives</h2><p>Nimue 208 · Enable Owner Alerts to receive new field notes while the app is active. Private watch alerts on the flagship omit titles and evidence.</p>
 <p>My Lunch Break · ${fields.slice(0,3).map(n=>`<a href="${e(n.primary.watch)}">${e(n.motif)}</a>`).join(' · ')||'No recent leads'}</p>
 <p>UAP favorites · ${e(brief?.checked||'Awaiting scan')}</p>
 ${brief?.favorites.map(p=>`<p><a href="${e(p.watch)}">${e(p.topic)}</a> · ${e(p.question)}</p>`).join('')||'<p>No qualifying favorites.</p>'}
 <p>These are leads. Compare dates and viewpoints before drawing a conclusion.</p>
-<details><summary>First crew proposal · awaiting sponsorship</summary><p>Two independent reports on the date of a Hoover Dam photograph. One archive reference and one contemporary newspaper account. Cite the page and distinguish capture date from publication date. A reviewer should verify each citation independently. No funds allocated.</p></details></section>
+<details><summary>First crew proposal · awaiting sponsorship</summary><p><a href="https://www.loc.gov/item/97517317/">Library of Congress 97517317 · Ben Glaha, Boulder Dam concrete mixer</a>. The catalog gives 1934. Can we narrow the exposure date?</p><ol><li>Find a dated construction log or original caption and cite its archive identifier.</li><li>Find a contemporary newspaper account and cite the issue and page. Flag shared captions or syndicated material.</li></ol><p>Submit one report per person with a link, date range and uncertainty. A separate reviewer verifies provenance. An honest inconclusive result qualifies with a documented search.</p><p>Proposed flagship crew · two seats · seven days from opening · fixed AT per accepted report. Sponsor, amount and independent reviewer pending. No offer posted or funds allocated.</p></details></section>
 ${await deskHTML(req.payload,u.id,fields)}
 <section><h2>Haunted Moon · Editorial desk</h2>
 <p><a href="/api/guardian/field-notes">Field notes and sources</a> · <a href="https://hauntedmoon.spacesangels.com/admin/collections/posts">Episode 4 posts</a></p>
@@ -123,7 +123,7 @@ ${memory.map(r=>`<form method="post"><input type="hidden" name="id" value="${e(r
 ${memory.length<20?`<form method="post"><select aria-label="Note type" name="category">${types.map(t=>'<option>'+t+'</option>').join('')}</select><textarea name="body" maxlength="360" rows="2" required placeholder="What should Leo remember?" aria-label="Note"></textarea><button name="action" value="save">Remember in Leo DM</button></form>`:''}</section>
 <section><h2>Tool diagnostics</h2><small>Your Guardian calls over seven days · No prompts recorded here</small>
 <p>${counts.rows.map(r=>e(r.outcome)+' · '+e(r.n)).join(' / ')||'No calls recorded yet.'}</p>
-<h2>Improvement candidate</h2><p>Ask Leo for one review covering two to five permitted modules. Each edit runs independently. <a href="/api/guardian/reviews">Review combined patches</a>.</p><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
+<h2>Improvement candidate</h2><p>Ask Leo for one review covering two to five permitted modules. Each edit runs alone and in a shared publication test. <a href="/api/guardian/reviews">Review combined patches</a>.</p><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
 ${idea?.diff?`<details><summary>Inspect daily candidate · ${e(idea.checked)}</summary><p>Revision ${e(idea.revision)} · SHA-256 ${e(idea.digest)}</p><pre style="white-space:pre-wrap">${e(idea.diff)}</pre><p>Review runs a fresh test. No changes are applied.</p></details>`:''}
 <p>Last candidate check · ${e(idea?.status||'Awaiting check')}</p>
 <form method="post"><button name="action" value="review">Test and open human review</button></form><small>Creates or retrieves a proposal. No automatic approval, merge or deployment.</small></section></html>`

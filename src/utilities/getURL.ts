@@ -30,19 +30,9 @@ export const getServerSideURL = () => {
   // First priority: Explicitly set NEXT_PUBLIC_SERVER_URL
   let url = process.env.NEXT_PUBLIC_SERVER_URL
 
-  // Second priority: PAYLOAD_PUBLIC_SERVER_URL (Payload-specific, often set on Vercel)
+  // Second priority: PAYLOAD_PUBLIC_SERVER_URL (Payload-specific)
   if (!url && process.env.PAYLOAD_PUBLIC_SERVER_URL) {
     return process.env.PAYLOAD_PUBLIC_SERVER_URL
-  }
-
-  // Third priority: Vercel custom domain (production)
-  if (!url && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  }
-
-  // Fourth priority: Vercel deployment URL (preview/development)
-  if (!url && process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`
   }
 
   // NEXT_PUBLIC_* is INLINED AT BUILD TIME. If it wasn't set when the image was
@@ -52,6 +42,10 @@ export const getServerSideURL = () => {
   // read at runtime, so a restart is enough to fix it.
   if (!url && process.env.SERVER_URL) {
     return process.env.SERVER_URL
+  }
+
+  if (!url && process.env.RAILWAY_PUBLIC_DOMAIN) {
+    return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
   }
 
   // Fallback: localhost for local development

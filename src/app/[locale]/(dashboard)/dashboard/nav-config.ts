@@ -94,6 +94,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         key: 'spaces',
         label: 'Spaces',
+        badge: { text: 'Core', color: 'bg-blue-600' },
         icon: 'bot',
         href: (p) => `${p}/dashboard/spaces`,
         isActive: active('/dashboard/spaces'),
@@ -128,6 +129,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         key: 'street-campaigns',
         label: 'Street Signs',
+        badge: { text: 'New', color: 'bg-amber-700' },
         icon: 'article',
         href: (p) => `${p}/dashboard/campaigns`,
         isActive: active('/dashboard/campaigns'),

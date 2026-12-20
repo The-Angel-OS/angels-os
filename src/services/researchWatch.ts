@@ -56,9 +56,18 @@ export async function roundup(payload:Payload){
  const [notes,desk]=await Promise.all([fieldNotes(payload),recap(payload)])
  return {field:notes.slice(0,3),favorites:desk.picks.slice(0,3).map(({watch,topic,question})=>({watch,topic,question})),checked:desk.asOf}
 }
-export const findingsSQL=`SELECT f.day,p.title,p.tenant_id,f.video||'&t='||floor(c.start_sec)::int||'s' AS watch,f.found_at
+export const findingsSQL=`SELECT f.day,f.clip,p.title,p.tenant_id,p.video_meta->>'channelId' publisher,
+ seed.publisher origin_publisher, left(seed.content,3000) original,left(c.content,3000) excerpt,
+ 1-(c.embedding <=> seed.embedding) similarity,f.video||'&t='||floor(c.start_sec)::int||'s' AS watch,f.found_at
  FROM guardian_findings f JOIN post_transcript_chunks c ON c.id=f.clip AND c.video_url=f.video
  JOIN posts p ON p.id=c.post_id AND p.tenant_id=c.tenant_id JOIN guardian_cases g ON g.owner_id=f.owner_id AND g.day=f.day
+ LEFT JOIN LATERAL (
+ SELECT a.content,a.embedding,op.video_meta->>'channelId' publisher
+ FROM post_transcript_chunks a JOIN posts op ON op.id=a.post_id AND op.tenant_id=45
+ WHERE a.tenant_id=45 AND a.chunk_kind='transcript' AND a.video_url=split_part(g.source,'&',1)
+ AND floor(a.start_sec)::int=substring(g.source from '&t=([0-9]+)s')::int
+ AND op._status='published' AND op.access='public' AND op.published_on<=now() ORDER BY a.id LIMIT 1
+ ) seed ON true
  WHERE f.owner_id=$1 AND g.state<>'closed' AND p.tenant_id IN (45,46)
  AND p.access='public' AND p._status='published' AND p.published_on<=now() AND p.source_type='youtube'
  ORDER BY f.found_at DESC LIMIT 40`

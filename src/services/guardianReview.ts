@@ -9,7 +9,7 @@ type Input = Record<string,unknown>
 type Actor = {userId?:number|string; roles?:string[]; tenantId?:number|string}
 export const definition = {
   name: 'guardian_review',
-  description: 'Guardian Lab. Super-admin only. Use captain without a path for a platform overview of publishing, search, maintenance and reviews. For briefing use a path like src/utilities/worksCanonical.ts. Use briefing for latest daily checks and human decision history by module. Flag stale or missing evidence. Respect previous rejections. Identical proposals return their existing decision. Use source to read approved GitHub TypeScript and snapshot to inspect pinned JavaScript. Test one JS edit via test. For an explicitly requested patch use propose with a single-line literal shared by both sources, then return reviewUrl to the human. For an explicitly requested multi-file proposal use bundle with edits for 2–5 distinct permitted paths. Tests run independently. You cannot approve patches. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
+  description: 'Guardian Lab. Super-admin only. Use captain without a path for a platform overview of publishing, search, maintenance and reviews. For briefing use a path like src/utilities/worksCanonical.ts. Use briefing for latest daily checks and human decision history by module. Flag stale or missing evidence. Respect previous rejections. Identical proposals return their existing decision. Use source to read approved GitHub TypeScript and snapshot to inspect pinned JavaScript. Test one JS edit via test. For an explicitly requested patch use propose with a single-line literal shared by both sources, then return reviewUrl to the human. For an explicitly requested multi-file proposal use bundle with edits for 2–5 distinct permitted paths. Tests run individually and as one publication workflow. You cannot approve patches. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
   input_schema: { type:'object' as const, additionalProperties:false, properties:{
     action:{type:'string',enum:['snapshot','source','test','propose','bundle','briefing','captain']},
     edits:{type:'array',minItems:2,maxItems:5,items:{type:'object',properties:{path:{type:'string',enum:modules},before:{type:'string'},after:{type:'string'}},required:['path','before','after']}},
@@ -36,7 +36,7 @@ export function validateEdit(input:Input) {
 }
 
 export async function runLab(input:Input) {
-  const edit=validateEdit(input)
+  const edit=Array.isArray(input.edits)?{edits:input.edits.map(validateEdit)}:validateEdit(input)
   const key=process.env.GUARDIAN_REVIEW_KEY
   if(!key) throw Error('Missing gateway key')
   const body=JSON.stringify(edit)
@@ -91,9 +91,13 @@ export const guardianHealth:PayloadHandler=async req=>{
     const ok=await runLab(edit)
     const bad=await runLab({...edit,after:'return "low"'})
     if(ok.status!=='passed'||bad.status!=='failed')throw Error()
-    const {prepare}=await import('./guardianLedger')
+    const {prepare,prepareBundle}=await import('./guardianLedger')
+    const combined=await prepareBundle({edits:[
+      {path:modules[1],before:'input.length > 1100',after:'input.length > 1100 /* check */'},
+      {path:modules[3],before:'return shortMatch[1]',after:'return /* check */ shortMatch[1]'}]})
+    if(combined.status!=='passed')throw Error()
     const patch=await prepare({path:modules[1],before:'input.length > 1100',after:'input.length > 1150'})
     if(patch.status!=='passed')throw Error()
-    return Response.json({github:'verified',patch:patch.digest,lab:'connected',revision:ok.revision,regression:bad.status,reviewRequired:true},{headers:{'Cache-Control':'no-store'}})
+    return Response.json({github:'verified',combined:combined.integration,patch:patch.digest,lab:'connected',revision:ok.revision,regression:bad.status,reviewRequired:true},{headers:{'Cache-Control':'no-store'}})
   } catch {return Response.json({error:'Check failed'},{status:503})}
 }
