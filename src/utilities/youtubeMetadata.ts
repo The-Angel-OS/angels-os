@@ -128,6 +128,7 @@ export async function fetchYouTubeChannelFeed(
 
   try {
     const res = await fetch(feedUrl, {
+      cache: 'no-store', signal: AbortSignal.timeout(10000),
       headers: { 'User-Agent': 'AngelOS/1.0 (Content Ingestion)' },
     })
 

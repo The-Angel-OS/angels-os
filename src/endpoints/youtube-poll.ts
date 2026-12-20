@@ -20,7 +20,7 @@
 import type { Payload, PayloadHandler, Where } from 'payload'
 import { findAllConnectors } from '@/utilities/resolveConnector'
 import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpers'
-import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
+import { publicUploads } from '@/lib/youtube/publicUploads'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
 import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
@@ -84,9 +84,10 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
     const channel = connectors.find((item) => Number(item.tenantId) === tenant)
     const channelId = (channel?.config as unknown as ConnectorConfig | undefined)?.channelId?.trim()
     if (!channelId) return Response.json({ error: 'No channel' }, { status: 404 })
-    const feed = await fetchYouTubeChannelFeed(channelId, 15)
+    const result = await publicUploads(payload, tenant, channelId, 15)
+    const feed = result.entries
     return Response.json({
-      preview: true,
+      preview: true, source: result.source, reason: 'reason' in result ? result.reason : undefined,
       entries: feed.map((video) => ({
         videoId: video.videoId, source: video.title, importTitle: sourcePostTitle(video),
       })),
@@ -313,8 +314,8 @@ async function pollSingleChannel(
     autoGenerateThumbnailOverlay = true,
   } = opts
 
-  // Fetch the RSS feed (no API key required)
-  const feed = await fetchYouTubeChannelFeed(channelId, limit)
+  const result = await publicUploads(payload, tenantId, channelId, limit)
+  const feed = result.entries
   if (feed.length === 0) {
     return {
       connectorId,
@@ -322,7 +323,7 @@ async function pollSingleChannel(
       created: 0,
       skipped: 0,
       failed: 0,
-      error: 'No videos in RSS feed (channel may not exist or has no public videos)',
+      error: ('reason' in result && result.reason) || 'No public uploads returned',
     }
   }
 
