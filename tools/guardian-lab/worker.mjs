@@ -24,7 +24,7 @@ export default {
     if (request.method!=='POST' || new URL(request.url).pathname!=='/review') return new Response(null,{status:404})
     const text=await request.text()
     if(text.length>24000)return new Response(null,{status:413})
-    const lab=env.LAB.get(env.LAB.newUniqueId())
+    const lab=env.LAB.get(env.LAB.idFromName('guardian-serial'))
     return Response.json(await lab.run(JSON.parse(text)))
   }
 }
