@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { cartSeller, requireSeller } from '@/lib/payments/seller'
 import { spreadshopLink } from '@/utilities/spreadshopLink'
 import { getMembershipPlans, starterPlans } from '@/utilities/membershipPlans'
-import { getJsonSetting } from '@/services/SettingService'
-vi.mock('@/services/SettingService', () => ({getJsonSetting: vi.fn(), setJsonSetting: vi.fn()}))
+import {membershipMode,saveMembershipMode} from '@/lib/payments/membershipMode'
+import { getSetting,setJsonSetting,getJsonSetting } from '@/services/SettingService'
+vi.mock('@/services/SettingService', () => ({getSetting:vi.fn(), getJsonSetting: vi.fn(), setJsonSetting: vi.fn()}))
 
 describe('creator checkout', () => {
   const seller = { merchantId: 'one', locationId: 'store', accessToken: 'test', environment: 'production' as const, connectedAt: '' }
@@ -37,5 +38,23 @@ describe('creator checkout', () => {
       vi.mocked(getJsonSetting).mockResolvedValueOnce(menu)
       expect(await getMembershipPlans({} as any,2)).toEqual(menu)
     }
+  })
+})
+
+describe('independent membership setting',()=>{
+  const db={} as any
+  it('inherits the portal mode until the administrator sets an override',async()=>{
+    vi.mocked(getJsonSetting).mockResolvedValueOnce('connect')
+    expect(await membershipMode(db,42)).toBe('connect')
+    vi.mocked(getSetting).mockResolvedValueOnce('"platform-direct"')
+    expect(await membershipMode(db,42)).toBe('platform-direct')
+    vi.mocked(getSetting).mockResolvedValueOnce('"connect"')
+    expect(await membershipMode(db,53)).toBe('connect')
+  })
+  it('stops on an invalid override and only saves the intended portal setting',async()=>{
+    vi.mocked(getSetting).mockResolvedValueOnce('"unknown"')
+    await expect(membershipMode(db,42)).rejects.toThrow()
+    await saveMembershipMode(db,53,'connect')
+    expect(setJsonSetting).toHaveBeenCalledWith(db,{tenantId:53,entityName:'billing',entityId:'config'},'membership-mode','connect',{isPrivate:true})
   })
 })

@@ -4,6 +4,8 @@
 
 Open [Memberships](https://www.spacesangels.com/dashboard/memberships) on the intended portal. An absent menu inherits five hidden supporter templates from the Clearwater pattern. Free, Founding Dollar, Crew and Navigator start at $0, $1, $10 and $25 monthly. Pilgrim Annual starts at $100 per year. These are USD examples for a creator’s supporters. Portal hosting plans are separate. Activate only terms you intend to offer. A saved empty list stays empty. Hiding a plan leaves current renewals in place.
 
+Platform super administrators can explicitly change the seller for new paid memberships under Memberships. This choice does not migrate existing subscribers or alter shop and booking routes. Independent mode blocks checkout until the portal connects Square.
+
 Managers see the membership route and available Square readiness indicators. Only platform super administrators see platform deposit checks. Older grants may lack bank and payout read permissions. Use Square’s own dashboard when an indicator is unavailable. A verified bank status does not establish that a particular payment settled.
 
 ## Ownership

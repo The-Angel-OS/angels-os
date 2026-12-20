@@ -1,10 +1,10 @@
 import type { Payload } from 'payload'
-import { getBillingMode } from '@/utilities/billingMode'
+import { membershipMode } from '@/lib/payments/membershipMode'
 import { getConnectedSquareCredentials, getPlatformSquareEnv } from './config'
 import { squareBaseUrl } from './providers/square'
 
 export async function membershipReadiness(payload: Payload, tenantId: string | number, platformAdmin: boolean) {
-  const independent = await getBillingMode(payload, tenantId) === 'connect'
+  const independent = await membershipMode(payload, tenantId) === 'connect'
   const route = independent ? 'Portal Square account' : 'Platform account'
   if (!independent && !platformAdmin) return route + ' · Deposit details are private to the platform.'
   const platform = getPlatformSquareEnv()

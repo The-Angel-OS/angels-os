@@ -7,7 +7,7 @@
 import type { PayloadHandler } from 'payload'
 import { generateCheckoutRef } from '@/lib/payments/config'
 import { startHostedCheckout } from '@/lib/payments/registry'
-import { getBillingMode } from '@/utilities/billingMode'
+import { membershipMode } from '@/lib/payments/membershipMode'
 import { getServerSideURL } from '@/utilities/getURL'
 import { logError } from '@/utilities/logError'
 import { getMembershipPlan } from '@/utilities/membershipPlans'
@@ -90,7 +90,7 @@ export const membershipCheckoutHandler: PayloadHandler = async (req) => {
     if (tenant?.id != null) resolvedTenantId = Number(tenant.id)
     if (!tenant) return Response.json({ error: `No endeavor "${slug}"` }, { status: 404 })
 
-    const billingMode = await getBillingMode(payload, tenant.id)
+    const billingMode = await membershipMode(payload, tenant.id)
     const plan = await getMembershipPlan(payload, tenant.id, planId)
     if (!plan) return Response.json({ error: `No membership plan "${planId}"` }, { status: 404 })
     if (plan.active === false) {
