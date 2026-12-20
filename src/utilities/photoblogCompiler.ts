@@ -9,7 +9,7 @@
 import type { Payload } from 'payload'
 import { createHeadingNode, createLexicalContent, createParagraphNode } from '@/utilities/lexicalHelpers'
 
-const EXCLUDED_KINDS = new Set(['receipt', 'fuel_pump', 'odometer', 'cdl_doc'])
+const EXCLUDED_KINDS = new Set(['receipt', 'fuel_pump', 'odometer', 'cdl_doc', 'screenshot', 'handwritten_note'])
 
 export interface PhotoblogPhoto {
   mediaId: number | string
@@ -27,6 +27,7 @@ export interface CompilePhotoblogInput {
   title?: string
   existingPostId?: number | string
   maxPhotos?: number
+  stitchVideoId?: string
 }
 
 export interface CompilePhotoblogResult {
@@ -131,29 +132,44 @@ async function queryChannelPhotos(
   startIso: string,
   endIso: string,
   limit: number,
+  dailyAuthor?: number,
 ): Promise<PhotoblogPhoto[]> {
-  const res = await payload.find({
-    collection: 'messages' as any,
-    where: {
-      and: [
-        { tenant: { equals: Number(tenantId) } },
-        { channel: { equals: channelSlug } },
-        { createdAt: { greater_than_equal: startIso } },
-        { createdAt: { less_than_equal: endIso } },
-      ],
-    },
-    sort: 'createdAt',
-    limit: Math.min(Math.max(limit * 2, 20), 100),
-    depth: 0,
-    overrideAccess: true,
-  })
+  // Daily drafts allow a week for late camera sync. Keep the normal gallery window unchanged.
+  const until = dailyAuthor ? new Date(Date.parse(endIso) + 7 * 86400000).toISOString() : endIso
+  const rows: any[] = []
+  for (let page = 1; page <= 10; page++) {
+    const res = await payload.find({
+      collection: 'messages' as any,
+      where: {
+        and: [
+          { tenant: { equals: Number(tenantId) } },
+          { channel: { equals: channelSlug } },
+          { createdAt: { greater_than_equal: startIso } },
+          { createdAt: { less_than_equal: until } },
+          ...(dailyAuthor ? [{ author: { equals: dailyAuthor } }] : []),
+        ],
+      },
+      sort: 'createdAt',
+      page,
+      limit: dailyAuthor ? 100 : Math.min(Math.max(limit * 2, 20), 100),
+      depth: 0,
+      overrideAccess: true,
+    })
 
+    rows.push(...res.docs)
+    if (!dailyAuthor || !res.hasNextPage) break
+    if (page === 10) throw Error('Too many photos to check. Narrow the time window.')
+  }
   const seen = new Set<string>()
   const out: PhotoblogPhoto[] = []
 
-  for (const doc of (res.docs || []) as any[]) {
+  for (const doc of rows) {
     const meta = doc?.content?.metadata || {}
-    if (meta.kind && EXCLUDED_KINDS.has(String(meta.kind))) continue
+    if (meta.sourceKind === 'screenshot' || EXCLUDED_KINDS.has(String(meta.kind))) continue
+    if (dailyAuthor && (!meta.autoRouted || meta.kind !== 'photo' || meta.sourceKind !== 'photo')) continue
+    const timestamp = dailyAuthor ? meta.sourceTime : doc.createdAt
+    if (dailyAuthor && (!Number.isFinite(Date.parse(timestamp)) ||
+        Date.parse(timestamp) < Date.parse(startIso) || Date.parse(timestamp) > Date.parse(endIso))) continue
 
     const mediaIds: Array<{ id: number | string; caption: string }> = []
     if (Array.isArray(doc?.attachments)) {
@@ -175,12 +191,30 @@ async function queryChannelPhotos(
       out.push({
         mediaId: item.id,
         caption: item.caption.replace(/\*\*/g, '').replace(/\n+/g, ' ').trim(),
-        createdAt: String(doc?.createdAt || new Date().toISOString()),
+        createdAt: String(timestamp || new Date().toISOString()),
       })
-      if (out.length >= limit) return out
+      if (!dailyAuthor && out.length >= limit) return out
     }
   }
 
+  if (dailyAuthor) {
+    if (out.length > limit) throw Error('More photos than the draft limit. Ask for a narrower window.')
+    if (out.length) {
+      const media = await payload.find({
+        collection: 'media',
+        where: { and: [
+          { tenant: { equals: Number(tenantId) } },
+          { id: { in: out.map(photo => Number(photo.mediaId)) } },
+        ] },
+        depth: 0,
+        limit: out.length,
+        overrideAccess: true,
+      })
+      const valid = new Set(media.docs.filter(item => item.mimeType?.startsWith('image/')).map(item => String(item.id)))
+      if (out.some(item => !valid.has(String(item.mediaId)))) throw Error('Check portal and image ownership before compiling.')
+    }
+    out.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+  }
   return out
 }
 
@@ -200,13 +234,22 @@ export async function compilePhotoblog(
     ? new Date(input.endIso).toISOString()
     : now.toISOString()
 
+  const video = input.stitchVideoId
+  if (video !== undefined && (!/^[A-Za-z0-9_-]{11}$/.test(video) || input.existingPostId ||
+      !Number.isSafeInteger(Number(input.userId)) || Number(input.userId) < 1 ||
+      !input.startIso || !input.endIso || !Number.isFinite(Date.parse(input.startIso)) ||
+      !Number.isFinite(Date.parse(input.endIso)) || startIso >= endIso ||
+      Date.parse(endIso) - Date.parse(startIso) > 25 * 3600000)) {
+    throw Error('A stitched video requires a signed-in author, a single day and a new draft.')
+  }
+  const dailyAuthor = video ? Number(input.userId) : undefined
   const preferredChannel = (input.channelSlug || 'photos').trim().toLowerCase()
   let channelUsed = preferredChannel
-  let photos = await queryChannelPhotos(payload, input.tenantId, preferredChannel, startIso, endIso, maxPhotos)
+  let photos = await queryChannelPhotos(payload, input.tenantId, preferredChannel, startIso, endIso, maxPhotos, dailyAuthor)
 
   // Graceful fallback to #media if #photos has 0 items in the requested window
   if (photos.length === 0 && preferredChannel === 'photos') {
-    const fallback = await queryChannelPhotos(payload, input.tenantId, 'media', startIso, endIso, maxPhotos)
+    const fallback = await queryChannelPhotos(payload, input.tenantId, 'media', startIso, endIso, maxPhotos, dailyAuthor)
     if (fallback.length > 0) {
       photos = fallback
       channelUsed = 'media'
@@ -227,7 +270,9 @@ export async function compilePhotoblog(
     }
   }
 
-  const narrative = await draftNarrativeWithGemini(photos, input.topic, input.title)
+  const narrative = video
+    ? { title: input.title?.trim() || 'Daily walk', intro: input.topic ? [input.topic] : [] }
+    : await draftNarrativeWithGemini(photos, input.topic, input.title)
 
   // Build native Payload blocks (h2 + paragraphs in Content block, followed by native MediaBlock gallery)
   const introNodes = [
@@ -244,6 +289,7 @@ export async function compilePhotoblog(
         },
       ],
     },
+    ...(video ? [{ blockType: 'video', videoUrl: 'https://www.youtube.com/watch?v=' + video, aspect: '16/9' }] : []),
     ...photos.map((ph) => ({
       blockType: 'mediaBlock',
       media: Number(ph.mediaId),
@@ -258,7 +304,7 @@ export async function compilePhotoblog(
       depth: 0,
       overrideAccess: true,
     })) as any
-    if (!existing) {
+    if (!existing || Number(existing.tenant?.id ?? existing.tenant) !== Number(input.tenantId)) {
       throw new Error(`Post ${input.existingPostId} not found.`)
     }
     const existingLayout = Array.isArray(existing.layout) ? existing.layout : []

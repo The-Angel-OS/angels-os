@@ -412,6 +412,10 @@ export const OQTANE_TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
+        stitchVideoId: {
+          type: 'string',
+          description: 'For an explicitly requested Nimue stitch draft only. Use the 11-character YouTube ID from the user, startIso and endIso for their local day, and maxPhotos 40. New draft only. Never infer an ID.',
+        },
         topic: {
           type: 'string',
           description: 'Short description/topic for the photoblog (e.g. "Going to the dog park", "Clearwater sunset cruise").',
@@ -575,7 +579,11 @@ export async function executeOqtaneTool(
   }
   if (toolName === 'compile_photoblog') {
     const { compilePhotoblog } = await import('@/utilities/photoblogCompiler')
+    if (input.stitchVideoId !== undefined && (!ctx.tenantId || typeof input.stitchVideoId !== 'string')) {
+      return 'Select a portal and supply a valid YouTube ID first.'
+    }
     const res = await compilePhotoblog(payload, {
+      stitchVideoId: typeof input.stitchVideoId === 'string' ? input.stitchVideoId : undefined,
       tenantId: ctx.tenantId ?? 1,
       userId: ctx.userId,
       channelSlug: typeof input.channelSlug === 'string' ? input.channelSlug : 'photos',
