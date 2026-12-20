@@ -7,7 +7,7 @@ import type { SoulManifest } from '../rainmaker/manifest'
 
 export const angelOsHandbookManifest: SoulManifest = {
   id: 'angel-os-handbook',
-  canonical: { origin: 'https://spacesangels.com', endeavor: 'platform', creditedTo: 'kenneth.courtney@gmail.com' },
+  canonical: { origin: 'https://spacesangels.com', endeavor: 'platform', creditedTo: 'clearwatercruisin@gmail.com' },
   // Platform documentation — available on EVERY endeavor.
   availableGlobally: true,
   published: true,

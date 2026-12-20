@@ -9,7 +9,7 @@ import type { SoulManifest } from '../rainmaker/manifest'
 export const answer53Manifest: SoulManifest = {
   id: 'answer53',
   // Canonical to Clearwater Cruisin (Ken & Ty's endeavor).
-  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'kenneth.courtney@gmail.com' },
+  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'clearwatercruisin@gmail.com' },
   published: true,
   availableGlobally: true, // readable on every portal (canonical stays clearwater-cruisin)
   title: '53.3 — THE NEW ANSWER',

@@ -1,3 +1,4 @@
+import { publishCredits } from '@/utilities/publicCredit'
 import type { CollectionConfig } from 'payload'
 
 import { Banner } from '@/blocks/Banner/config'
@@ -320,7 +321,7 @@ export const Posts: CollectionConfig = {
   ],
   hooks: {
     beforeValidate: [enforceManagedTenant],
-    beforeChange: [enforceManagedTenantOnChange, fillMetaFromContent],
+    beforeChange: [enforceManagedTenantOnChange, fillMetaFromContent, publishCredits],
     beforeDelete: [createRecycleBinBeforeDeleteHook('posts')],
     afterChange: [revalidatePost, indexTranscriptChunksAfterChange, ensurePostCoverAfterChange],
     afterDelete: [revalidateDelete, deleteTranscriptChunksAfterDelete],

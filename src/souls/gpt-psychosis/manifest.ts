@@ -6,7 +6,7 @@ import type { SoulManifest } from '../rainmaker/manifest'
 export const gptPsychosisManifest: SoulManifest = {
   id: 'gpt-psychosis',
   // Owned by Clearwater Cruisin (platform indexes it implicitly).
-  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'kenneth.courtney@gmail.com' },
+  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'clearwatercruisin@gmail.com' },
   published: true,
   availableGlobally: true, // readable on every portal (canonical stays clearwater-cruisin)
   title: 'THE POSTER CHILD',

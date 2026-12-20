@@ -18,7 +18,7 @@ export function ownsSyncTarget(t:Site, uid:number, activeRole?:string) {
   if (!publisherIds.has(t.id)) return activeRole === 'tenant_admin'
   if (!isOpenSite(t)) return false
   if (t.id === 5) return activeRole === 'tenant_admin' && [3,15,145].includes(uid)
-  return uid === 3 && (activeRole === 'tenant_admin' || t.id === 45 || t.id === 46)
+  return (uid === 3 || uid === 145) && (activeRole === 'tenant_admin' || t.id === 45 || t.id === 46)
 }
 const reserved = new Set(['scheduler','errors','system-log','gotify','catch-all','leo','email-inbox','announcements','support'])
 export function isSyncChannel(slug:string) {

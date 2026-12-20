@@ -35,7 +35,7 @@ it('honors each Clearwater identity only on the permitted site with active owner
     expect(ownsSyncTarget(cc,uid,'tenant_admin')).toBe(true)
     expect(ownsSyncTarget(cc,uid,'tenant_member')).toBe(false)
     expect(ownsSyncTarget({...cc,domain:'other.example'},uid,'tenant_admin')).toBe(false)
-    expect(ownsSyncTarget(site,uid,'tenant_member')).toBe(uid===3)
+    expect(ownsSyncTarget(site,uid,'tenant_member')).toBe(uid===3 || uid===145)
   }
 })
 it('keeps private messages and operations out of sync targets',()=>{

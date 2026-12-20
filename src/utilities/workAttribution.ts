@@ -1,3 +1,4 @@
+import { workCredit } from '@/utilities/publicCredit'
 /**
  * workAttribution — who a Work belongs to, and where it lives.
  *
@@ -72,7 +73,7 @@ export async function resolveWorkAttribution(
   return {
     workId,
     endeavor: override.endeavor || manifest.endeavor,
-    creditedTo: override.creditedTo || manifest.creditedTo,
+    creditedTo: workCredit(override.creditedTo || manifest.creditedTo || '') || undefined,
     contributors:
       override.contributors != null ? parseContributors(override.contributors) : parseContributors(manifest.contributors),
     source: hasOverride ? 'override' : 'manifest',
@@ -88,6 +89,6 @@ export async function setWorkAttribution(
 ): Promise<void> {
   const scope = { entityName: WORK_ENTITY, entityId: workId, tenantId: opts.tenantId }
   if (fields.endeavor != null) await setSetting(payload, scope, 'endeavor', fields.endeavor)
-  if (fields.creditedTo != null) await setSetting(payload, scope, 'creditedTo', fields.creditedTo)
+  if (fields.creditedTo != null) await setSetting(payload, scope, 'creditedTo', workCredit(fields.creditedTo))
   if (fields.contributors != null) await setSetting(payload, scope, 'contributors', JSON.stringify(fields.contributors))
 }

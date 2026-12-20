@@ -86,7 +86,7 @@ export const rainmakerManifest: SoulManifest = {
   id: 'rainmaker',
   // Canonical to Clearwater Cruisin (Ken & Ty's endeavor). Adjust origin if a
   // custom domain replaces the spacesangels subdomain.
-  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'kenneth.courtney@gmail.com' },
+  canonical: { origin: 'https://clearwater-cruisin.spacesangels.com', endeavor: 'clearwater-cruisin', creditedTo: 'clearwatercruisin@gmail.com' },
   published: true,
   availableGlobally: true, // readable on every portal (canonical stays clearwater-cruisin)
   title: 'THE RAINMAKER',

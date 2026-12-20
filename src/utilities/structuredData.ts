@@ -1,3 +1,4 @@
+import { publicCredit } from '@/utilities/publicCredit'
 /**
  * structuredData — the JSON-LD every tenant site emits.
  *
@@ -253,7 +254,7 @@ export function articleJsonLd(
   if (!post?.title) return null
   const image = abs(origin, mediaUrl(post.meta?.image) || mediaUrl(post.hero?.media))
   const authors = (post.populatedAuthors || [])
-    .map((a) => a?.name)
+    .map((a) => a?.name ? publicCredit(a.name) : undefined)
     .filter((n): n is string => Boolean(n))
     .map((n) => ({ '@type': 'Person', name: n }))
 

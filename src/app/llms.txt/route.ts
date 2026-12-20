@@ -11,7 +11,7 @@ const sites:Record<string,[number,string,string]>={
  'platform.spacesangels.com':[1,'Angel OS','Portal software, independent publishing and the Leo assistant.'],
  'hauntedmoon.spacesangels.com':[50,'Haunted Moon','Interactive lunar fiction and production notes. Invented architecture is part of the story.'],
  'clearwater-cruisin.spacesangels.com':[5,'Clearwater Cruisin Ministries','Florida drives, wildlife videos and reflections.'],
- 'uap.spacesangels.com':[46,'UAP Archive','Videos selected by Kenneth Courtney. Inclusion is not independent corroboration of a claim.'],
+ 'uap.spacesangels.com':[46,'UAP Archive','Videos selected by Clearwater Cruisin. Inclusion is not independent corroboration of a claim.'],
  'mlb.spacesangels.com':[45,'My Lunch Break fan archive','Independent fan publication. Not operated or endorsed by the original creator.']
 }
 const recent=unstable_cache(async (id:number)=>{

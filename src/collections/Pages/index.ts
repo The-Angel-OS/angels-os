@@ -1,3 +1,4 @@
+import { publishCredits } from '@/utilities/publicCredit'
 import type { CollectionConfig } from 'payload'
 
 import { Banner } from '@/blocks/Banner/config'
@@ -290,7 +291,7 @@ export const Pages: CollectionConfig = {
   ],
   hooks: {
     beforeValidate: [enforceManagedTenant],
-    beforeChange: [enforceManagedTenantOnChange],
+    beforeChange: [enforceManagedTenantOnChange, publishCredits],
     beforeDelete: [createRecycleBinBeforeDeleteHook('pages')],
     afterChange: [revalidatePage, pagePublishedDirective],
     afterDelete: [revalidateDelete],

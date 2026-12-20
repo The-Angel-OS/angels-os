@@ -1,3 +1,4 @@
+import { workCredit } from '@/utilities/publicCredit'
 /**
  * Works — the Library catalog: one record per Work.
  *
@@ -20,6 +21,14 @@ import { PAGE_ACCESS_OPTIONS } from '@/utilities/pageAccess'
 
 export const Works: CollectionConfig = {
   slug: 'works',
+  hooks: {
+    beforeChange: [({ data }) => {
+      if (typeof data.canonical?.creditedTo === 'string') {
+        data.canonical.creditedTo = workCredit(data.canonical.creditedTo)
+      }
+      return data
+    }],
+  },
   admin: {
     group: 'Content',
     useAsTitle: 'title',

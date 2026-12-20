@@ -1,3 +1,4 @@
+import { publicCredit } from '@/utilities/publicCredit'
 import { isPortalClaimed } from '@/utilities/isPortalClaimed'
 import React from 'react'
 import configPromise from '@payload-config'
@@ -412,7 +413,7 @@ function EndeavorCard({
           {endeavor.operator?.name && (
             <span className="flex items-center gap-1">
               <span>👤</span>
-              {endeavor.operator.name}
+              {publicCredit(endeavor.operator.name)}
             </span>
           )}
           {region && (

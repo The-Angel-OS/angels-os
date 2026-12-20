@@ -22,7 +22,7 @@ export const holyBibleManifest: SoulManifest = {
   canonical: {
     origin: 'https://spacesangels.com',
     endeavor: 'platform',
-    creditedTo: 'kenneth.courtney@gmail.com',
+    creditedTo: 'clearwatercruisin@gmail.com',
   },
   // Owned by The Angel OS, carried by Clearwater Cruisin (Ron's daily reader).
   subscribers: ['clearwater-cruisin'],
