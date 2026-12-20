@@ -1,4 +1,4 @@
-import { verifyTarget } from '../services/portalDirectory'
+import { verifyTarget, isSyncChannel, sourceEvidence } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/auto-route
  *
@@ -318,6 +318,8 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   const mediaChannelSlug = String(body.mediaChannelSlug || 'photos').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'photos'
   const receiptsChannelSlug = String(body.receiptsChannelSlug || 'receipts').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'receipts'
   const screenshotsChannelSlug = String(body.screenshotsChannelSlug || 'screenshots').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'screenshots'
+  if (![mediaChannelSlug, receiptsChannelSlug, screenshotsChannelSlug].every(isSyncChannel))
+    return Response.json({error:'Choose a media channel in Camera Sync.'},{status:400})
   const isScreenshotInput =
     body.isScreenshot === true ||
     /^screenshot[_-]/i.test(String(mediaDoc?.filename || mediaDoc?.alt || ''))
@@ -399,6 +401,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
         text,
         metadata: {
           autoRouted: true,
+          ...sourceEvidence(deviceLabel || ""),
           kind: triage.kind,
           extracted: triage.extracted ?? null,
           fullText: triage.fullText ?? null,

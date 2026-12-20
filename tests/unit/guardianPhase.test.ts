@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { editorialOrigin } from '@/utilities/editorialOrigin'
-import { isOpenSite,ownsSyncTarget,portalDirectory } from '@/services/portalDirectory'
+import { isOpenSite,ownsSyncTarget,portalDirectory,sourceEvidence,isSyncChannel } from '@/services/portalDirectory'
 import { searchRequest,seoReport } from '@/services/guardianSeo'
 vi.mock('@/services/SettingService',()=>({setSetting:vi.fn()}))
 const site={id:45,slug:'mlb',domain:'mlb.spacesangels.com',status:'active'}
@@ -27,4 +27,24 @@ it('filters community channel collisions',async()=>{
 it('requests a complete week and protects internal reports',async()=>{
   expect(searchRequest(Date.UTC(2026,11,19))).toMatchObject({startDate:'2026-12-09',endDate:'2026-12-15'})
   expect((await seoReport({headers:new Headers()} as never)).status).toBe(401)
+})
+
+it('honors each Clearwater identity only on the permitted site with active ownership',()=>{
+  const cc={...site,id:5,slug:'clearwater-cruisin',domain:'clearwater-cruisin.spacesangels.com'}
+  for(const uid of [3,15,145]){
+    expect(ownsSyncTarget(cc,uid,'tenant_admin')).toBe(true)
+    expect(ownsSyncTarget(cc,uid,'tenant_member')).toBe(false)
+    expect(ownsSyncTarget({...cc,domain:'other.example'},uid,'tenant_admin')).toBe(false)
+    expect(ownsSyncTarget(site,uid,'tenant_member')).toBe(uid===3)
+  }
+})
+it('keeps private messages and operations out of sync targets',()=>{
+  for(const slug of ['dm-15-leo','errors','catch-all','scheduler','node:x','../photos']) expect(isSyncChannel(slug)).toBe(false)
+  for(const slug of ['photos','screenshots','receipts','junkdrawer','trip-2026']) expect(isSyncChannel(slug)).toBe(true)
+})
+it('distinguishes file time from capture time and screenshot provenance',()=>{
+  const stamp='2026-12-19T12:30:00.000Z'
+  expect(sourceEvidence('Nimue screenshot added '+stamp)).toEqual({sourceKind:'screenshot',sourceTime:stamp,sourceClock:'added'})
+  expect(sourceEvidence('Nimue photo taken '+stamp)).toMatchObject({sourceClock:'taken'})
+  expect(sourceEvidence('Nimue Android')).toEqual({})
 })

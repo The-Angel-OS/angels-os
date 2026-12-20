@@ -13,8 +13,23 @@ export function isOpenSite(t:Site) {
 }
 export function ownsSyncTarget(t:Site, uid:number, activeRole?:string) {
   if (!activeRole || t.status !== 'active') return false
-  // These four publisher sites predate personal portal provisioning.
-  return publisherIds.has(t.id) ? isOpenSite(t) && uid === 3 : activeRole === 'tenant_admin'
+  // Personal portals are provisioned with tenant_admin. On the legacy publisher
+  // sites also verify the exact site and the designated account before listing.
+  if (!publisherIds.has(t.id)) return activeRole === 'tenant_admin'
+  if (!isOpenSite(t)) return false
+  if (t.id === 5) return activeRole === 'tenant_admin' && [3,15,145].includes(uid)
+  return uid === 3 && (activeRole === 'tenant_admin' || t.id === 45 || t.id === 46)
+}
+const reserved = new Set(['scheduler','errors','system-log','gotify','catch-all','leo','email-inbox','announcements','support'])
+export function isSyncChannel(slug:string) {
+  return /^[a-z0-9][a-z0-9-]{0,99}$/.test(slug) && !slug.startsWith('dm-') && !reserved.has(slug)
+}
+
+export function sourceEvidence(label:string) {
+  // Device supplied provenance, never an independently verified time or position.
+  const parsed=/^Nimue (screenshot|photo) (taken|added|snap) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.exec(label)
+  if (!parsed || !Number.isFinite(Date.parse(parsed[3])) || new Date(parsed[3]).toISOString()!==parsed[3]) return {}
+  return {sourceKind:parsed[1],sourceClock:parsed[2],sourceTime:parsed[3]}
 }
 async function memberships(db:Payload, uid:number) {
   const result = await db.find({collection:'tenant-memberships',depth:0,limit:500,overrideAccess:true,
@@ -56,7 +71,7 @@ async function dbChannels(db:Payload,target:number) {
   if (!spaceId) return []
   const list=result.docs.flatMap(c=>{
     const spaceId=Number(c.space)
-    if (!c.slug || !/^[a-z0-9-]+$/.test(c.slug) || !names.has(spaceId)) return []
+    if (!c.slug || !isSyncChannel(c.slug) || !names.has(spaceId)) return []
     return [{name:c.name,slug:c.slug,spaceId,spaceName:names.get(spaceId)}]
   })
   for (const slug of ['photos','receipts','screenshots']) {
