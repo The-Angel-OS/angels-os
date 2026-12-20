@@ -19,6 +19,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 type MediaDoc = {
   id: number | string
   url?: string
+  createdAt?: string
   filename?: string
   alt?: string
   mimeType?: string
@@ -51,12 +52,12 @@ export function MediaPicker({
   /** Select many images and confirm together (for "add these three to a gallery"). */
   multiple?: boolean
   /** Which tab to open on first render (falls back to library if no channel). */
-  defaultSource?: 'library' | 'channel'
+  defaultSource?: 'library' | 'channel' | 'mine'
 }) {
   const hasChannel = !!(spaceId && channelSlug)
-  type PickerSource = 'library' | 'channel' | 'photos' | 'receipts' | 'screenshots'
+  type PickerSource = 'mine' | 'library' | 'channel' | 'photos' | 'receipts' | 'screenshots'
   const [source, setSource] = useState<PickerSource>(
-    defaultSource === 'channel' && hasChannel ? 'channel' : defaultSource || 'library',
+    defaultSource === 'channel' && !hasChannel ? 'mine' : defaultSource || 'library',
   )
   // Multi-select accumulator (keyed by media id). Unused in single-select mode.
   const [selected, setSelected] = useState<Map<string, { id: number | string; url: string }>>(new Map())
@@ -74,6 +75,7 @@ export function MediaPicker({
   const [totalDocs, setTotalDocs] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [day,setDay]=useState('')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('') // debounced query
 
@@ -88,6 +90,7 @@ export function MediaPicker({
 
   useEffect(() => {
     let active = true
+    const cancel=new AbortController()
     ;(async () => {
       setLoading(true)
       setError(null)
@@ -96,20 +99,11 @@ export function MediaPicker({
         let pages = 1
         let total = 0
 
-        if ((source === 'channel' && hasChannel) || source === 'photos' || source === 'receipts' || source === 'screenshots') {
-          // Channel images = image attachments on that channel's messages.
+        if (source === 'channel' && hasChannel) {
           const p = new URLSearchParams({ sort: '-createdAt', limit: '60', depth: '2' })
-          if (source === 'channel' && hasChannel) {
-            p.set('where[and][0][space][equals]', String(spaceId))
-            p.set('where[and][1][channel][equals]', String(channelSlug))
-          } else {
-            // Cross-space lookup within this tenant (e.g. #screenshots in AI Bus, #photos/#receipts in Community)
-            p.set('where[and][0][channel][equals]', source)
-            if (tenantId != null) {
-              p.set('where[and][1][tenant][equals]', String(tenantId))
-            }
-          }
-          const res = await fetch(`/api/messages?${p.toString()}`, { credentials: 'include' })
+          p.set('where[and][0][space][equals]', String(spaceId))
+          p.set('where[and][1][channel][equals]', String(channelSlug))
+          const res = await fetch(`/api/messages?${p.toString()}`, { credentials: 'include',signal:cancel.signal })
           const data = await res.json()
           if (!res.ok) throw new Error(data?.errors?.[0]?.message || 'Failed to load channel media')
           const seen = new Set<string>()
@@ -130,8 +124,12 @@ export function MediaPicker({
           // server resolves the tenant from the host, so nothing leaks across
           // portals regardless of what the client passes.
           const p = new URLSearchParams({ limit: String(PAGE), page: String(page), type: 'image' })
+          if (source!=='library' && source!=='channel') {
+            p.set('folder',source)
+            if(day)p.set('day',day)
+          }
           if (dq) p.set('q', dq)
-          const res = await fetch(`/api/media-library?${p.toString()}`, { credentials: 'include' })
+          const res = await fetch(`/api/media-library?${p.toString()}`, { credentials: 'include',signal:cancel.signal })
           const data = await res.json()
           if (!res.ok) throw new Error(data?.errors?.[0]?.message || 'Failed to load media')
           docs = (data?.docs || []).filter((d: MediaDoc) => (d.mimeType || '').startsWith('image/'))
@@ -146,11 +144,11 @@ export function MediaPicker({
         if (active) setLoading(false)
       }
     })()
-    return () => { active = false }
-  }, [tenantId, spaceId, channelSlug, source, page, dq, hasChannel])
+    return () => { active = false; cancel.abort() }
+  }, [tenantId, spaceId, channelSlug, source, page, dq, day, hasChannel])
 
   const rangeLabel = useMemo(() => {
-    if (source !== 'library') return `${totalDocs} image${totalDocs !== 1 ? 's' : ''}`
+    if (source === 'channel') return `${totalDocs} image${totalDocs !== 1 ? 's' : ''}`
     if (totalDocs === 0) return '0'
     const start = (page - 1) * PAGE + 1
     const end = (page - 1) * PAGE + items.length
@@ -173,12 +171,14 @@ export function MediaPicker({
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <h3 className="text-sm font-semibold">Select existing media</h3>
           <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-0.5">
+            {tab('mine','My recent')}
             {hasChannel && tab('channel', 'This channel')}
             {tab('photos', '#photos')}
             {tab('receipts', '#receipts')}
             {tab('screenshots', '#screenshots')}
             {tab('library', 'Library')}
           </div>
+          {source!=='library' && source!=='channel' && <label className="text-xs">Uploaded · ET <input type="date" value={day} className="rounded bg-muted px-1" onChange={ev=>{setDay(ev.target.value);setPage(1)}} /></label>}
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -195,7 +195,7 @@ export function MediaPicker({
             <p className="p-6 text-center text-xs text-red-500">{error}</p>
           ) : items.length === 0 ? (
             <p className="p-6 text-center text-xs text-muted-foreground">
-              {dq ? 'No matches.' : source === 'library' ? 'No images in the library yet — upload one instead.' : `No images posted to ${source === 'channel' ? 'this channel' : `#${source}`} yet.`}
+              {source==='mine'?'No personal uploads or attachments match here. Try Library or clear the date.':dq ? 'No matches.' : source === 'library' ? 'No images in the library yet — upload one instead.' : `No images posted to ${source === 'channel' ? 'this channel' : `#${source}`} yet.`}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
@@ -210,11 +210,12 @@ export function MediaPicker({
                       if (multiple) toggle({ id: m.id, url: m.url })
                       else onSelect({ id: m.id, url: m.url })
                     }}
-                    title={m.filename || String(m.id)}
+                    title={[m.filename||String(m.id),m.createdAt&&new Date(m.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
                     className={`group relative aspect-square overflow-hidden rounded-md border bg-muted/30 hover:border-primary ${isSel ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={thumb(m)} alt={m.alt || m.filename || ''} loading="lazy" className="h-full w-full object-cover" />
+                    {m.createdAt && <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] text-white">{new Date(m.createdAt).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})}</span>}
                     {multiple && (
                       <span className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${isSel ? 'bg-primary text-primary-foreground' : 'bg-black/40 text-white/70'}`}>
                         {isSel ? '✓' : '+'}
@@ -231,7 +232,7 @@ export function MediaPicker({
         <div className="flex items-center justify-between border-t border-border px-3 py-2 text-xs text-muted-foreground">
           <span>{rangeLabel}{multiple && selected.size > 0 ? ` · ${selected.size} selected` : ''}</span>
           <span className="flex items-center gap-2">
-            {source === 'library' && totalPages > 1 && (
+            {source !== 'channel' && totalPages > 1 && (
               <>
                 <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}
                   className="rounded border border-border px-2 py-0.5 disabled:opacity-40 hover:bg-muted">← Prev</button>

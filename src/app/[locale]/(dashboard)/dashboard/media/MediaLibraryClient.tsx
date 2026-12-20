@@ -77,6 +77,9 @@ export function MediaLibraryClient({
   pageSize,
   storageStats,
 }: MediaLibraryClientProps) {
+  const [folder,setFolder]=useState('')
+  const [day,setDay]=useState('')
+  const [loadError,setLoadError]=useState(false)
   const [docs, setDocs] = useState<SerializedMediaDoc[]>(initialDocs)
   const [totalDocs, setTotalDocs] = useState(initialTotalDocs)
   const [page, setPage] = useState(1)
@@ -109,13 +112,16 @@ export function MediaLibraryClient({
           limit: String(pageSize),
           type,
         })
+        setLoadError(false)
+        if(folder)params.set('folder',folder)
+        if(folder&&day)params.set('day',day)
         if (q) params.set('q', q)
 
         const res = await fetch(`/api/media-library?${params.toString()}`, {
           signal: ctrl.signal,
           credentials: 'include',
         })
-        if (!res.ok) return
+        if (!res.ok) throw Error('Media unavailable')
         const data = await res.json()
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const incoming: SerializedMediaDoc[] = (data.docs || []).map((d: any) => ({
@@ -144,7 +150,7 @@ export function MediaLibraryClient({
         }
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
-          /* non-fatal */
+          setLoadError(true);setDocs([]);setTotalDocs(0);setTotalPages(1)
         }
       } finally {
         if (!ctrl.signal.aborted) {
@@ -153,7 +159,7 @@ export function MediaLibraryClient({
         }
       }
     },
-    [pageSize],
+    [pageSize,folder,day],
   )
 
   // Re-query server whenever filter or debounced search changes
@@ -191,6 +197,16 @@ export function MediaLibraryClient({
         </Link>
       </div>
 
+      <nav aria-label="Media folders" className="mb-4 rounded-lg border border-border p-4">
+        <p className="mb-3 text-sm font-medium">Portal library {folder && ' / My recent'} {folder && folder!=='mine' && ' / '+folder} {folder && day && ' / '+day}</p>
+        <div className="flex flex-wrap items-center gap-2">
+        {Object.entries({'':'All files',mine:'My recent',photos:'Photos',screenshots:'Screenshots',receipts:'Receipts',uploads:'My uploads'}).map(([key,label])=>
+          <button type="button" key={key} aria-pressed={key===folder} onClick={()=>{setFolder(key);if(!key)setDay('')}} className={'rounded-md border px-3 py-1.5 text-sm '+(folder===key?'bg-primary text-primary-foreground':'hover:bg-muted')}>{label}</button>)}
+        {folder&&<label className="text-sm">Uploaded · ET <input type="date" className="rounded bg-muted px-2" value={day} onChange={ev=>setDay(ev.target.value)}/></label>}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">My recent includes your uploads and channel attachments. Categories use channels and filename hints. Files stay in place.</p>
+        {loadError&&<p role="alert">Could not load this folder. Try another filter or reload.</p>}
+      </nav>
       {/* Live Cloudflare R2 Storage Meter */}
       {storageStats && (
         <div className="mb-5 rounded-lg border border-border bg-card p-4">

@@ -2,6 +2,8 @@
 
 # The Angel OS (`angels-os`)
 
+[Guardian Phase Four](docs/guardian-phase-four.md) · [Captain’s briefing](https://www.spacesangels.com/api/guardian/bridge) · [Captain’s Log — The Elegant Part](https://www.spacesangels.com/posts/captains-log-the-elegant-part)
+
 **Build Your Universe. Own Your Community. Monetize Your Work.**
 
 *A multi-tenant, AI-native creator & business operating system where every portal gets a sovereign Guardian Angel (**LEO**).*

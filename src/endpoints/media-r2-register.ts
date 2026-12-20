@@ -1,3 +1,4 @@
+import {uploadOwner} from '../services/uploadOwner'
 import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/r2-register
@@ -55,6 +56,9 @@ export const mediaR2RegisterHandler: PayloadHandler = async (req) => {
     return Response.json({ error: 'key, mimeType, and filesize are required' }, { status: 400 })
   }
 
+  const owner=uploadOwner(key,user.collection==='users'?Number(user.id):0,Number(tenantId))
+  if(owner===null)return Response.json({error:'This upload belongs to a different account or portal.'},{status:403})
+
   // Confirm the client actually uploaded the object before we mint a doc for it.
   const client = getR2Client()
   if (!client) return Response.json({ error: 'R2 client unavailable' }, { status: 500 })
@@ -71,6 +75,7 @@ export const mediaR2RegisterHandler: PayloadHandler = async (req) => {
         alt,
         filename: key,
         mimeType,
+        ...(owner ? {createdBy:owner} : {}),
         filesize,
         url: r2PublicUrl(key),
         ...(width && height ? { width, height } : {}),

@@ -1,3 +1,4 @@
+import {bridge as guardianBridge} from './services/guardianBridge'
 import { maintenance as guardianMaintenance } from './services/guardianMaintenance'
 import { reviewPage } from './services/guardianLedger'
 import { guardianHealth } from './services/guardianReview'
@@ -2631,7 +2632,16 @@ export default buildConfig({
       path: '/guardian/maintenance', method: 'post', handler: guardianMaintenance,
     },
     {
+      path:'/guardian/bridge', method:'get', handler:guardianBridge,
+    },
+    {
+      path:'/guardian/bridge', method:'post', handler:guardianBridge,
+    },
+    {
       path: '/guardian/lab-health', method: 'get', handler: guardianHealth,
+    },
+    {
+      path: '/guardian/seo/daily', method:'post', handler:seoReport,
     },
     {
       path: '/guardian/seo',

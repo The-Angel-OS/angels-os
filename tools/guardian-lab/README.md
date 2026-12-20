@@ -2,6 +2,10 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## Operator dashboard
+
+See the [Phase Four guide](../../docs/guardian-phase-four.md) for the private briefing, the captain action, personal DM memory, retry diagnostics and fixed Shorts proposal. All approval and repository boundaries below still apply.
+
 ## Daily briefing
 
 Ask Leo for a Guardian briefing on src/utilities/worksCanonical.ts. The briefing returns the latest checks across all five modules and up to ten recent decisions for the selected file. It excludes raw diffs. A repeated exact patch against the same revision returns the existing review when found. Review records are evidence of decisions, never proof of deployment.

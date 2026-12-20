@@ -1,3 +1,4 @@
+import {guardTurn,personalContext} from '@/services/guardianTurn'
 import { leoTaskTier, leoGoogleModel } from '@/utilities/leoRouting'
 /**
  * LEO Streaming Endpoint — POST /api/leo/stream
@@ -1256,6 +1257,9 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     systemPrompt = baseSystemPrompt
   }
 
+  if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
+    systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
+  }
   if (availableTools.some(t => t.name === 'update_page' || t.name === 'update_post')) {
     systemPrompt += '\nFor changes to layout blocks use update_page or update_post with layoutAction=inspect first. Use the current document or pageSlug=home for Home. Then add, move by blockId, or reorder by blockOrder with the returned layoutVersion. Use blockType=recentPosts for an ordinary post feed, not episodeNavigator. For Street Sign campaign performance use update_page campaignAction=report, campaignDays, allPortals only for an explicit combined report. For rotation changes report first and use the matching update_page or update_post with blockId=placement, campaignRevision and campaignAction=save, pause or resume. Use discover and a pageSlug or post slug for a new campaign, then save at revision 0. Use campaignConfig.name, paused, starts, ends and variants with weights. Preserve every other variation. Use exact supplied destinations, never invent paid links. Re-read the report to verify changes. Campaign variants override the original placement. For Street Signs inspect with blockType=streetSign, then add with title, description, url, label, kind and theme inside blockData. To change or pause use layoutAction=configure, blockType=streetSign, blockId and changed blockData. Use affiliate or sponsored for commercial links. Never invent affiliate URLs. Default to appending. Never rewrite the body to insert a block. Read the saved order before reporting success.'
   }
@@ -2225,7 +2229,7 @@ async function streamViaGateway(opts: {
     tenantAiConfig,
     trace: toolTrace,
   }
-  const tools = convertToolsForAISDK(effectiveTools, executeToolCall, toolCtx)
+  const tools = convertToolsForAISDK(effectiveTools, guardTurn(executeToolCall), toolCtx)
 
   // Track tool calls for wizard step advancement and image extraction
   const allToolNames: string[] = []
@@ -2598,6 +2602,7 @@ async function streamViaAnthropic(opts: {
   // Per-turn tool-chain audit trail — accumulates across all rounds of this turn.
   const toolTrace = new ExecutionTrace('leo-toolchain')
 
+  const runTurnTool=guardTurn(executeToolCall)
   while (round < MAX_TOOL_ROUNDS) {
     round++
 
@@ -2698,7 +2703,7 @@ async function streamViaAnthropic(opts: {
         }
         let result: string
         try {
-          result = await executeToolCall(tool.name, tool.input, toolCtx)
+          result = await runTurnTool(tool.name, tool.input, toolCtx)
           if (result.startsWith('Error') || result.startsWith('Input validation failed') || result.startsWith('Tool execution failed')) {
             toolFailCounts.set(tool.name, (toolFailCounts.get(tool.name) ?? 0) + 1)
           }

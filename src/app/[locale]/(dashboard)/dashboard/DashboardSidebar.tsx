@@ -331,6 +331,7 @@ export function DashboardSidebar({
         </button>
       </div>
 
+      {isSuperAdmin && <a href="https://www.spacesangels.com/api/guardian/bridge" title="Captain’s briefing" className="shrink-0 px-4 py-2 text-sm font-medium text-primary hover:bg-muted">{isCollapsed?'⚓':'⚓ Captain’s briefing'}</a>}
       {/* Theme — the dashboard renders no site footer, which is where the only
           theme control used to live, so there was no way to change it from here
           at all. Sits directly above the account row (bottom-left). */}

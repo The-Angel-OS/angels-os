@@ -70,7 +70,7 @@ ${status==='passed'?'<button name="decision" value="approved">Approve for manual
   }).join('')
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Guardian patch reviews</title>
 <style>body{max-width:940px;margin:3rem auto;padding:0 18px;background:#0c1826;color:#eef6fa;font:16px/1.55 system-ui;overflow-wrap:anywhere}article{margin-top:24px;padding:24px;border:1px solid #355365;border-radius:14px}pre{overflow:auto;padding:16px;background:#08121c}small,a{color:#9cdbfa}button{font:inherit;margin:15px 14px 0 0;padding:10px 15px;cursor:pointer;border:0;border-radius:7px}button[value=approved]{background:#87e6ca}</style>
-<a href="${route}">Recent proposals</a><h1>Guardian patch reviews</h1>
+<a href="/api/guardian/bridge">Captain’s briefing</a> · <a href="${route}">Recent proposals</a><h1>Guardian patch reviews</h1>
 <p>Approval records your decision. Code changes, merges and deployment remain separate. Review the diff and run the repository tests before applying it.</p>
 ${summary}
 ${cards||'<p>No proposals yet.</p>'}</html>`

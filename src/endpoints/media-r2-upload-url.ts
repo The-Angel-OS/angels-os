@@ -1,3 +1,4 @@
+import {signedUploadKey} from '../services/uploadOwner'
 import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/r2-upload-url
@@ -91,7 +92,9 @@ export const mediaR2UploadUrlHandler: PayloadHandler = async (req) => {
     )
   }
 
-  const key = safeKey(filename, mimeType)
+  const baseKey = safeKey(filename, mimeType)
+  const key = body.cameraSync===true && user.collection==='users'
+    ? signedUploadKey(baseKey,Number(user.id),Number(tenantId)) : baseKey
   try {
     const url = await presignR2Put(key, mimeType)
     if (!url) return Response.json({ error: 'Could not mint an upload URL.' }, { status: 500 })

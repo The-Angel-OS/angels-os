@@ -1,3 +1,4 @@
+import * as bridgeMemory from './20261220_020000_guardian_memory'
 import * as patchLedger from './20261220_010000_guardian_reviews'
 import * as workSearch from './20261219_010000_work_search'
 import * as cfGuardian from './20261217_083000_guardian_cloudflare';
@@ -637,4 +638,5 @@ export const migrations = [
   { up: cfGuardian.up, down: cfGuardian.down, name: '20261217_083000_guardian_cloudflare' },
   { up: workSearch.up, down: workSearch.down, name: '20261219_010000_work_search' },
   { up: patchLedger.up, down: patchLedger.down, name: '20261220_010000_guardian_reviews' },
+  { up: bridgeMemory.up, down: bridgeMemory.down, name: '20261220_020000_guardian_memory' },
 ];

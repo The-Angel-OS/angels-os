@@ -36,6 +36,8 @@ export async function latest(payload:Payload){
 export async function daily(payload:Payload){
   const report=await investigate()
   await setSetting(payload,scope,key,JSON.stringify(report),{isPrivate:true})
+  const {opportunity}=await import('./guardianBriefing')
+  await setSetting(payload,scope,'guardian-shorts',JSON.stringify(await opportunity()),{isPrivate:true})
   return report
 }
 

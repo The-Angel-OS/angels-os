@@ -435,7 +435,7 @@ export function MessageInput({
   const pickerModal = pickerOpen ? (
     <MediaPicker
       multiple
-      defaultSource="channel"
+      defaultSource="mine"
       spaceId={spaceId}
       channelSlug={channelSlug}
       tenantId={tenantId}
