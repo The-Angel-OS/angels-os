@@ -26,6 +26,7 @@ import {
   parseDashcamDateAndTitle,
 } from '@/lib/youtube/thumbnailEnhancer'
 import { getYouTubeLocalizationsLedger } from '@/lib/youtube/youtubeLocalizations'
+import { watchVideo } from '@/utilities/videoSeo'
 import { JsonLd } from '@/components/JsonLd'
 import { articleJsonLd, breadcrumbJsonLd } from '@/utilities/structuredData'
 import { originFromHeaders } from '@/utilities/originFromHeaders'
@@ -197,6 +198,7 @@ export default async function PostPage({ params }: Args) {
       <JsonLd
         data={[
           articleJsonLd(post as never, origin, path),
+          watchVideo(post),
           breadcrumbJsonLd(origin, [
             { name: 'Posts', path: '/posts' },
             { name: String(title), path },

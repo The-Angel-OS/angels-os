@@ -1,3 +1,4 @@
+import { sitemapVideo } from '@/utilities/videoSeo'
 /**
  * Dynamic Sitemap — /sitemap.xml
  *
@@ -100,12 +101,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     limit: 10000,
     depth: 0,
     overrideAccess: true,
-    select: { slug: true, updatedAt: true },
+    select: {
+      slug: true, updatedAt: true, title: true, sourceUrl: true, sourceType: true,
+      _status: true, access: true, publishedOn: true, meta: { description: true },
+    },
   })
 
   const posts: MetadataRoute.Sitemap = postsResult.docs
     .filter((doc: any) => doc.slug)
     .map((doc: any) => ({
+      ...sitemapVideo(doc),
       url: `${baseUrl}/posts/${doc.slug}`,
       lastModified: doc.updatedAt ? new Date(doc.updatedAt) : new Date(),
       changeFrequency: 'weekly' as const,

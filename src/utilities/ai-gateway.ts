@@ -1,3 +1,4 @@
+import { leoGoogleModel } from './leoRouting'
 /**
  * AI Gateway — Smart Multi-Model Router via Vercel AI Gateway
  *
@@ -776,9 +777,11 @@ function attemptGoogle(ctx: ProviderAttemptCtx): SmartModelResult | null {
   // High and critical go back to the tier map (Pro), which is the point of having
   // tiers. GOOGLE_MODEL_HEAVY overrides the heavy lane if Pro ever misbehaves.
   const isHeavyLane = ctx.tier === 'high' || ctx.tier === 'critical'
-  const modelId = isHeavyLane
-    ? process.env.GOOGLE_MODEL_HEAVY || GOOGLE_TIER_MAP[ctx.tier]
-    : process.env.GOOGLE_MODEL || GOOGLE_TIER_MAP[ctx.tier]
+  // Only chat turns use Leo's task routing. Keep background jobs on their configured models.
+  const chat = ctx.tracking?.tags?.some(tag => tag === 'leo-stream' || tag === 'leo-chat')
+  const modelId = chat && process.env.LEO_TASK_ROUTING !== 'off'
+    ? leoGoogleModel(ctx.tier)
+    : (isHeavyLane ? process.env.GOOGLE_MODEL_HEAVY : process.env.GOOGLE_MODEL) || GOOGLE_TIER_MAP[ctx.tier]
   const provider = createOpenAICompatible({
     name: 'google',
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',

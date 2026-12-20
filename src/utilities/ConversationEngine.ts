@@ -1,3 +1,4 @@
+import { leoTaskTier } from './leoRouting'
 /**
  * ConversationEngine — LEO's Brain
  *
@@ -206,17 +207,21 @@ export class ConversationEngine {
     // Per-agent escalation override or platform default
     const agentModelStrategy = this.context.agent?.responseRules?.modelStrategy as
       Record<string, unknown> | undefined
-    const strategy = parseAgentEscalation(agentModelStrategy) || DEFAULT_ESCALATION
+    const override = parseAgentEscalation(agentModelStrategy)
+    const strategy = override || DEFAULT_ESCALATION
     const escalatedTier = getEscalatedComplexity(userTurnCount, strategy)
     // Lift onto the floor the operator's stakes demand (super_admin → strong tier),
     // separate from the deep-think rhythm. Credit pressure still downshifts later.
     const actingRoles = (this.context.sessionMemory?.userContext as { roles?: string[] } | undefined)?.roles
-    const complexity = liftComplexity(escalatedTier, complexityFloorForRoles(actingRoles))
+    const task = leoTaskTier(userMessage.text || '', actingRoles)
+    const requested = process.env.LEO_TASK_ROUTING === 'off' ? escalatedTier
+      : override ? liftComplexity(task, escalatedTier) : task
+    const complexity = liftComplexity(requested, complexityFloorForRoles(actingRoles))
 
     const smart = await getSmartModel(complexity, {
       tenantId,
       userId,
-      tags: ['leo-chat', ...(escalatedTier !== strategy.standardTier ? ['deep-think'] : [])],
+      tags: ['leo-chat', ...(complexity === 'critical' ? ['deep-think'] : [])],
     })
     if (!smart) return this.buildFallbackResponse(userMessage)
 

@@ -1,3 +1,4 @@
+import { leoTaskTier, leoGoogleModel } from '@/utilities/leoRouting'
 /**
  * LEO Streaming Endpoint — POST /api/leo/stream
  *
@@ -47,7 +48,7 @@ import { extractTextFromContent, wrapTextContent } from '@/utilities/messageCont
 import { logError } from '@/utilities/logError'
 import { buildWizardSystemPromptSuffix } from '@/utilities/wizardPrompt'
 import type { WizardContext } from '@/utilities/wizardPrompt'
-import { getModel, getFallbackModel, isGatewayAvailable, convertToolsForAISDK, MODEL_CATALOG, DEFAULT_MODEL, FALLBACK_MODEL, resolveModelId, getSmartModel, TASK_MODEL_MAP, checkCredits, getEscalatedComplexity, parseAgentEscalation, DEFAULT_ESCALATION, liftComplexity, capComplexity, complexityFloorForRoles } from '@/utilities/ai-gateway'
+import { getModel, getFallbackModel, isGatewayAvailable, convertToolsForAISDK, MODEL_CATALOG, DEFAULT_MODEL, FALLBACK_MODEL, resolveModelId, getSmartModel, checkCredits, getEscalatedComplexity, parseAgentEscalation, DEFAULT_ESCALATION, liftComplexity, capComplexity, complexityFloorForRoles } from '@/utilities/ai-gateway'
 import type { TaskComplexity, EscalationStrategy } from '@/utilities/ai-gateway'
 import { trimToTokenBudget } from '@/utilities/contextWindow'
 import { selectToolsForUser, allReadOnly, selectToolsForModel, selectToolsForContext } from '@/utilities/leoToolSelection'
@@ -105,10 +106,7 @@ async function handleSlashCommand(msg: string, userRoles?: string[]): Promise<st
       }
       lines.push(`\n**Default:** \`${DEFAULT_MODEL}\``)
       lines.push(`**Fallback:** \`${FALLBACK_MODEL}\``)
-      lines.push(`\n**Smart Routing Tiers:**`)
-      for (const [tier, cfg] of Object.entries(TASK_MODEL_MAP)) {
-        lines.push(`• **${tier}** → \`${cfg.primary}\` (fallback: ${cfg.fallbacks.map(f => `\`${f}\``).join(', ')})`)
-      }
+      lines.push('Use /escalation for chat routing. These aliases are gateway defaults.')
       if (isSuperAdmin) {
         lines.push(`\nSwitch with: \`/model <alias>\` (e.g. \`/model gemini-pro\`)`)
         lines.push(`Or set \`LLM_MODEL\` env var for a persistent override.`)
@@ -164,25 +162,16 @@ async function handleSlashCommand(msg: string, userRoles?: string[]): Promise<st
   }
 
   if (cmd === '/escalation' || cmd === '/rhythm') {
-    const strat = DEFAULT_ESCALATION
     const lines = [
-      '**🧠 Model Escalation Rhythm**\n',
-      `Status: ${strat.enabled ? '✅ **Enabled**' : '⏸️ **Disabled**'}`,
-      `Standard rounds: **${strat.standardRounds}** (${strat.standardTier} tier — fast/cheap)`,
-      `Escalation round: every **${strat.standardRounds + 1}th** turn (${strat.escalationTier} tier — deep think)`,
-      '',
-      '**How it works:**',
-      `Turns 1-${strat.standardRounds}: \`${TASK_MODEL_MAP[strat.standardTier].primary}\` (fast responses)`,
-      `Turn ${strat.standardRounds + 1}: \`${TASK_MODEL_MAP[strat.escalationTier].primary}\` (**deep thinking**)`,
-      `Then repeats...`,
-      '',
-      '**Why:** Most conversations need snappy responses, but periodically LEO',
-      'escalates to a more powerful model for deeper reasoning, then drops back.',
-      'This balances cost efficiency with intelligence.',
+      '**Leo model routing**',
+      ...(process.env.LEO_TASK_ROUTING === 'off' ? ['Legacy routing enabled.'] : [
+        'Quick replies — ' + leoGoogleModel('low'),
+        'Routine work — ' + leoGoogleModel('medium'),
+        'Analysis and administrator chat — ' + leoGoogleModel('high'),
+        'Complex administrator work — ' + leoGoogleModel('critical'),
+        'Agent settings, images, budget limits and provider availability can change the final choice.',
+      ]),
     ]
-    if (isSuperAdmin) {
-      lines.push('', '*Per-agent overrides available in agent config → Model Strategy.*')
-    }
     return lines.join('\n')
   }
 
@@ -1542,32 +1531,11 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
           (agent as any)?.modelStrategy || (agent as any)?.responseRules?.modelStrategy || null,
         )
         const escalationStrategy = agentStrategy || DEFAULT_ESCALATION
-        const escalatedTier = getEscalatedComplexity(userTurnCount, escalationStrategy)
-        const isEscalationRound = escalatedTier !== escalationStrategy.standardTier
-
-        if (isEscalationRound) {
-          console.info(`[LEO Stream] 🧠 Deep think round (turn ${userTurnCount}) — using ${TASK_MODEL_MAP[escalatedTier]?.primary || escalatedTier} tier`)
-          // Inject deep-think context into system prompt so the model knows it has
-          // extra reasoning capacity this round
-          systemPrompt += `\n\n## 🧠 Deep Think Mode (Turn ${userTurnCount})
-
-This is a deep-thinking round. You are running on a more powerful model (${TASK_MODEL_MAP[escalatedTier]?.primary || escalatedTier}) for this turn. Take advantage of this by:
-- Providing more thorough, nuanced analysis
-- Catching issues or opportunities you might miss in a quick response
-- Offering strategic suggestions, not just tactical answers
-- Connecting dots across the conversation so far
-- Being more creative and insightful in your recommendations
-
-After this turn, you'll return to the faster model for responsive day-to-day interactions.`
-        }
-
-        // Emit escalation tier in start event so UI can show "Deep thinking..."
-        safeEnqueue(encoder.encode(sseEvent('tier', {
-          tier: escalatedTier,
-          isDeepThink: isEscalationRound,
-          turnNumber: userTurnCount,
-          model: TASK_MODEL_MAP[escalatedTier]?.primary || 'unknown',
-        })))
+        const cadence = getEscalatedComplexity(userTurnCount, escalationStrategy)
+        const task = leoTaskTier(effectiveMessage, userRoles)
+        const escalatedTier = process.env.LEO_TASK_ROUTING === 'off' ? cadence
+          : agentStrategy ? liftComplexity(task, cadence) : task
+        const isEscalationRound = escalatedTier === 'critical'
 
         if (useGateway) {
           // ─── Path 1: Vercel AI Gateway via AI SDK ───────────────────
@@ -1585,6 +1553,7 @@ After this turn, you'll return to the faster model for responsive day-to-day int
               userId: req.user?.id as number | undefined,
               isWizardMode,
               wizardStep: wizardStep as number,
+              turnNumber: userTurnCount,
               complexity: escalatedTier,
               isEscalationRound,
               tenantAiConfig,
@@ -1953,6 +1922,7 @@ async function streamViaGateway(opts: {
   isWizardMode: boolean
   wizardStep: number
   /** Escalated complexity tier (from turn-based rhythm). Default: 'medium' */
+  turnNumber?: number
   complexity?: TaskComplexity
   /** Whether this round is an escalation (deep think) round */
   isEscalationRound?: boolean
@@ -2060,6 +2030,10 @@ async function streamViaGateway(opts: {
   // Telemetry: timestamps + the model that actually serves (updated on failover).
   const streamStart = Date.now()
   let ttftMs: number | undefined
+  safeEnqueue(encoder.encode(sseEvent('tier', {
+    tier: servedTier, model: smartModelId, turnNumber: opts.turnNumber,
+    isDeepThink: servedTier === 'critical',
+  })))
   let servedModelId = smartModelId
   let servedProviderKind = smart.providerKind
   let failedOver = false
