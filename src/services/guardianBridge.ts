@@ -1,3 +1,4 @@
+import {engineeringHTML} from './engineeringQueue'
 import {schedule,roundup} from './researchWatch'
 import {deskHTML,draftDispatch,follow} from './continuity'
 import {fieldNotes,promptFor} from './fieldNotes'
@@ -67,6 +68,7 @@ export const bridge:PayloadHandler=async req=>{
   const flag=!m?'No checks':m.stale?'Stale checks':m.healthy?'Checks passed':'Investigate'
   const e=escape
   const audit=await placeAudit(req.payload).catch(()=>null)
+  const queue=await engineeringHTML(req.payload).catch(()=>'<p>Engineering queue unavailable</p>')
   const html=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Captain’s briefing · Angel OS</title>
 <style>*{box-sizing:border-box}body{background:#091320;color:#edf3fa;margin:auto;max-width:1050px;padding:32px 18px;font:16px/1.55 system-ui;overflow-wrap:anywhere}
@@ -123,7 +125,7 @@ ${memory.map(r=>`<form method="post"><input type="hidden" name="id" value="${e(r
 ${memory.length<20?`<form method="post"><select aria-label="Note type" name="category">${types.map(t=>'<option>'+t+'</option>').join('')}</select><textarea name="body" maxlength="360" rows="2" required placeholder="What should Leo remember?" aria-label="Note"></textarea><button name="action" value="save">Remember in Leo DM</button></form>`:''}</section>
 <section><h2>Tool diagnostics</h2><small>Your Guardian calls over seven days · No prompts recorded here</small>
 <p>${counts.rows.map(r=>e(r.outcome)+' · '+e(r.n)).join(' / ')||'No calls recorded yet.'}</p>
-<h2>Improvement candidate</h2><p>Ask Leo for one review covering two to five permitted modules. Each edit runs alone and in a shared publication test. <a href="/api/guardian/reviews">Review combined patches</a>.</p><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
+</section>${queue}<section><h2>Improvement candidate</h2><p>Ask Leo for one review covering two to five permitted modules. Each edit runs alone and in a shared publication test. <a href="/api/guardian/reviews">Review combined patches</a>.</p><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
 ${idea?.diff?`<details><summary>Inspect daily candidate · ${e(idea.checked)}</summary><p>Revision ${e(idea.revision)} · SHA-256 ${e(idea.digest)}</p><pre style="white-space:pre-wrap">${e(idea.diff)}</pre><p>Review runs a fresh test. No changes are applied.</p></details>`:''}
 <p>Last candidate check · ${e(idea?.status||'Awaiting check')}</p>
 <form method="post"><button name="action" value="review">Test and open human review</button></form><small>Creates or retrieves a proposal. No automatic approval, merge or deployment.</small></section></html>`

@@ -17,6 +17,7 @@ import { useSpaces } from './useSpaces'
 import { SpacesMenuHeader } from './SpacesMenuHeader'
 import { LiveKitButton } from './LiveKitButton'
 import { MemberPanelTrigger, MemberPanel } from './MemberPanel'
+import {hiddenTabs,setTabs} from './channelTabsConfig'
 import { ChannelSettingsPanel } from './ChannelSettingsPanel'
 import { ArcadeShelf } from '@/components/Interactive/ArcadeShelf'
 import { ChannelPlace } from './ChannelPlace'
@@ -289,12 +290,20 @@ export function MultiChannelChat({
   // A Guardian Angel DM needs LiveKit voice. A vendor DM needs file sharing.
   // Chat is always on; everything else is opt-in but available.
   const placeId=activeChannelData?.type!=='dm' && !activeChannel?.startsWith('dm-') && activeSpaceId && activeChannelData?.id ? activeChannelData.id : null
+  const [overrides,setOverrides]=useState<Record<string,string[]>>({})
+  const visibleChannel=useMemo(()=>{
+    if(!activeChannelData || !overrides[activeChannelData.id])return activeChannelData
+    return {...activeChannelData,widgets:setTabs(activeChannelData.widgets,overrides[activeChannelData.id])}
+  },[activeChannelData,overrides])
   const enabledApplets = useMemo(() => {
     const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book', 'arcade']
-    const list=DEFAULT_APPLETS.filter((a) => a.id === 'chat' || spaceAppletIds.includes(a.id))
+    const list=DEFAULT_APPLETS.filter((a) => a.id === 'chat' || (spaceAppletIds.includes(a.id)&&!hiddenTabs(visibleChannel?.widgets).includes(a.id)))
     if(placeId)list.splice(1,0,{id:'place',label:'Place',icon:'LayoutGrid'})
     return list
-  }, [activeSpace,placeId])
+  }, [activeSpace,placeId,visibleChannel])
+  useEffect(()=>{
+    if(!enabledApplets.some(a=>a.id===activeApplet))setActiveApplet('chat')
+  },[enabledApplets,activeApplet])
 
   // Reset applet & search when switching channels
   const [chatSearch, setChatSearch] = useState('')
@@ -1119,7 +1128,9 @@ export function MultiChannelChat({
 
       {/* Channel settings panel */}
       <ChannelSettingsPanel
-        channel={activeChannelData || null}
+        channel={visibleChannel || null}
+        enabled={activeSpace?.enabledApplets ?? undefined}
+        onSaved={(id,tabs)=>{setOverrides(prev=>({...prev,[id]:tabs}));setChannelSettingsOpen(false)}}
         isOpen={channelSettingsOpen}
         onClose={() => setChannelSettingsOpen(false)}
       />

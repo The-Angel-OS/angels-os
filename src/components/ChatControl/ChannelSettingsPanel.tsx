@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { X, Settings, Save, Loader2 } from 'lucide-react'
 import { Backdrop } from '@/components/Backdrop'
 import type { ChatChannel } from './types'
+import {defaults,hiddenTabs,setTabs} from './channelTabsConfig'
 import { DEFAULT_APPLETS } from './types'
 
 // Relative URLs — see useChat.ts for why NEXT_PUBLIC_SERVER_URL breaks on subdomains
@@ -27,7 +28,8 @@ interface ChannelSettingsPanelProps {
   isOpen: boolean
   onClose: () => void
   /** Called after a successful save so the parent can refresh */
-  onSaved?: () => void
+  enabled?: string[]
+  onSaved?: (id:string, hidden:string[]) => void
 }
 
 /**
@@ -38,7 +40,8 @@ interface ChannelSettingsPanelProps {
  * Channel type determines "applet" behavior — different channel types
  * unlock different features and workflow triggers.
  */
-export function ChannelSettingsPanel({ channel, isOpen, onClose, onSaved }: ChannelSettingsPanelProps) {
+export function ChannelSettingsPanel({ channel, isOpen, onClose, onSaved, enabled=defaults }: ChannelSettingsPanelProps) {
+  const [hidden,setHidden]=useState<string[]>([])
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [type, setType] = useState('general')
@@ -48,12 +51,13 @@ export function ChannelSettingsPanel({ channel, isOpen, onClose, onSaved }: Chan
   // Sync state when channel changes
   useEffect(() => {
     if (channel) {
+      setHidden(hiddenTabs(channel.widgets))
       setName(channel.name)
       setDescription(channel.description || '')
       setType(channel.type || 'general')
       setFeedback(null)
     }
-  }, [channel])
+  }, [channel,isOpen])
 
   const handleSave = async () => {
     if (!channel?.id || saving) return
@@ -65,12 +69,12 @@ export function ChannelSettingsPanel({ channel, isOpen, onClose, onSaved }: Chan
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, description, type }),
+        body: JSON.stringify({ name, description, type, ...(JSON.stringify(hiddenTabs(channel.widgets))===JSON.stringify(hidden)?{}:{widgets:setTabs(channel.widgets,hidden)}) }),
       })
 
       if (res.ok) {
         setFeedback({ type: 'success', text: 'Channel settings saved.' })
-        onSaved?.()
+        onSaved?.(channel.id,hidden)
       } else {
         const err = await res.json().catch(() => ({}))
         setFeedback({ type: 'error', text: err.errors?.[0]?.message || 'Failed to save.' })
@@ -163,16 +167,16 @@ export function ChannelSettingsPanel({ channel, isOpen, onClose, onSaved }: Chan
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Applets</label>
             <p className="text-[11px] text-muted-foreground mb-2">
-              Applets add capabilities to every channel in this space. Toggle applets on or off.
+              Choose which space tabs to show here. Portal managers can save changes. Hiding a tab keeps its content.
             </p>
             <div className="space-y-2">
-              {DEFAULT_APPLETS.map((applet) => (
+              {DEFAULT_APPLETS.filter(a=>a.id==='chat'||enabled.includes(a.id)).map((applet) => (
                 <label key={applet.id} className="flex items-center gap-2.5 text-sm cursor-pointer">
                   <input
                     type="checkbox"
-                    checked
-                    disabled={applet.id === 'chat'}
-                    readOnly
+                    checked={!hidden.includes(applet.id)}
+                    disabled={applet.id === 'chat' || saving}
+                    onChange={()=>setHidden(ids=>ids.includes(applet.id)?ids.filter(i=>i!==applet.id):[...ids,applet.id])}
                     className="rounded border-border accent-primary"
                   />
                   <span className={applet.id === 'chat' ? 'text-muted-foreground' : 'text-foreground'}>

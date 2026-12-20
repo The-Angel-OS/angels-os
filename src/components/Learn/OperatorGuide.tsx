@@ -25,6 +25,18 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Review Leo’s engineering queue', steps: [
+    <>Open the private <a href="/api/guardian/bridge#engineering">Captain’s briefing</a> as a platform administrator. Expand a proposal and inspect its tests and diff.</>,
+    <>Reject unsafe edits or approve a passing patch for manual application. Review, merge and deployment are separate steps.</>,
+  ]},
+  { q: 'Choose tabs for one channel', steps: [
+    <>In Spaces, open a channel’s settings. As a portal manager, uncheck a tab and save. Chat stays available. The other channels keep their tabs.</>,
+    <>Turn the tab back on to see the same content. Hiding a tab does not restrict access to its data.</>,
+  ]},
+  { q: 'Review the daily Haunted Moon draft', steps: [
+    <>After a fresh field note, open Scheduled dispatches in the briefing. Review the draft in Haunted Moon Posts, play the linked passages and edit the fictional scene.</>,
+    <>The scheduler skips stale sources and leaves existing posts alone. Publication needs an editor.</>,
+  ]},
   { q: 'Check whether two reports are independent', steps: [
     <>Open a case and read the topic match separately from the channel and wording checks. Different channels may repeat one source.</>,
     <>Play both clips. Follow the question under the lead, then save a dated citation or a reason to doubt it.</>,
@@ -44,8 +56,8 @@ const GUARDIAN: Task[] = [
     <>Flagship operators can choose <b>Follow</b> in the Captain’s briefing. Save a finding and an HTTPS link. Close the investigation to remove it from future Leo context.</>,
     <>Only a personal Leo DM receives recent open and waiting notes. Keep sensitive material out of evidence links.</>,
   ], href: { label: 'Read field notes', url: '/api/guardian/field-notes' } },
-  { q: 'Review a Haunted Moon dispatch', steps: [
-    <>In the flagship briefing, open Scheduled dispatches. Check the clip and edit the fiction prompt before creating a draft.</>,
+  { q: 'Recover a missing Haunted Moon draft', steps: [
+    <>If a scheduled slot still offers a form after ten minutes, check the source and Haunted Moon Posts first. Use the form only when no draft exists.</>,
     <>Review the draft in Haunted Moon Posts. Publication requires a separate editorial decision.</>,
   ], href: {label: 'Captain’s briefing', url: 'https://www.spacesangels.com/api/guardian/bridge'} },
   { q: 'Join a shared investigation', steps: [

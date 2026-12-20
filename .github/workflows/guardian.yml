@@ -34,6 +34,7 @@ jobs:
           pnpm exec vitest run --config vitest.guardian.mts --maxWorkers=2 --minWorkers=1
           tests/unit/endpoints/auth-google.test.ts
           tests/unit/phaseElevenStorage.test.ts
+          tests/unit/phaseEleven.test.ts
           tests/unit/phaseTen.test.ts
           tests/unit/phaseNine.test.ts
           tests/unit/utilities/aiGatewayLocal.test.ts

@@ -133,6 +133,16 @@ export const Channels: CollectionConfig = {
     {
       name: 'widgets',
       type: 'json',
+      hooks: {beforeChange:[async ({operation,value,originalDoc,req})=>{
+        if(operation!=='update'||value===undefined||JSON.stringify(value)===JSON.stringify(originalDoc?.widgets))return value
+        const {canManagePortal}=await import('../../utilities/canManagePortal')
+        const tenant=originalDoc?.tenant
+        if(!await canManagePortal(req.payload,req.user,typeof tenant==='object'?tenant?.id:tenant)){
+          const {APIError}=await import('payload')
+          throw new APIError('Portal manager access required for channel tabs',403)
+        }
+        return value
+      }]},
       admin: {
         description:
           'UI configuration: which widgets are active, their layout, and display preferences. Example: [{ type: "trello", position: 0, config: {} }]',
