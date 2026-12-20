@@ -62,9 +62,26 @@ export function dispatchBody(note:Note,story:string){
  return createLexicalContent([createParagraphNode('Episode 4 · A fictional dispatch from Haunted Moon'),
    createParagraphNode(story),createParagraphNode('From the research desk'),
    createParagraphNode(note.question),createRichParagraphNode([createLinkNode(note.primary.watch,'Play the original My Lunch Break reference')]),
+   ...(note.comparison?[createRichParagraphNode([createLinkNode(note.comparison.watch,'Compare the UAP passage. Source independence is unverified.')])]:[]),
    createRichParagraphNode([createLinkNode('https://www.spacesangels.com/api/guardian/field-notes','Explore the field notes')])])
 }
-export async function draftDispatch(payload:Payload,owner:number,form:URLSearchParams){
+/** Build an editorial draft from today's public sources only. Private leads stay on the desk. */
+export function lunarStory(note:Note){
+ const opening=promptFor(note.motif)
+ const scene=note.comparison
+  ? 'Two recordings arrived at the lunar archive. The night clerk put them on opposite ends of the table. “Before we call that two witnesses, find out who made the first copy.”'
+  : 'The night clerk opened the lunar archive and set a single recording beside an empty evidence sleeve. In pencil, she wrote the date of the search and left the date of the event blank.'
+ return scene+' '+opening
+}
+
+export async function automaticDispatch(payload:Payload){
+ const day=new Date().toISOString().slice(0,10)
+ const [note]=await fieldNotes(payload)
+ if(!note||note.day!==day)return false
+ const form=new URLSearchParams({day,story:lunarStory(note)})
+ return draftDispatch(payload,null,form)
+}
+export async function draftDispatch(payload:Payload,owner:number|null,form:URLSearchParams){
  const day=form.get('day')||'',story=form.get('story')?.trim()||''
  const note=(await fieldNotes(payload)).find(n=>n.day===day)
  if(!note||!story||story.length>2400)return false
@@ -75,13 +92,19 @@ export async function draftDispatch(payload:Payload,owner:number,form:URLSearchP
  if(!rows.length)return false
  const slug='lunar-dispatch-'+day
  const existing=await payload.find({collection:'posts',draft:true,depth:0,limit:1,where:{and:[{tenant:{equals:50}},{slug:{equals:slug}}]}})
- if(existing.totalDocs)return false
+ if(existing.totalDocs){
+   // Never replace an editor’s work. Recover the link after an interrupted draft save.
+   const prior=existing.docs?.[0]
+   if(prior?._status==='draft'&&prior.title==='Lunar dispatch · '+note.motif+' · '+day)
+    await db.query('UPDATE guardian_dispatches SET post_id=$2 WHERE day=$1 AND editor IS NOT DISTINCT FROM $3 AND post_id IS NULL',[day,prior.id,owner])
+   return false
+ }
  const post=await payload.create({collection:'posts',draft:true,depth:0,data:{
    title:'Lunar dispatch · '+note.motif+' · '+day,tenant:50,slug,_status:'draft',hero:{type:'none'},
    layout:[{blockType:'content',columns:[{size:'full',richText:dispatchBody(note,story)}]}]
  }})
  if(post._status!=='draft')throw Error('Expected draft')
- await db.query('UPDATE guardian_dispatches SET post_id=$2 WHERE day=$1 AND editor=$3',[day,post.id,owner])
+ await db.query('UPDATE guardian_dispatches SET post_id=$2 WHERE day=$1 AND editor IS NOT DISTINCT FROM $3 AND post_id IS NULL',[day,post.id,owner])
  return true
 }
 

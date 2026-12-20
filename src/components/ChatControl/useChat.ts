@@ -266,6 +266,8 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
                 ? (ch.space as Record<string, unknown>).id
                 : ch.space,
             ),
+            widgets: Array.isArray(ch.widgets)?ch.widgets:null,
+            data: ch.data && typeof ch.data==='object' ? ch.data as Record<string,unknown> : null,
             isDefault: Boolean(ch.isDefault),
           }),
         )

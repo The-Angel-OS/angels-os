@@ -45,7 +45,7 @@ export async function daily(payload:Payload){
   const {collectFieldNote}=await import('./fieldNotes')
   await collectFieldNote(payload).catch(()=>payload.logger?.warn?.('Archive comparison unavailable'))
   await import('./researchWatch').then(m=>m.scan(payload)).catch(()=>payload.logger?.warn?.('Research watch unavailable'))
-  await import('./continuity').then(m=>m.queueDispatch(payload)).catch(()=>payload.logger?.warn?.('Dispatch queue unavailable'))
+  await import('./continuity').then(async m=>{await m.queueDispatch(payload);await m.automaticDispatch(payload)}).catch(()=>payload.logger?.warn?.('Dispatch queue unavailable'))
   return report
 }
 

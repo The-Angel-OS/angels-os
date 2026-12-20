@@ -2,7 +2,7 @@
 
 # The Angel OS (`angels-os`)
 
-[Guardian Phase Ten](docs/guardian-phase-ten.md) · [Issue review](docs/issue-review.md) · [Guardian Phase Nine](docs/guardian-phase-nine.md) · [Guardian Phase Eight](docs/guardian-phase-eight.md) · [Operator guide](https://www.spacesangels.com/learn) · [Guardian Phase Seven](docs/guardian-phase-seven.md) · [Guardian Phase Six](docs/guardian-phase-six.md) · [Channels as Places](docs/channels-as-places.md) · [Guardian Phase Four](docs/guardian-phase-four.md) · [Captain’s briefing](https://www.spacesangels.com/api/guardian/bridge) · [Captain’s Log — The Elegant Part](https://www.spacesangels.com/posts/captains-log-the-elegant-part)
+[Guardian Phase Eleven](docs/guardian-phase-eleven.md) · [Guardian Phase Ten](docs/guardian-phase-ten.md) · [Issue review](docs/issue-review.md) · [Guardian Phase Nine](docs/guardian-phase-nine.md) · [Guardian Phase Eight](docs/guardian-phase-eight.md) · [Operator guide](https://www.spacesangels.com/learn) · [Guardian Phase Seven](docs/guardian-phase-seven.md) · [Guardian Phase Six](docs/guardian-phase-six.md) · [Channels as Places](docs/channels-as-places.md) · [Guardian Phase Four](docs/guardian-phase-four.md) · [Captain’s briefing](https://www.spacesangels.com/api/guardian/bridge) · [Captain’s Log — The Elegant Part](https://www.spacesangels.com/posts/captains-log-the-elegant-part)
 
 **Build Your Universe. Own Your Community. Monetize Your Work.**
 

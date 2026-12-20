@@ -2,7 +2,7 @@
 
 /**
  * ProviderSwitchboard — the "green dots" board. Live reachability of every AI
- * provider + Vercel Blob, from /api/provision-ops/ai-status. Distinct from the
+ * provider + object storage, from /api/provision-ops/ai-status. Distinct from the
  * "Providers in play" panel (which shows what was USED): this shows what's UP,
  * whether or not it's the one currently chosen. The selected provider (first
  * configured in the binding order) is flagged.
@@ -26,7 +26,7 @@ interface OpsStatus {
   probedAt: string
   order: string[]
   providers: ProviderProbe[]
-  blob: { configured: boolean; reachable: boolean | null; latencyMs: number | null; note?: string }
+  blob: { provider?: string; configured: boolean; reachable: boolean | null; latencyMs: number | null; note?: string }
 }
 
 type Dot = 'green' | 'amber' | 'red' | 'gray'
@@ -162,7 +162,7 @@ export default function ProviderSwitchboard() {
           <div>
             <div className="mb-1 mt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage</div>
             <StatusRow
-              label="Vercel Blob"
+              label={data.blob.provider || 'Object storage'}
               configured={data.blob.configured}
               reachable={data.blob.reachable}
               latencyMs={data.blob.latencyMs}
