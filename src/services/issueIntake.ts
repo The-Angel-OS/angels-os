@@ -68,11 +68,15 @@ export async function preparePR(payload:Payload,form:URLSearchParams){
  if(!issue||feed?.stale)return null
  const id=form.get('review')
  if(!id)return proposal(issue)
+ const patch=await reviewedPatch(payload,id)
+ return patch?proposal(issue,patch):null
+}
+export async function reviewedPatch(payload:Payload,id:string){
  if(!/^[0-9a-f-]{36}$/.test(id))return null
  const {rows}=await pool(payload).query("SELECT module_path,digest,revision,diff FROM guardian_patch_reviews WHERE id=$1 AND decision='approved' AND test_status='passed' AND revision=$2",[id,base.revision])
  const patch=rows[0]
  if(!patch||sha256(patch.diff)!==patch.digest)return null
- return proposal(issue,patch)
+ return patch
 }
 export const escapeText=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export async function intakeHTML(payload:Payload,jobs:{id:string;path:string;stage:string}[]){
@@ -85,5 +89,5 @@ export async function intakeHTML(payload:Payload,jobs:{id:string;path:string;sta
  ${feed.items.map(i=>`<p>${i.priority} · <a href="${repo}/issues/${i.number}">#${i.number} ${escapeText(i.title)}</a></p>`).join('')}
  ${feed.stale||!feed.items.length?'':`<form method="post"><label>Issue <select name="issue">${feed.items.map(i=>`<option value="${i.number}">#${i.number} ${escapeText(i.title)}</option>`).join('')}</select></label>
  <label>Reviewed patch <select name="review"><option value="">Plan only</option>${eligible.map(j=>`<option value="${escapeText(j.id)}">${escapeText(j.path)}</option>`).join('')}</select></label>
- <button name="action" value="proposal">Download proposed PR text</button></form>`}</details>`
+ <button name="action" value="proposal">Download proposed PR text</button>${eligible.length?'<button name="action" value="exportPatch">Export approved patch</button>':''}</form>`}</details>`
 }

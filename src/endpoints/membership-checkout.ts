@@ -12,7 +12,6 @@ import { getServerSideURL } from '@/utilities/getURL'
 import { logError } from '@/utilities/logError'
 import { getMembershipPlan } from '@/utilities/membershipPlans'
 import { originFromHeaderValues } from '@/utilities/originFromHeaders'
-import { feeCents, getPlatformFeeBps } from '@/utilities/platformFee'
 
 const MANAGER_PLAN_FALLBACK = '/'
 
@@ -156,9 +155,8 @@ export const membershipCheckoutHandler: PayloadHandler = async (req) => {
     }
 
     const tenantName = tenant.branding?.siteName || tenant.name || slug
-    const feeBps = await getPlatformFeeBps(payload, tenant.id)
-    const applicationFeeCents =
-      billingMode === 'connect' ? feeCents(plan.amountCents, feeBps) : 0
+    // Square's recurring checkout does not collect application fees.
+    const applicationFeeCents = 0
 
     const ref = generateCheckoutRef()
     const requestedProvider =
@@ -166,7 +164,7 @@ export const membershipCheckoutHandler: PayloadHandler = async (req) => {
 
     const session = await startHostedCheckout(payload, {
       ref,
-      provider: requestedProvider,
+      provider: billingMode === 'connect' ? 'square' : requestedProvider,
       kind: 'membership',
       title: `${plan.name} — ${tenantName}`,
       description: plan.description || `${plan.name} (${plan.interval}ly membership)`,

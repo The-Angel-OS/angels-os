@@ -24,6 +24,16 @@ const ENTITY = 'membership-plans'
 const ENTITY_ID = 'plans'
 const SETTING = 'plans'
 
+export function starterPlans(): MembershipPlan[] {
+  return [
+    { id: 'free', name: 'Free', amountCents: 0, interval: 'month', active: false },
+    { id: 'founding-dollar', name: 'Founding Dollar', amountCents: 100, interval: 'month', active: false },
+    { id: 'crew', name: 'Crew', amountCents: 1000, interval: 'month', active: false },
+    { id: 'navigator', name: 'Navigator', amountCents: 2500, interval: 'month', active: false },
+    { id: 'pilgrim-annual', name: 'Pilgrim Annual', amountCents: 10000, interval: 'year', active: false },
+  ]
+}
+
 export async function getMembershipPlans(
   payload: Payload,
   tenantId: number | string,
@@ -33,7 +43,7 @@ export async function getMembershipPlans(
     { entityName: ENTITY, entityId: ENTITY_ID, tenantId },
     SETTING,
   )
-  return Array.isArray(arr) ? arr : []
+  return arr === undefined ? starterPlans() : Array.isArray(arr) ? arr : []
 }
 
 export async function getMembershipPlan(

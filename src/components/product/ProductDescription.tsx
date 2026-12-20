@@ -1,4 +1,5 @@
 'use client'
+import { spreadshopLink } from '@/utilities/spreadshopLink'
 import type { Product, Variant } from '@/payload-types'
 
 import { RichText } from '@/components/RichText'
@@ -12,27 +13,6 @@ import { ContactSeller } from './ContactSeller'
 import { useCurrency } from '@payloadcms/plugin-ecommerce/client/react'
 import { StockIndicator } from '@/components/product/StockIndicator'
 import { trackViewItem } from '@/utilities/gtagEcommerce'
-
-function extractExternalOrderUrl(description: any): string | null {
-  if (!description?.root?.children) return null
-  for (const child of description.root.children) {
-    if (child.type === 'paragraph' && Array.isArray(child.children)) {
-      for (const grandChild of child.children) {
-        if (grandChild.type === 'link' && grandChild.fields?.url) {
-          const url = grandChild.fields.url
-          if (
-            url.includes('spreadshop.com') ||
-            url.includes('myspreadshop') ||
-            grandChild.children?.[0]?.text?.includes('Order')
-          ) {
-            return url
-          }
-        }
-      }
-    }
-  }
-  return null
-}
 
 export function ProductDescription({ product }: { product: Product }) {
   const { currency } = useCurrency()
@@ -86,7 +66,7 @@ export function ProductDescription({ product }: { product: Product }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id])
 
-  const externalOrderUrl = extractExternalOrderUrl(product.description)
+  const externalOrderUrl = spreadshopLink(product.description)
 
   return (
     <div className="flex flex-col gap-6">
@@ -131,7 +111,7 @@ export function ProductDescription({ product }: { product: Product }) {
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center rounded-lg bg-amber-500 px-7 py-3.5 text-base font-bold text-slate-950 transition hover:bg-amber-400 hover:shadow-lg hover:shadow-amber-500/20"
           >
-            Order Direct on Spreadshop →
+            Order Direct on Spreadshop â†’
           </a>
         </div>
       ) : (

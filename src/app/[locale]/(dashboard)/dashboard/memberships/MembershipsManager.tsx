@@ -105,7 +105,7 @@ export function MembershipsManager({
             amountCents: cents,
             interval,
             description: description.trim() || undefined,
-            active: true,
+            active: editingId ? plans.find(p => p.id === editingId)?.active !== false : true,
           },
         }),
       })

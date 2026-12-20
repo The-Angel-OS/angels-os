@@ -1,3 +1,5 @@
+import { membershipReadiness } from '@/lib/payments/readiness'
+import { headers } from 'next/headers'
 import { setRequestLocale } from 'next-intl/server'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
@@ -21,7 +23,9 @@ export default async function DashboardMembershipsPage({
   const payload = await getPayload({ config: configPromise })
   const { tenant, tenantId } = await resolveTenantFromHeaders()
 
-  const [plans, subsResult] = await Promise.all([
+  const { user } = await payload.auth({ headers: await headers() })
+  const [readiness, plans, subsResult] = await Promise.all([
+    tenantId ? membershipReadiness(payload, tenantId, Boolean(user?.collection === 'users' && user.roles?.includes('super_admin'))).catch(() => 'Payment checks unavailable') : 'Choose a portal',
     tenantId ? getMembershipPlans(payload, tenantId).catch(() => []) : Promise.resolve([]),
     tenantId
       ? payload
@@ -57,6 +61,13 @@ export default async function DashboardMembershipsPage({
   const currentPlan = planOf(tenant as { portalPlan?: string | null } | null)
 
   return (
+    <>
+    <section className="rounded-xl border p-4 mb-5 space-y-2">
+      <h2 className="font-semibold">Membership payments</h2>
+      <p className="text-sm">{readiness}</p>
+      <p className="text-sm">New portals start with five hidden tiers. Review pricing and activate only the tiers you offer. Hiding a tier stops new signups. Existing subscriptions continue.</p>
+      <a className="underline" href="/dashboard/admin/settings?tab=payments">Review seller settings</a>
+    </section>
     <MembershipsManager
       initialPlans={plans}
       subscribers={subscribers}
@@ -69,5 +80,6 @@ export default async function DashboardMembershipsPage({
       )}
       currentPlanLabel={PLAN_LABEL[currentPlan]}
     />
+    </>
   )
 }

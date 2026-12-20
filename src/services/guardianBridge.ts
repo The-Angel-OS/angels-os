@@ -1,4 +1,5 @@
-import {preparePR,issues} from './issueIntake'
+import {coverQueue} from './coverQueue'
+import {preparePR,issues,reviewedPatch} from './issueIntake'
 import {engineeringJobs} from './engineeringQueue'
 import {feedback,feedbackHTML,ratings} from './editorFeedback'
 import {engineeringHTML} from './engineeringQueue'
@@ -42,6 +43,11 @@ export const bridge:PayloadHandler=async req=>{
        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||!req.text)return deny(403)
     const form=new URLSearchParams(await req.text())
     const action=form.get('action')
+    if(action==='exportPatch'){
+      const patch=await reviewedPatch(req.payload,form.get('review')||'')
+      if(!patch)return deny(409)
+      return Response.json(patch,{headers:{...headers,'Content-Type':'application/json','Content-Disposition':'attachment; filename="guardian-review.json"'}})
+    }
     if(action==='proposal'){
       const text=await preparePR(req.payload,form)
       if(!text)return deny(409)
@@ -85,6 +91,7 @@ export const bridge:PayloadHandler=async req=>{
   const flag=!m?'No checks':m.stale?'Stale checks':m.healthy?'Checks passed':'Investigate'
   const e=escape
   const audit=await placeAudit(req.payload).catch(()=>null)
+  const covers=await coverQueue(req.payload).catch(()=>null)
   const queue=await engineeringHTML(req.payload).catch(()=>'<p>Engineering queue unavailable</p>')
   const html=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Captain’s briefing · Angel OS</title>
@@ -93,7 +100,10 @@ nav,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}nav{justify-con
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}section,article{background:#101f30;border:1px solid #28415a;padding:20px;border-radius:14px;margin:12px 0}
 p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,select,input,textarea{border:1px solid #3d5871;border-radius:8px;background:#0b1827;color:inherit;padding:9px;font:inherit;max-width:100%}textarea{width:100%;margin:10px 0}button,summary{cursor:pointer}button{background:#83e4d2;color:#091320;font-weight:650}.quiet{background:transparent;color:#bcd1e3;font-size:13px}form{margin:10px 0}input{color-scheme:dark}</style>
 <nav><a href="/dashboard">← Angel OS</a><a href="#timeline">Daily activity</a><a href="#memory">Leo memory</a><a href="/api/guardian/reviews">Patch reviews →</a></nav>
-<h1>Captain’s briefing</h1><small>Private · Flagship publishing and platform checks · Times in Eastern</small>
+<h1>Captain’s briefing</h1>
+<details id="covers"><summary>Flagship posts missing a share image · ${covers?.total??'unavailable'}</summary>
+<p>Check recent media first. Ask Leo to suggest a cover using the post ID. Review the choice before changing the post.</p>
+${covers?.items.map(p=>`<p><a href="/admin/collections/posts/${p.id}">#${p.id} · ${e(p.title)}</a></p>`).join('')??''}</details><small>Private · Flagship publishing and platform checks · Times in Eastern</small>
 <div class="grid"><article>Guardian Lab<b>${flag}</b><small>${e(m?.at)}</small></article>
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>

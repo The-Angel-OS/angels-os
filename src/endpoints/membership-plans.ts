@@ -79,7 +79,7 @@ export const membershipPlansHandler: PayloadHandler = async (req) => {
   }
 
   const p = body.plan as Partial<MembershipPlan> | undefined
-  if (!p?.id || !p.name || typeof p.amountCents !== 'number' || (p.interval !== 'month' && p.interval !== 'year')) {
+  if (!p?.id || !p.name || typeof p.amountCents !== 'number' || !Number.isSafeInteger(p.amountCents) || p.amountCents < 0 || (p.interval !== 'month' && p.interval !== 'year')) {
     return Response.json({ error: 'plan requires { id, name, amountCents:number, interval:"month"|"year" }' }, { status: 400 })
   }
   const plans = await upsertMembershipPlan(payload, tenant.id, {

@@ -1,3 +1,4 @@
+import { requireSeller } from './seller'
 /**
  * Provider-Agnostic Payment Registry & Hosted Checkout Orchestrator
  *
@@ -132,11 +133,17 @@ export async function startHostedCheckout(
   const currency = (input.currency || 'USD').toUpperCase()
 
   const connectedSquare =
-    input.connectedSquare !== undefined
+    input.chargeModel === 'platform'
+      ? null
+      : input.connectedSquare !== undefined
       ? input.connectedSquare
       : provider === 'square' && input.tenantId != null
         ? await resolveConnectedSquareForTenant(payload, input.tenantId)
         : null
+
+  if (input.chargeModel === 'direct' || connectedSquare) {
+    requireSeller(provider, connectedSquare, getPlatformSquareEnv().environment)
+  }
 
   const environment =
     provider === 'square'
@@ -144,6 +151,7 @@ export async function startHostedCheckout(
       : getPlatformPayPalEnv().environment
 
   const intentRecord: CheckoutIntentRecord = {
+    ...(input.intentData || {}),
     ref,
     provider,
     environment,
@@ -159,7 +167,6 @@ export async function startHostedCheckout(
     connectedMerchantId: connectedSquare?.merchantId,
     connectedLocationId: connectedSquare?.locationId,
     customerEmail: input.customerEmail,
-    ...(input.intentData || {}),
     createdAt: new Date().toISOString(),
   }
 
@@ -197,13 +204,21 @@ export async function verifyOrCaptureCheckout(
   },
 ): Promise<VerifiedPaymentResult> {
   const { provider, intent } = input
+  if (provider !== intent.provider || (intent.chargeModel === 'direct' && provider !== 'square')) {
+    throw new Error('Payment provider does not match the original charge.')
+  }
   if (provider === 'square') {
     const connectedSquare =
       intent.connectedMerchantId && intent.tenantId != null
         ? await resolveConnectedSquareForTenant(payload, intent.tenantId)
         : null
+    if (intent.chargeModel === 'direct' || intent.connectedMerchantId) {
+      requireSeller(provider, connectedSquare, getPlatformSquareEnv().environment, intent)
+    } else if (intent.environment !== getPlatformSquareEnv().environment) {
+      throw new Error('Square environment changed since checkout.')
+    }
     return verifySquareCheckout(payload, {
-      orderId: input.orderId || intent.externalId,
+      orderId: intent.externalId || input.orderId,
       transactionId: input.transactionId,
       connectedSquare,
     })
