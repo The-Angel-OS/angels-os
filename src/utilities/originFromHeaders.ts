@@ -1,3 +1,4 @@
+import { editorialOrigin } from '@/utilities/editorialOrigin'
 import { headers } from 'next/headers'
 
 /**
@@ -16,7 +17,7 @@ export function originFromHeaderValues(
   const h = (host || '').trim()
   if (!h) return process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'
   const scheme = proto || (h.startsWith('localhost') || h.startsWith('127.0.0.1') ? 'http' : 'https')
-  return `${scheme}://${h}`
+  return editorialOrigin(scheme + '://' + h)
 }
 
 export async function originFromHeaders(): Promise<string> {

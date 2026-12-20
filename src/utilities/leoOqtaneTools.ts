@@ -810,6 +810,7 @@ async function handleManageScheduledJobs(
     const { buildDynamicJobView } = await import('@/utilities/scheduledJobs')
     const { loadDynamicJobInstances } = await import('@/endpoints/jobs-ops')
     const saved = await getSettings(payload, JOBS_SCOPE, { includePrivate: true })
+    const latest = await getSetting(payload,JOBS_SCOPE,'guardian-seo')
     const builtIn = mergeJobStates(saved)
     const dynamic = (await loadDynamicJobInstances(payload, tenantId)).map(buildDynamicJobView)
     const jobs = [...dynamic, ...builtIn]
@@ -817,6 +818,7 @@ async function handleManageScheduledJobs(
       (j) =>
         `- **${j.id}** (${j.name}${j.isDynamic ? ' · Custom' : ''}) · ${j.enabled ? 'Enabled' : 'Paused'} · ${j.scheduleLabel} · Last: ${j.lastStatus}${j.lastDurationMs != null ? ` (${formatDurationMs(j.lastDurationMs)})` : ''}`,
     )
+    if (latest) lines.push('Guardian daily SEO review (recommendations only) '+latest)
     return `Scheduled Jobs (${jobs.length}):\n${lines.join('\n')}`
   }
 

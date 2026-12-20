@@ -1,3 +1,4 @@
+import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/auto-route
  *
@@ -167,6 +168,7 @@ async function ensureTargetChannel(
       and: [
         { tenant: { equals: Number(opts.tenantId) } },
         { slug: { equals: opts.slug } },
+        { space: { equals: Number(opts.fallbackSpaceId) } },
       ],
     },
     limit: 1,
@@ -259,6 +261,9 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
   }
 
+  if (!(await verifyTarget(payload, Number(user.id), Number(body.tenantId))))
+    return Response.json({ error: 'Select your own portal.' }, { status: 403 })
+
   const mediaId = body.mediaId
   if (!mediaId) {
     return Response.json({ ok: false, error: 'mediaId is required' }, { status: 400 })
@@ -289,6 +294,9 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   } catch {
     return Response.json({ ok: false, error: 'Media item not found' }, { status: 404 })
   }
+
+  if (Number(mediaDoc?.tenant) !== Number(tenantId) || body.spaceId != null)
+    return Response.json({ error: 'Photo destination mismatch' }, { status: 403 })
 
   // Resolve target Space (explicit spaceId or portal's main space)
   let spaceId = body.spaceId as number | string | undefined
@@ -344,27 +352,13 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
       ? screenshotsChannelSlug
       : mediaChannelSlug
 
-  // Route all auto-synced channels (#photos, #receipts, #screenshots) into the portal's
-  // AI Bus space by default when creating fresh, keeping Community spaces clean.
-  let preferredFallbackSpaceId: number | string = spaceId
-  if (!body.spaceId) {
-    try {
-      const allSpaces = await payload.find({
-        collection: 'spaces' as any,
-        where: { tenant: { equals: Number(tenantId) } },
-        limit: 20,
-        depth: 0,
-        overrideAccess: true,
-      })
-      const aiBus = (allSpaces.docs as unknown as Array<{ id: number | string; slug?: string; name?: string }>).find(
-        (s) => /ai[-_\s]?bus|system[-_\s]?bus/i.test(String(s.slug || '')) || /ai[-_\s]?bus|system[-_\s]?bus/i.test(String(s.name || '')),
-      )
-      if (aiBus?.id != null) preferredFallbackSpaceId = aiBus.id
-    } catch {
-      /* fallback to main space */
-    }
-  }
-
+  // Never resolve a private upload by slug across spaces, even on older clients.
+  const buses = await payload.find({ collection:'spaces', depth:0, limit:2, overrideAccess:true,
+    where:{and:[{tenant:{equals:Number(tenantId)}},{slug:{equals:'ai-bus'}},{visibility:{equals:'private'}}]} })
+  const preferredFallbackSpaceId = buses.docs[0]?.id
+  if (!preferredFallbackSpaceId || buses.docs.length !== 1 ||
+    (body.cameraSync === true && Number(body.syncSpaceId) !== preferredFallbackSpaceId))
+    return Response.json({ error:'Select a private AI Bus destination' },{status:409})
   const resolved = await ensureTargetChannel(payload, {
     tenantId,
     fallbackSpaceId: preferredFallbackSpaceId,

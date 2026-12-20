@@ -1,3 +1,4 @@
+import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/r2-upload-url
  *
@@ -54,6 +55,9 @@ export const mediaR2UploadUrlHandler: PayloadHandler = async (req) => {
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
+
+  if (body.cameraSync === true && !(await verifyTarget(payload, Number(user.id), Number(body.tenantId))))
+    return Response.json({ error: 'Select your own portal.' }, { status: 403 })
 
   const filename = typeof body.filename === 'string' ? body.filename : ''
   const mimeType = typeof body.mimeType === 'string' ? body.mimeType : ''

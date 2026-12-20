@@ -1,3 +1,4 @@
+import { editorialOrigin } from '@/utilities/editorialOrigin'
 import { sitemapVideo } from '@/utilities/videoSeo'
 /**
  * Dynamic Sitemap — /sitemap.xml
@@ -222,5 +223,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // A sitemap missing the Library beats a sitemap that 500s.
   }
 
+  if (editorialOrigin(baseUrl) !== baseUrl) return library
   return [...staticPages, ...pages, ...posts, ...products, ...library]
 }

@@ -1,3 +1,5 @@
+import { seoReport } from './services/guardianSeo'
+import { portalDirectory } from './services/portalDirectory'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { loadEnv } from 'payload/node'
@@ -2617,6 +2619,16 @@ export default buildConfig({
     {
       // Device direct-upload (large clips past Vercel's ~4.5MB body cap): mint a
       // presigned R2 PUT, then register the doc referencing the uploaded key.
+      path: '/guardian/seo',
+      method: 'get',
+      handler: seoReport,
+    },
+    {
+      path: '/nimue/portals',
+      method: 'get',
+      handler: portalDirectory,
+    },
+    {
       path: '/media-ops/r2-upload-url',
       method: 'post',
       handler: mediaR2UploadUrlHandler,

@@ -1,3 +1,4 @@
+import { editorialOrigin } from '@/utilities/editorialOrigin'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 
@@ -42,7 +43,7 @@ async function resolveRequestBranding(): Promise<RequestBranding> {
   } catch {
     /* non-request context — platform defaults */
   }
-  return { siteName, origin, tenantImage }
+  return { siteName, origin: editorialOrigin(origin), tenantImage }
 }
 
 const getImageURL = (
@@ -124,6 +125,7 @@ export const generateTenantRouteMeta = async (args: {
   return {
     title,
     description: args.description,
+    alternates: { canonical: branding.origin + args.path },
     openGraph: mergeOpenGraph({
       title: ogTitle,
       description: args.description || '',

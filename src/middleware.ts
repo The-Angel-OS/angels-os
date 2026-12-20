@@ -36,6 +36,8 @@ const TENANT_HEADER = 'x-tenant-id'
 const handleI18nRouting = createMiddleware(routing)
 
 export default async function middleware(request: NextRequest, context: NextFetchEvent) {
+  if (request.nextUrl.pathname === '/sitemap.xml' && request.headers.get('host') === 'platform.spacesangels.com')
+    return NextResponse.redirect('https://www.spacesangels.com/sitemap.xml', 308)
   // Self-heal any in-memory Object.prototype pollution immediately
   scrubObjectPrototype()
 

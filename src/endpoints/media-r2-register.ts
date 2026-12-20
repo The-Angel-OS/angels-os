@@ -1,3 +1,4 @@
+import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/r2-register
  *
@@ -38,6 +39,9 @@ export const mediaR2RegisterHandler: PayloadHandler = async (req) => {
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
+
+  if (body.cameraSync === true && !(await verifyTarget(payload, Number(user.id), Number(body.tenant))))
+    return Response.json({ error: 'Select your own portal.' }, { status: 403 })
 
   const key = typeof body.key === 'string' ? body.key : ''
   const mimeType = typeof body.mimeType === 'string' ? body.mimeType : ''

@@ -1,3 +1,4 @@
+import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/compile-photoblog
  *
@@ -23,6 +24,9 @@ export const mediaCompilePhotoblogHandler: PayloadHandler = async (req) => {
   }
 
   const { tenantId: headerTenantId } = await resolveTenantFromHeaders().catch(() => ({ tenantId: 1 }))
+  if (body.cameraSync === true && !(await verifyTarget(payload, Number(user.id), Number(body.tenantId))))
+    return Response.json({ error: 'Select your own portal.' }, { status: 403 })
+
   const rawTenantId = body.tenantId ?? headerTenantId ?? 1
   const tenantId: number | string =
     typeof rawTenantId === 'number' || typeof rawTenantId === 'string' ? rawTenantId : 1

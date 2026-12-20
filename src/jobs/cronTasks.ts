@@ -1,3 +1,4 @@
+import { seoReport } from '@/services/guardianSeo'
 /**
  * Scheduled work — the ten crontab lines, moved into Payload's jobs queue.
  *
@@ -331,6 +332,7 @@ type CronSpec = {
 }
 
 const SPECS: CronSpec[] = [
+  { cron:'0 10 12 * * *', handler:seoReport, path:'/api/guardian/seo/daily', retries:1, slug:'guardian-seo' },
   // — every 5 minutes ————————————————————————————————————————————————
   // heal-stalled ran every minute in the crontab; its threshold is 10 minutes,
   // so every 5 is the same watchdog for a fifth of the queries.
