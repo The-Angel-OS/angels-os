@@ -36,7 +36,7 @@ export function guardTurn<T extends Ctx>(run:Execute<T>):Execute<T>{
       try{await pool(ctx.payload).query('INSERT INTO guardian_tool_counts(owner_id,outcome) VALUES ($1,$2) ON CONFLICT(day,owner_id,outcome) DO UPDATE SET calls=guardian_tool_counts.calls+1',[ctx.userId,outcome])}catch{}
     }
     const path=resolveModule(input.path)
-    const digest=createHash('sha256').update(JSON.stringify([ctx.userId,input.action,path??input.path,input.before,input.after])).digest('hex')
+    const digest=createHash('sha256').update(JSON.stringify([ctx.userId,input.action,path??input.path,input.before,input.after,input.edits])).digest('hex')
     const prior=seen.get(digest)
     if(prior){
       await count('repeat avoided')

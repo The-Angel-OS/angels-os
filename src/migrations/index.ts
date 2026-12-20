@@ -1,3 +1,4 @@
+import * as watch from './20261220_200000_watch'
 import * as continuity from './20261220_180000_continuity'
 import * as places from './20261220_080000_places'
 import * as bridgeMemory from './20261220_020000_guardian_memory'
@@ -643,4 +644,5 @@ export const migrations = [
   { up: bridgeMemory.up, down: bridgeMemory.down, name: '20261220_020000_guardian_memory' },
   { up: places.up, down: places.down, name: '20261220_080000_places' },
   { up: continuity.up, down: continuity.down, name: '20261220_180000_continuity' },
+  { up: watch.up, down: watch.down, name: '20261220_200000_watch' },
 ];

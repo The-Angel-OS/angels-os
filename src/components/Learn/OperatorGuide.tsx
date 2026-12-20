@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Schedule a research watch', steps: [
+    <>Follow a field note in the flagship briefing. Open the case and choose daily or weekly checks. Off stops the schedule. Closing the case hides it from Leo.</>,
+    <>Check the last scan time and open matching clips from My Lunch Break or selected UAP favorites. Similarity is a lead. Check the original date and source.</>,
+    <>Ask Leo for the Captain’s briefing to compare recent field notes and UAP picks. A multi-file engineering review can group two to five independently tested modules.</>,
+  ] },
   { q: 'Follow a field note', steps: [
     <>Play the linked clip at the marked time. Look for a dated source that could challenge the claim.</>,
     <>Flagship operators can choose <b>Follow</b> in the Captain’s briefing. Save a finding and an HTTPS link. Close the investigation to remove it from future Leo context.</>,
@@ -37,7 +42,7 @@ const GUARDIAN: Task[] = [
   { q: 'Join a shared investigation', steps: [
     <>Sign in on the sponsoring portal. In Nimue 208, open Guardian quests from Home or Circle. Check the reward and closing date.</>,
     <>Join, then send your own report with evidence. The crew sees the report count. A reviewer decides each submission independently.</>,
-    <>A board reservation counts against new offers. It cannot prevent spending elsewhere and does not guarantee payment.</>,
+    <>Look for “AT held in escrow” after joining. Escrow locks the award until approval, rejection or withdrawal. Ordinary board reservations only count against new offers.</>,
   ], href: { label: 'Guardian quests', url: '/api/guardian/quests' } },
 ]
 const BOOKINGS: Task[] = [

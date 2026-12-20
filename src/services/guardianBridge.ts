@@ -1,3 +1,4 @@
+import {schedule,roundup} from './researchWatch'
 import {deskHTML,draftDispatch,follow} from './continuity'
 import {fieldNotes,promptFor} from './fieldNotes'
 import {placeAudit} from './placeAudit'
@@ -32,6 +33,10 @@ export const bridge:PayloadHandler=async req=>{
        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||!req.text)return deny(403)
     const form=new URLSearchParams(await req.text())
     const action=form.get('action')
+    if(action==='schedule'){
+      if(!await schedule(req.payload,u.id,form))return deny(409)
+      return Response.redirect(home+route+'#investigations',303)
+    }
     if(action==='follow'||action==='evidence'||action==='dispatch'){
       const ok=await (action==='dispatch'?draftDispatch:follow)(req.payload,u.id,form)
       if(!ok)return deny(409)
@@ -57,6 +62,7 @@ export const bridge:PayloadHandler=async req=>{
     db.query("SELECT DISTINCT to_char(created_at AT TIME ZONE 'America/New_York','YYYY-MM-DD') AS day FROM messages WHERE author_id=$1 AND content->'metadata'->>'autoRouted'='true' ORDER BY day DESC LIMIT 7",[u.id])])
   const {maintenance:m,seo,idea,pending,publishing}=report
   const fields=await fieldNotes(req.payload).catch(()=>[])
+  const brief=await roundup(req.payload).catch(()=>null)
   const lead=fields[0]
   const flag=!m?'No checks':m.stale?'Stale checks':m.healthy?'Checks passed':'Investigate'
   const e=escape
@@ -73,6 +79,12 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>
 <article>Human decisions<b>${pending} pending</b><a href="/api/guardian/reviews">Inspect queue</a></article></div>
+<section><h2>Across the archives</h2>
+<p>My Lunch Break · ${fields.slice(0,3).map(n=>`<a href="${e(n.primary.watch)}">${e(n.motif)}</a>`).join(' · ')||'No recent leads'}</p>
+<p>UAP favorites · ${e(brief?.checked||'Awaiting scan')}</p>
+${brief?.favorites.map(p=>`<p><a href="${e(p.watch)}">${e(p.topic)}</a> · ${e(p.question)}</p>`).join('')||'<p>No qualifying favorites.</p>'}
+<p>These are leads. Compare dates and viewpoints before drawing a conclusion.</p>
+<details><summary>First crew proposal · awaiting sponsorship</summary><p>Two independent reports on the date of a Hoover Dam photograph. One archive reference and one contemporary newspaper account. Cite the page and distinguish capture date from publication date. A reviewer should verify each citation independently. No funds allocated.</p></details></section>
 ${await deskHTML(req.payload,u.id,fields)}
 <section><h2>Haunted Moon · Editorial desk</h2>
 <p><a href="/api/guardian/field-notes">Field notes and sources</a> · <a href="https://hauntedmoon.spacesangels.com/admin/collections/posts">Episode 4 posts</a></p>
@@ -111,7 +123,7 @@ ${memory.map(r=>`<form method="post"><input type="hidden" name="id" value="${e(r
 ${memory.length<20?`<form method="post"><select aria-label="Note type" name="category">${types.map(t=>'<option>'+t+'</option>').join('')}</select><textarea name="body" maxlength="360" rows="2" required placeholder="What should Leo remember?" aria-label="Note"></textarea><button name="action" value="save">Remember in Leo DM</button></form>`:''}</section>
 <section><h2>Tool diagnostics</h2><small>Your Guardian calls over seven days · No prompts recorded here</small>
 <p>${counts.rows.map(r=>e(r.outcome)+' · '+e(r.n)).join(' / ')||'No calls recorded yet.'}</p>
-<h2>Improvement candidate</h2><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
+<h2>Improvement candidate</h2><p>Ask Leo for one review covering two to five permitted modules. Each edit runs independently. <a href="/api/guardian/reviews">Review combined patches</a>.</p><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
 ${idea?.diff?`<details><summary>Inspect daily candidate · ${e(idea.checked)}</summary><p>Revision ${e(idea.revision)} · SHA-256 ${e(idea.digest)}</p><pre style="white-space:pre-wrap">${e(idea.diff)}</pre><p>Review runs a fresh test. No changes are applied.</p></details>`:''}
 <p>Last candidate check · ${e(idea?.status||'Awaiting check')}</p>
 <form method="post"><button name="action" value="review">Test and open human review</button></form><small>Creates or retrieves a proposal. No automatic approval, merge or deployment.</small></section></html>`

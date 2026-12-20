@@ -16,7 +16,7 @@ function store(payload:Payload) {
 }
 export async function history(payload:Payload,path:string){
   const {rows}=await store(payload).query(
-    'SELECT id,revision,digest,test_status,decision,created_at FROM guardian_patch_reviews WHERE module_path=$1 ORDER BY created_at DESC LIMIT 10',[path])
+    "SELECT id,revision,digest,test_status,decision,created_at FROM guardian_patch_reviews WHERE $1=ANY(string_to_array(module_path,' + ')) ORDER BY created_at DESC LIMIT 10",[path])
   return rows.map(r=>({reviewUrl:origin+route+'?id='+r.id,revision:r.revision,digest:r.digest,
     lab:r.test_status,decision:r.decision??'pending',created:r.created_at}))
 }
@@ -27,9 +27,21 @@ export async function prepare(input:Record<string,unknown>){
   const result=await runLab(edit)
   return {...result,path:edit.path,diff,digest:sha256(diff)}
 }
+export async function prepareBundle(input:Record<string,unknown>){
+ if(!Array.isArray(input.edits)||input.edits.length<2||input.edits.length>5)throw Error('Choose 2–5 files')
+ const edits=input.edits.map(x=>validateEdit(x)).sort((a,b)=>a.path.localeCompare(b.path))
+ if(new Set(edits.map(e=>e.path)).size!==edits.length)throw Error('Duplicate file')
+ const parts=await Promise.all(edits.map(e=>prepare(e)))
+ if(parts.some(p=>p.revision!==base.revision))throw Error('Inconsistent revision')
+ const diff=parts.map(p=>p.diff).join('')
+ return {path:parts.map(p=>p.path).join(' + '),revision:base.revision,digest:sha256(diff),diff,
+   status:parts.every(p=>p.status==='passed')?'passed':'failed',reviewRequired:true,applied:false,
+   tests:parts.map(p=>({path:p.path,status:p.status}))}
+}
+
 export async function recordProposal(payload:Payload,input:Record<string,unknown>,actor:{userId?:number|string;tenantId?:number|string;roles?:string[]}){
   if(!await authorized(payload,actor))throw Error('Forbidden')
-  const candidate=await prepare(input)
+  const candidate=input.action==='bundle'?await prepareBundle(input):await prepare(input)
   const {rows}=await store(payload).query(
     'SELECT id,decision,test_status FROM guardian_patch_reviews WHERE revision=$1 AND module_path=$2 AND digest=$3 ORDER BY created_at DESC LIMIT 1',
     [candidate.revision,candidate.path,candidate.digest])
@@ -61,6 +73,7 @@ export function renderReview(rows:Row[],report:Report=null){
     return `<article><small>Requested by user ${r.requester} · ${esc(new Date(r.created_at).toISOString())}</small>
 <h2>${esc(r.module_path)}</h2><p>Lab result <strong>${status}</strong> · ${esc(r.decision || 'Awaiting review')}${r.reviewer?' by user '+r.reviewer:''}</p>
 <small>Base ${esc(r.revision)}<br>Patch SHA-256 ${esc(r.digest)}</small>
+${r.module_path?.includes(' + ')?'<p>Each module was tested separately. Run integration tests on the combined patch before merging.</p>':''}
 <pre>${esc(r.diff)}</pre>
 <a href="?id=${esc(r.id)}&amp;download=1">Download patch</a>
 ${active?`<form action="${route}" method="post">

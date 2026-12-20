@@ -63,7 +63,8 @@ export const missions:PayloadHandler=async req=>{
     const awaitingFunds=amount>0 && q.payout?.paymentMethod==='angel_token' && (Number(wallet?.balance||0)-reserved<amount || amount>1_000_000)
     const action=!openForReport(q)?null:mine?(['accepted','in_progress'].includes(mine.status)?'submit':null):
       !awaitingFunds&&!row?.mine&&(!cap||count<cap)?'accept':null
-    return [{id:q.id,title:q.title,revision:q.updatedAt,description:plain(q.description?.root).slice(0,3000),
+    const escrow=crew(q)&&(q.metadata as any)?.escrow===true
+    return [{escrow,id:q.id,title:q.title,revision:q.updatedAt,description:plain(q.description?.root).slice(0,3000),
       objectives:[...(q.objectives||[]),...(q.evidenceRequirements||[])].map(o=>o.description).filter(Boolean),
       closes:q.requirements?.expiresAt,participants:count,capacity:cap,questStatus:q.status,status:mine?.status,
       crew:crew(q),reports:crew(q)?Number(row?.reports||0):undefined,awaitingFunds:!mine&&awaitingFunds,reward:q.payout?.amount?q.payout.amount+' '+(q.payout.paymentMethod==='angel_token'?'AT':q.payout.currency+' minor units')+' · '+q.payout.type:'Volunteer',
@@ -89,7 +90,7 @@ export const missions:PayloadHandler=async req=>{
   <a href="/dashboard">← ${escape(site.name)}</a><h1>Guardian quests</h1>
   <p>Choose a mission and submit your findings for review. Only manual report quests with supported terms can be joined here. Rewards require approval.</p>
   ${cards.map(c=>`<article id="q${c.id}"><small>${c.participants} joined${c.capacity?' of '+c.capacity:''} · ${escape(c.questStatus)} · ${escape(c.status||'Not joined')}</small>
-  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.awaitingFunds?' · Sponsor funding needs review':c.reward!=='Volunteer'?c.status&& !['abandoned','rejected','paid'].includes(c.status)&&c.payout!=='paid'?' · Reserved on this quest board, subject to sponsor balance':' · Per approved report':''} ${c.payout?' · '+escape(c.payout):''}
+  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.awaitingFunds?' · Sponsor funding needs review':c.reward!=='Volunteer'?c.status&& !['abandoned','rejected','paid'].includes(c.status)&&c.payout!=='paid'?c.escrow?' · AT held in escrow':' · Reserved on this quest board, subject to sponsor balance':' · Per approved report':''} ${c.payout?' · '+escape(c.payout):''}
   ${c.crew?`<p>Shared investigation · ${c.reports} reports received. Each crew member files a separate report.</p>`:''}
   <p>${escape(c.description)}</p>${c.objectives.map(o=>'<p>• '+escape(o)+'</p>').join('')}${c.closes?'<p>Closes '+escape(c.closes)+'</p>':''}
   ${c.action?`<form method="post"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="revision" value="${escape(c.revision)}">

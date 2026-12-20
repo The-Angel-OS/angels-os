@@ -2,6 +2,10 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## Phase Nine combined review
+
+A super administrator can ask Leo for a `bundle` with two to five edits. Supply one exact path, before and after per file. The gateway still receives a single permitted edit per call. Every file must pass on the same revision. The review lists the files, the combined diff and one digest. Download and test the resulting patch in a pinned checkout before promotion. The lab does not simulate interactions between modules. See [the runbook](../../docs/guardian-phase-nine.md).
+
 ## Phase Eight review
 
 Inspect the exact daily Shorts diff, revision, digest and check time in the [private briefing](https://www.spacesangels.com/api/guardian/bridge). Opening human review runs the test again. Compare revisions and test the target URL before promotion. No patch is automatically applied. See the [operator notes](../../docs/guardian-phase-eight.md).

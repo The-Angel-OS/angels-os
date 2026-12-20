@@ -9,9 +9,10 @@ type Input = Record<string,unknown>
 type Actor = {userId?:number|string; roles?:string[]; tenantId?:number|string}
 export const definition = {
   name: 'guardian_review',
-  description: 'Guardian Lab. Super-admin only. Use captain without a path for a platform overview of publishing, search, maintenance and reviews. For briefing use a path like src/utilities/worksCanonical.ts. Use briefing for latest daily checks and human decision history by module. Flag stale or missing evidence. Respect previous rejections. Identical proposals return their existing decision. Use source to read approved GitHub TypeScript and snapshot to inspect pinned JavaScript. Test one JS edit via test. For an explicitly requested patch use propose with a single-line literal shared by both sources, then return reviewUrl to the human. You cannot approve patches. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
+  description: 'Guardian Lab. Super-admin only. Use captain without a path for a platform overview of publishing, search, maintenance and reviews. For briefing use a path like src/utilities/worksCanonical.ts. Use briefing for latest daily checks and human decision history by module. Flag stale or missing evidence. Respect previous rejections. Identical proposals return their existing decision. Use source to read approved GitHub TypeScript and snapshot to inspect pinned JavaScript. Test one JS edit via test. For an explicitly requested patch use propose with a single-line literal shared by both sources, then return reviewUrl to the human. For an explicitly requested multi-file proposal use bundle with edits for 2–5 distinct permitted paths. Tests run independently. You cannot approve patches. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
   input_schema: { type:'object' as const, additionalProperties:false, properties:{
-    action:{type:'string',enum:['snapshot','source','test','propose','briefing','captain']},
+    action:{type:'string',enum:['snapshot','source','test','propose','bundle','briefing','captain']},
+    edits:{type:'array',minItems:2,maxItems:5,items:{type:'object',properties:{path:{type:'string',enum:modules},before:{type:'string'},after:{type:'string'}},required:['path','before','after']}},
     path:{type:'string',enum:modules},
     before:{type:'string',description:'Unique exact source fragment.'},
     after:{type:'string',description:'Proposed replacement.'},
@@ -55,7 +56,12 @@ export async function guardianReview(payload:Payload,input:Input,actor:Actor) {
     if(!await authorized(payload,actor)) return 'Error: Only a signed-in super admin can use Guardian Lab.'
     if(input.action==='captain'||(input.action==='briefing'&&!input.path)){
       const {briefing}=await import('./guardianBriefing')
-      return JSON.stringify(await briefing(payload))
+      const research=await import('./researchWatch').then(m=>m.roundup(payload)).catch(()=>null)
+      return JSON.stringify({...await briefing(payload),research})
+    }
+    if(input.action==='bundle'){
+      const {recordProposal}=await import('./guardianLedger')
+      return JSON.stringify(await recordProposal(payload,input,actor))
     }
     const index=modules.indexOf(String(input.path))
     if(index<0 || typeof input.path!=='string')return 'Error: Use captain without path for an overview or select one exact path from '+modules.join(', ')+'. Do not repeat the same call.'
