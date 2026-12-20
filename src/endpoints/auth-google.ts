@@ -197,7 +197,7 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
   // Account switching: `?switch=1` forces Google's account chooser so a signed-in
   // Google user can pick a DIFFERENT account (Nimue's "Switch account" flow — clearing
   // our Payload token alone doesn't clear Google's own browser session). Normal login
-  // keeps the smoother `consent` prompt.
+  // allows Google to reuse an existing grant.
   const forceChooser = url.searchParams.get('switch') === '1'
   const params = new URLSearchParams({
     client_id: clientId,
@@ -214,7 +214,9 @@ export const authGoogleInitHandler: PayloadHandler = async (req) => {
           ? `openid email ${YOUTUBE_OAUTH_SCOPE}`
           : 'openid email profile',
     access_type: 'offline',
-    prompt: forceChooser || wantYouTube ? 'select_account consent' : 'consent',
+    // Ordinary sign-in can reuse consent. Explicit integrations can renew offline access.
+    ...(forceChooser || wantYouTube ? { prompt: 'select_account consent' }
+      : wantCalendar || wantContacts ? { prompt: 'consent' } : {}),
   })
 
   if (Object.keys(statePayload).length > 0) {

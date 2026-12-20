@@ -46,16 +46,21 @@ export const missions:PayloadHandler=async req=>{
     max(id) FILTER(WHERE participant_id=$2) mine FROM quest_participations WHERE tenant_id=$1 AND quest_id=ANY($3::int[]) GROUP BY quest_id`,[site.id,u.id,docs.map(d=>d.id)])
   const own=await req.payload.find({...options,collection:'quest-participations',limit:60,
     where:{and:[{tenant:{equals:site.id}},{participant:{equals:u.id}},{id:{in:rows.map(r=>r.mine).filter(Boolean).concat(0)}}]}})
+  const sponsored=docs.some(q=>q.payout?.amount && q.payout.paymentMethod==='angel_token')
+  const wallet=sponsored?(await req.payload.find({collection:'wallets',overrideAccess:true,limit:1,depth:0,
+    where:{and:[{tenant:{equals:site.id}},{account:{equals:'float:tenant:'+site.id}},{tokenKind:{equals:'AT'}}]}})).docs[0]:null
   const cards=docs.flatMap(q=>{
     const row=rows.find(r=>r.quest_id===q.id),mine=own.docs.find(r=>r.id===row?.mine)
     const cap=q.requirements?.maxParticipants,count=row?.members||0
     if(!mine&&!['posted','active'].includes(q.status))return []
+    const amount=q.payout?.amount||0
+    const awaitingFunds=amount>0 && q.payout?.paymentMethod==='angel_token' && (Number(wallet?.balance||0)<amount || amount>1_000_000)
     const action=!openForReport(q)?null:mine?(['accepted','in_progress'].includes(mine.status)?'submit':null):
-      !row?.mine&&(!cap||count<cap)?'accept':null
+      !awaitingFunds&&!row?.mine&&(!cap||count<cap)?'accept':null
     return [{id:q.id,title:q.title,revision:q.updatedAt,description:plain(q.description?.root).slice(0,3000),
       objectives:[...(q.objectives||[]),...(q.evidenceRequirements||[])].map(o=>o.description).filter(Boolean),
       closes:q.requirements?.expiresAt,participants:count,capacity:cap,questStatus:q.status,status:mine?.status,
-      reward:q.payout?.amount?q.payout.amount+' '+(q.payout.paymentMethod==='angel_token'?'AT':q.payout.currency+' minor units')+' · '+q.payout.type:'Volunteer',
+      awaitingFunds,reward:q.payout?.amount?q.payout.amount+' '+(q.payout.paymentMethod==='angel_token'?'AT':q.payout.currency+' minor units')+' · '+q.payout.type:'Volunteer',
       payout:mine?.payoutStatus,action}]
   })
   if(post){
@@ -78,7 +83,7 @@ export const missions:PayloadHandler=async req=>{
   <a href="/dashboard">← ${escape(site.name)}</a><h1>Guardian quests</h1>
   <p>Choose a mission and submit your findings for review. Only manual report quests with supported terms can be joined here. Rewards require approval.</p>
   ${cards.map(c=>`<article id="q${c.id}"><small>${c.participants} joined${c.capacity?' of '+c.capacity:''} · ${escape(c.questStatus)} · ${escape(c.status||'Not joined')}</small>
-  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.payout?' · '+escape(c.payout):''}
+  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.awaitingFunds?' · Sponsor funding needs review':c.reward!=='Volunteer'?' · Funds are not reserved':''} ${c.payout?' · '+escape(c.payout):''}
   <p>${escape(c.description)}</p>${c.objectives.map(o=>'<p>• '+escape(o)+'</p>').join('')}${c.closes?'<p>Closes '+escape(c.closes)+'</p>':''}
   ${c.action?`<form method="post"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="revision" value="${escape(c.revision)}">
   ${c.action==='submit'?'<label>Report and source links<textarea name="report" rows="6" required maxlength="4000"></textarea></label>':''}

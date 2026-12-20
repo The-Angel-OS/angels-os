@@ -1260,6 +1260,9 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
     systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
   }
+  if(tenantId && [1,45,46,50].includes(tenantId) && /field notes|my lunch break|mlb archive|haunted moon|research recap/i.test(effectiveMessage)){
+    systemPrompt+=' For archive comparisons call query_knowledge with query "daily field notes". Cite original timestamps. Archive claims are unverified. Keep fictional prompts distinct.'
+  }
   if(tenantId===46 && /research|recap|stand[s]? out|outlier|edge case|unusual|favorites?|liked videos|field notes|analy[sz]|analysis|what.s new/i.test(effectiveMessage)){
     const {researchContext}=await import('@/services/researchDesk')
     systemPrompt += await researchContext(req.payload,false).then(context=>context+' Use query_knowledge with query "research recap" for source summaries before analyzing claims.').catch(()=>'')

@@ -1,3 +1,4 @@
+import {fieldNotes,promptFor} from './fieldNotes'
 import {placeAudit} from './placeAudit'
 import type {PayloadHandler} from 'payload'
 import {randomUUID} from 'node:crypto'
@@ -49,6 +50,8 @@ export const bridge:PayloadHandler=async req=>{
     timeline(req.payload,u.id,date),db.query("SELECT outcome,sum(calls) n FROM guardian_tool_counts WHERE owner_id=$1 AND day>=CURRENT_DATE-6 GROUP BY outcome",[u.id]),
     db.query("SELECT DISTINCT to_char(created_at AT TIME ZONE 'America/New_York','YYYY-MM-DD') AS day FROM messages WHERE author_id=$1 AND content->'metadata'->>'autoRouted'='true' ORDER BY day DESC LIMIT 7",[u.id])])
   const {maintenance:m,seo,idea,pending,publishing}=report
+  const fields=await fieldNotes(req.payload).catch(()=>[])
+  const lead=fields[0]
   const flag=!m?'No checks':m.stale?'Stale checks':m.healthy?'Checks passed':'Investigate'
   const e=escape
   const audit=await placeAudit(req.payload).catch(()=>null)
@@ -64,12 +67,20 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>
 <article>Human decisions<b>${pending} pending</b><a href="/api/guardian/reviews">Inspect queue</a></article></div>
+<section><h2>Haunted Moon · Editorial desk</h2>
+<p><a href="/api/guardian/field-notes">Field notes and sources</a> · <a href="https://hauntedmoon.spacesangels.com/admin/collections/posts">Episode 4 posts</a></p>
+${lead?`<small>${e(lead.day)} UTC · Private fiction prompt · ${e(lead.motif)}</small>
+<p>${e(promptFor(lead.motif))}</p><p>Source · <a href="${e(lead.primary.watch)}">${e(lead.primary.title)}</a></p>
+<p>Research quest proposal · ${e(lead.question)} Request a citation and a written comparison. Sponsor review required.</p>`:'<p>Check the daily comparison job. No public source is available.</p>'}
+</section>
 <section><h2>Investigations</h2><p><a href="https://uap.spacesangels.com/api/guardian/research">Check UAP leads</a> · <a href="/api/guardian/quests">Guardian quests</a> · <a href="/dashboard/quests">Manage offers</a></p></section>
 <section><h2>Channels as places</h2><p><a href="/dashboard/spaces">Open Spaces →</a> Choose a channel and select Place to browse its files, publications and your inventory.</p>
 ${audit?`<small>Last 30 days · Channel attachments across portals · ${e(audit.at)}</small>
 <p>${e(audit.missing)} missing or mismatched files · ${e(audit.unmatched)} unmatched channel references · ${e(audit.unverified)} without a recorded creator · ${e(audit.untimed)} routed without device time</p>
 <p>${audit.missing||audit.unmatched?'Investigate broken references before moving files.':audit.unverified||audit.untimed?'Keep original references. Verify owners and device clocks before attributing older records.':'No reference issues detected.'}</p>`:'<small>Awaiting the first successful channel audit.</small>'}</section>
 <section><h2>Next actions</h2>
+${!lead||lead.day!==new Date().toISOString().slice(0,10)?'<p>Investigate field note freshness. Check the daily run and remaining eligible sources.</p>':''}
+${m?.checks?.filter(c=>c.status!=='verified').map(c=>'<p>Retest '+e(c.path)+' in Guardian Lab before approving changes.</p>').join('')||''}
 ${!m||m.stale||!m.healthy?'<p>Check the Lab and its pinned sources before reviewing edits.</p>':''}
 ${pending?'<p>Review outstanding changes before requesting new ones.</p>':''}
 <small>Search report · ${e(seo?.at||'Awaiting the daily run')}</small>

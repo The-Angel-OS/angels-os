@@ -19,7 +19,12 @@ const redirects = async () => {
     { source: '/:locale/learn/souls', destination: '/:locale/learn/works', permanent: true },
   ]
 
-  const redirects = [internetExplorerRedirect, ...worksRename]
+  const redirects = [internetExplorerRedirect, ...worksRename, {
+    source: '/Terms',
+    has: [{ type: 'host', value: '(?:www[.])?spacesangels[.]com' }],
+    destination: '/terms-of-service',
+    permanent: true,
+  }]
 
   return redirects
 }

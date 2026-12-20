@@ -1,3 +1,4 @@
+import {fieldHandler,pulse} from './services/fieldNotes'
 import {missions} from './services/missions'
 import {research} from './services/researchDesk'
 import {placeHandler} from './services/channelPlace'
@@ -2638,6 +2639,10 @@ export default buildConfig({
       path:'/guardian/quests', method:'get', handler:missions,
     },{
       path:'/guardian/quests', method:'post', handler:missions,
+    },{
+      path:'/guardian/pulse', method:'get', handler:pulse,
+    },{
+      path:'/guardian/field-notes', method:'get', handler:fieldHandler,
     },{
       path:'/guardian/research', method:'get', handler:research,
     },{

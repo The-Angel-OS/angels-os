@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
+vi.mock('@payload-config', () => ({default: Promise.resolve({})}))
 const mockGetServerSideURL = vi.hoisted(() => vi.fn().mockReturnValue('https://spacesangels.com'))
 const mockSignJWT = vi.hoisted(() =>
   vi.fn().mockImplementation(() => ({
@@ -100,6 +101,11 @@ describe('authGoogleInitHandler', () => {
     expect(location).toContain('accounts.google.com/o/oauth2/v2/auth')
     expect(location).toContain('client_id=google_client_id_test')
     expect(location).toContain('scope=openid')
+    const params = new URL(location!).searchParams
+    expect(params.get('scope')).toBe('openid email profile')
+    expect(params.has('prompt')).toBe(false)
+    const switchRes = await authGoogleInitHandler(makeReq('https://spacesangels.com/api/auth/google?switch=1'))
+    expect(new URL(switchRes.headers.get('location')!).searchParams.get('prompt')).toContain('select_account')
   })
 
   it('includes redirect param in state when provided', async () => {

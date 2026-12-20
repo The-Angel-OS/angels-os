@@ -42,6 +42,8 @@ export async function daily(payload:Payload){
   await inspectPlaces(payload).catch(()=>payload.logger?.warn?.('Channel audit unavailable'))
   const {refreshResearch}=await import('./researchDesk')
   await refreshResearch(payload).catch(()=>payload.logger?.warn?.('UAP feed refresh unavailable'))
+  const {collectFieldNote}=await import('./fieldNotes')
+  await collectFieldNote(payload).catch(()=>payload.logger?.warn?.('Archive comparison unavailable'))
   return report
 }
 
