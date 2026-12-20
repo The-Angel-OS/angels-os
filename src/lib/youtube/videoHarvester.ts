@@ -1647,7 +1647,8 @@ export async function runVideoHarvesterForTenant(
           }
         }
 
-        const videoMeta: PostVideoMeta = {
+        const videoMeta: PostVideoMeta & {researchOrigin?:string} = {
+          ...(numTenantId===46 && isLikedMode && safeProfileId==='default'?{researchOrigin:'liked/default'}:{}),
           videoId: cand.videoId,
           channelId: detail?.channelId || cand.channelId || null,
           channelTitle: detail?.channelTitle || cand.channelTitle || null,

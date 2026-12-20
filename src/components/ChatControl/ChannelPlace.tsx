@@ -3,12 +3,12 @@
 import React,{useEffect,useState} from 'react'
 import {Bookmark,CalendarDays,ChevronLeft,FileText,MapPin,Search,RefreshCw} from 'lucide-react'
 
-type Item={id:number;url:string;thumb?:string;title?:string;filename?:string;alt?:string;
+type Item={tags?:string[];copies?:number;family?:number;id:number;url:string;thumb?:string;title?:string;filename?:string;alt?:string;
   category?:string;mime_type?:string;device_time?:string;event_time?:string;stamp?:string;miles?:string;region?:string;
   message_id?:number;shared?:boolean;pinned?:boolean;saved?:boolean}
-type View={portal:string;space:string;name:string;manage:boolean;total?:number;available?:number;
+type View={topics?:{tag:string;n:number}[];similar?:number;portal:string;space:string;name:string;manage:boolean;total?:number;available?:number;
   collected?:number;undated?:number;items:Item[];quests?:{id:number;title:string}[]}
-const tabs=['All','Gallery','Documents','Screenshots','Receipts','Video','Posts','Pages','Products','Inventory']
+const tabs=['All','Gallery','Documents','Screenshots','Receipts','Video','Similar','Posts','Pages','Products','Inventory']
 const stamp=(date:string)=>new Date(date).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
 const button='inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50'
 export function ChannelPlace({channel,space,back,jump}:{channel:string;space:string;back:()=>void;jump:(id:string)=>void}){
@@ -75,11 +75,19 @@ export function ChannelPlace({channel,space,back,jump}:{channel:string;space:str
       {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
       {busy&&<p role="status" className="text-sm text-muted-foreground">Loading this place…</p>}
       {view&&<>
+        {!published&&view.portal==='UAP'&&<a className="text-sm text-primary underline" href="https://uap.spacesangels.com/api/guardian/research">Investigate the latest UAP leads ↗</a>}
+        {!published&&!!view.topics?.length&&<div className="flex flex-wrap items-center gap-1.5" aria-label="Visual topics">
+          <span className="mr-1 text-xs text-muted-foreground">Channel topics</span>
+          {view.topics.map(t=><button key={t.tag} onClick={()=>{const next=q===t.tag?'':t.tag;setTerm(next);setQ(next);setPage(1)}} aria-pressed={q===t.tag} className={'rounded-full border px-2.5 py-1 text-xs '+(q===t.tag?'bg-primary text-primary-foreground':'bg-card hover:bg-muted')}>{t.tag} · {t.n}</button>)}
+        </div>}
+        {!published&&!!view.similar&&<p className="text-sm text-muted-foreground">
+          <button onClick={()=>select('Similar')} className="font-medium text-primary underline">{view.similar} possible copies</button> · Matching size, dimensions and format. Compare the originals before deciding. Nothing is removed.
+        </p>}
         {tab==='Inventory'&&<div className="rounded-xl border border-border bg-card p-4">
           <h3 className="font-semibold">First expedition · {Math.min(goal,view.collected||0)} / {goal}</h3>
           <p className="text-sm text-muted-foreground">{!goal?'Share a file in chat to begin.':(view.collected||0)>=goal?'Collection complete. Your saved references are private to you.':'Save up to three finds from this channel. Collecting adds a private reference and leaves the original in place.'}</p>
           {goal>0&&<progress className="mt-3 w-full" value={Math.min(goal,view.collected||0)} max={goal}/>}
-          {view.quests?.map(t=><a className="block text-sm underline" href="/dashboard/quests" key={t.id}>{t.title} ↗</a>)}
+          {view.quests?.map(t=><a className="block text-sm underline" href={`/api/guardian/quests#q${t.id}`} key={t.id}>{t.title} ↗</a>)}
         </div>}
         <p className="text-xs text-muted-foreground" aria-live="polite">{published?
           (catalog?'Public portal catalog · Link an item to make it visible here.':'Linked items and public references from recent channel conversations.')+' Up to 48 results.':
@@ -95,6 +103,8 @@ export function ChannelPlace({channel,space,back,jump}:{channel:string;space:str
               <div className="p-3">
                 <h3 className="line-clamp-2 break-words text-sm font-semibold group-hover:underline">{r.title||r.filename||'Attachment'}</h3>
                 {(r.event_time||r.stamp)&&<div className="mt-1 text-xs text-muted-foreground">{stamp((r.event_time||r.stamp)!)} {published?'':r.device_time?'· Device':'· Message'}</div>}
+                {Number(r.copies)>1&&<p className="text-xs text-amber-600">Compare group {r.family} · {r.copies} files</p>}
+                {!!r.tags?.length&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{r.tags.slice(0,4).join(' · ')}</p>}
                 {(r.region||r.miles)&&<p className="mt-1 text-xs">Extracted · {r.region} {r.miles&&r.miles+' mi on odometer'}</p>}
               </div>
             </a>

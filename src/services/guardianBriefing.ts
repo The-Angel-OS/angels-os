@@ -30,12 +30,12 @@ export async function briefing(payload:Payload){
 // Bin by evidence time in the operator's selected civil day. Never infer a route from a receipt.
 export async function timeline(payload:Payload,user:number,date:string){
   const db=pool(payload)
-  const [media,video]=await Promise.all([
+  const [media,video,trail]=await Promise.all([
     db.query(`WITH events AS (
       SELECT m.tenant_id,m.channel,m.space_id,m.created_at, m.content->'metadata' AS meta,
         CASE WHEN pg_input_is_valid(m.content->'metadata'->>'sourceTime','timestamptz')
         THEN (m.content->'metadata'->>'sourceTime')::timestamptz END AS stamp
-      FROM messages m WHERE m.author_id=$1 AND m.content->'metadata'->>'autoRouted'='true'
+      FROM messages m WHERE m.status='active' AND m.author_id=$1 AND m.content->'metadata'->>'autoRouted'='true'
       AND m.channel IN ('photos','screenshots','receipts'))
       SELECT tenant_id,channel,space_id,meta->>'kind' AS kind,
         count(*)::int AS count,count(stamp)::int AS timed,
@@ -48,6 +48,17 @@ export async function timeline(payload:Payload,user:number,date:string){
       WHERE c.post_id=p.id AND c.tenant_id=p.tenant_id) transcripts
       FROM posts p WHERE p._status='published' AND p.access='public' AND p.source_type='youtube'
       AND p.published_on<=now() AND (p.published_on AT TIME ZONE 'America/New_York')::date=$1::date ORDER BY p.published_on LIMIT 40`,[date])
+    ,db.query(`WITH trail AS (
+      SELECT m.channel,m.channel_ref_id,m.space_id,m.tenant_id,m.created_at,m.content->'metadata' AS meta,
+       CASE WHEN pg_input_is_valid(m.content->'metadata'->>'sourceTime','timestamptz')
+        THEN (m.content->'metadata'->>'sourceTime')::timestamptz END device
+      FROM messages m JOIN channels c ON c.id=m.channel_ref_id AND c.space_id=m.space_id AND c.tenant_id=m.tenant_id
+      WHERE m.status='active' AND m.author_id=$1 AND m.channel IN ('photos','screenshots','receipts')
+       AND m.content->'metadata'->>'autoRouted'='true')
+      SELECT channel,channel_ref_id,space_id,tenant_id,device,coalesce(device,created_at) moment,
+       left(meta->>'kind',30) kind,left(meta->'extracted'->>'state',32) region,
+       CASE WHEN meta->'extracted'->>'odometerMiles' ~ '^[0-9]{1,8}$' THEN (meta->'extracted'->>'odometerMiles')::int END miles
+      FROM trail WHERE (coalesce(device,created_at) AT TIME ZONE 'America/New_York')::date=$2::date ORDER BY moment LIMIT 200`,[user,date])
   ])
-  return {media:media.rows,video:video.rows}
+  return {media:media.rows,video:video.rows,trail:trail.rows}
 }

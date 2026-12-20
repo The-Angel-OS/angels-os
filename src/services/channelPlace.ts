@@ -8,7 +8,7 @@ const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nos
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers})
 const denied=()=>reply({error:'This place is unavailable.'},403)
 const kinds=['posts','pages','products']
-export const groups=['All','Gallery','Documents','Screenshots','Receipts','Video','Inventory']
+export const groups=['All','Gallery','Documents','Screenshots','Receipts','Video','Similar','Inventory']
 export function dayOK(day:string){
   return !day||(/^20\d\d-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day))
 }
@@ -26,7 +26,7 @@ const args=(p:Scope)=>[p.id,p.space,p.tenant,p.slug,p.user]
 const boundary=`m.channel_ref_id=$1 AND m.space_id=$2 AND m.tenant_id=$3 AND m.channel=$4
   AND m.status='active' AND (m.visibility IN ('tenant','network') OR m.author_id=$5)`
 const files=`WITH visible AS (
-  SELECT DISTINCT ON (f.id) f.id,f.filename,f.alt,f.mime_type,m.created_at,m.id AS message_id,
+  SELECT DISTINCT ON (f.id) f.id,f.filename,f.alt,f.mime_type,f.filesize,f.width,f.height,m.created_at,m.id AS message_id,
     CASE WHEN m.author_id=$5 AND m.content->'metadata'->>'autoRouted'='true' THEN m.content->'metadata' END AS hint,
     i.media_id IS NOT NULL saved
   FROM messages m JOIN messages_attachments a ON a._parent_id=m.id
@@ -35,6 +35,14 @@ const files=`WITH visible AS (
   WHERE ${boundary} ORDER BY f.id,m.created_at DESC,m.id DESC
 ), classified AS (
  SELECT v.*,
+  CASE WHEN filesize>0 AND width>0 AND height>0 THEN
+    min(v.id) OVER (PARTITION BY mime_type,filesize,width,height) END AS family,
+  CASE WHEN filesize>0 AND width>0 AND height>0 THEN
+    count(*) OVER (PARTITION BY mime_type,filesize,width,height) ELSE 1 END AS copies,
+  ARRAY(SELECT DISTINCT lower(trim(t)) FROM media_meta mm
+    CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(mm.tags)='array' THEN mm.tags ELSE '[]'::jsonb END) AS t
+    WHERE mm.media_id=v.id AND mm.tenant_id=$3 AND mm.status='complete'
+      AND length(trim(t)) BETWEEN 2 AND 40 AND t !~ '[@/<>{}]' ORDER BY 1 LIMIT 10) tags,
   CASE WHEN hint->>'sourceKind'='screenshot' OR hint->>'kind'='screenshot' OR filename ~* '^screen[ _-]?shot' THEN 'Screenshots'
     WHEN hint->>'kind' IN ('receipt','fuel_pump','odometer','cdl_doc') OR filename ~* '^receipt' THEN 'Receipts'
     WHEN mime_type LIKE 'image/%' THEN 'Gallery' WHEN mime_type LIKE 'video/%' THEN 'Video' ELSE 'Documents' END AS category,
@@ -44,23 +52,25 @@ const files=`WITH visible AS (
 )`
 export async function browse(db:DB,p:Scope,group:string,day:string,q:string,page:number){
  const {rows}=await db.query(files+`, filtered AS (
-  SELECT c.id,filename,alt,mime_type,message_id,category,saved,device_time,created_at,
+  SELECT c.id,filename,alt,mime_type,message_id,category,saved,device_time,created_at,tags,copies,family,
     coalesce(device_time,created_at) AS event_time,
     left(hint->'extracted'->>'state',32) AS region,
     CASE WHEN (hint->'extracted'->>'odometerMiles') ~ '^[0-9]{1,8}$' THEN hint->'extracted'->>'odometerMiles' END AS miles,
     CASE WHEN hint IS NOT NULL THEN left(hint->>'kind',30) END AS device_kind
   FROM classified c
-  WHERE ($6='All' OR category=$6 OR ($6='Inventory' AND saved) OR ($6='Gallery' AND mime_type LIKE 'image/%'))
+  WHERE ($6='All' OR category=$6 OR ($6='Similar' AND copies>1) OR ($6='Inventory' AND saved) OR ($6='Gallery' AND mime_type LIKE 'image/%'))
   AND ($7::date IS NULL OR (coalesce(device_time,created_at) AT TIME ZONE 'America/New_York')::date=$7::date)
   AND ($8='' OR strpos(lower(concat_ws(' ',filename,alt,category,hint->>'kind')),lower($8))>0
-    OR EXISTS(SELECT 1 FROM media_meta mm WHERE mm.media_id=c.id AND mm.tenant_id=$3
-      AND strpos(lower(mm.tags::text),lower($8))>0))
+    OR strpos(array_to_string(tags,' '),lower($8))>0)
  )
  SELECT (SELECT count(*)::int FROM filtered) AS total,
+   (SELECT json_agg(t) FROM (SELECT tag,count(*)::int n FROM classified,unnest(tags) tag
+     GROUP BY tag ORDER BY n DESC,tag LIMIT 12) t) AS topics,
+   (SELECT count(*)::int FROM classified WHERE copies>1) AS similar,
    (SELECT count(*)::int FROM classified WHERE saved) AS collected,
    (SELECT count(*)::int FROM classified) AS available,
    (SELECT count(*)::int FROM classified WHERE device_time IS NULL) AS undated,
-   (SELECT json_agg(f) FROM (SELECT * FROM filtered ORDER BY event_time DESC,id DESC LIMIT 24 OFFSET $9) f) AS items`,
+   (SELECT json_agg(f) FROM (SELECT * FROM filtered ORDER BY CASE WHEN $6='Similar' THEN family END,event_time DESC,id DESC LIMIT 24 OFFSET $9) f) AS items`,
   [...args(p),group,day||null,q,(page-1)*24])
  return rows[0]
 }

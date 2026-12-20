@@ -48,10 +48,12 @@ describe('enforceReviewAuthority', () => {
     expect(out).toBe(data)
   })
 
-  it('passes through create operations', async () => {
-    const data = { status: 'approved', participant: 9 }
-    const out = await enforceReviewAuthority(ctx({ data, operation: 'create', user: admin }))
-    expect(out).toBe(data)
+  it('only accepts new participation for the signed-in participant without a payout', async () => {
+    const join = (data: Record<string,unknown>) => enforceReviewAuthority(ctx({ data, operation: 'create', user: participant }))
+    await expect(join({status:'accepted',participant:9})).resolves.toMatchObject({status:'accepted'})
+    for (const invalid of [{status:'approved'}, {participant:99}, {payoutStatus:'paid'}, {reviewedBy:1}, {payoutAmount:5}]) {
+      await expect(join({participant:9,...invalid})).rejects.toThrow(/only join/)
+    }
   })
 
   it('trusts internal/system calls with no req.user (overrideAccess path)', async () => {

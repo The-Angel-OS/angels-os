@@ -64,6 +64,7 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>
 <article>Human decisions<b>${pending} pending</b><a href="/api/guardian/reviews">Inspect queue</a></article></div>
+<section><h2>Investigations</h2><p><a href="https://uap.spacesangels.com/api/guardian/research">Check UAP leads</a> · <a href="/api/guardian/quests">Guardian quests</a> · <a href="/dashboard/quests">Manage offers</a></p></section>
 <section><h2>Channels as places</h2><p><a href="/dashboard/spaces">Open Spaces →</a> Choose a channel and select Place to browse its files, publications and your inventory.</p>
 ${audit?`<small>Last 30 days · Channel attachments across portals · ${e(audit.at)}</small>
 <p>${e(audit.missing)} missing or mismatched files · ${e(audit.unmatched)} unmatched channel references · ${e(audit.unverified)} without a recorded creator · ${e(audit.untimed)} routed without device time</p>
@@ -80,6 +81,9 @@ ${(seo?.reports||[]).map(r=>'<details><summary>'+e(r.origin)+'</summary>'+r.advi
 <h3>My Nimue activity</h3>
 ${events.media.map(r=>`<p>${e(time(r.first))} – ${e(time(r.last))} · ${e(sites[r.tenant_id]||r.tenant_id)} · <a href="${portal(r.tenant_id)}/dashboard/spaces/${Number(r.space_id)}/${encodeURIComponent(r.channel)}">#${e(r.channel)}</a> · ${e(r.kind)} × ${r.count}<br><small>${r.timed} device times · ${r.count-r.timed} upload times · ${r.readings} odometer readings · ${r.places} reported states</small></p>`).join('')||'<p>No routed items for this day.</p>'}
 <small>Reported states come from extracted text. They do not establish a route. No photographs or coordinates are copied here.</small>
+<details><summary>Journey evidence · ${events.trail.length} events (up to 200)</summary>
+<p>Eastern time. Follow a source to check a reading. The sequence includes delayed uploads and does not establish miles driven.</p>
+${events.trail.map(r=>`<p><small>${time(r.moment)} · ${r.device?'Device':'Upload'}</small> · <a href="${portal(r.tenant_id)}/dashboard/spaces/${Number(r.space_id)}/${Number(r.channel_ref_id)}">${e(sites[r.tenant_id]||r.tenant_id)} / #${e(r.channel)}</a> · ${e(r.kind)} ${r.region?' · reported '+e(r.region):''}${r.miles!=null?' · odometer '+e(r.miles)+' mi':''}</p>`).join('')}</details>
 <h3>Public YouTube posts across portals</h3>
 ${events.video.map(r=>`<p>${time(r.published_on)} · ${e(sites[r.tenant_id]||r.tenant_id)} · ${portal(r.tenant_id)?'<a href="'+portal(r.tenant_id)+'/posts/'+encodeURIComponent(r.slug)+'">'+e(r.slug)+'</a>':e(r.slug)} · ${r.transcripts?'Transcript indexed':'No indexed transcript'}</p>`).join('')||'No matching publications.'}
 </section>

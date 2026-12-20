@@ -1,3 +1,5 @@
+import {missions} from './services/missions'
+import {research} from './services/researchDesk'
 import {placeHandler} from './services/channelPlace'
 import {bridge as guardianBridge} from './services/guardianBridge'
 import { maintenance as guardianMaintenance } from './services/guardianMaintenance'
@@ -2633,6 +2635,12 @@ export default buildConfig({
       path: '/guardian/maintenance', method: 'post', handler: guardianMaintenance,
     },
     {
+      path:'/guardian/quests', method:'get', handler:missions,
+    },{
+      path:'/guardian/quests', method:'post', handler:missions,
+    },{
+      path:'/guardian/research', method:'get', handler:research,
+    },{
       path:'/guardian/place', method:'get', handler:placeHandler,
     },
     {

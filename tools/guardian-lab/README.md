@@ -2,6 +2,10 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## UAP investigations
+
+The daily service refreshes the [UAP research desk](../../docs/guardian-phase-six.md) independently of patch review. Check its displayed feed date separately from Lab health. Refresh failures leave the last snapshot in place.
+
 ## Channel reference checks
 
 The daily job also runs the [channel reference audit](../../docs/channels-as-places.md). Its totals are visible in the briefing. The audit leaves the source records untouched.

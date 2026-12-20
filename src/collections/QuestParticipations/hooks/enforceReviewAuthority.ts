@@ -37,7 +37,7 @@ const REVIEW_STATUSES = ['approved', 'rejected'] as const
 /** States a participation may legally enter a review decision FROM. */
 const REVIEWABLE_FROM = ['submitted', 'under_review', 'pending'] as const
 /** Fields a non-privileged caller may never mutate (audit trail + payout bookkeeping). */
-const PROTECTED_FIELDS = ['participant', 'quest', 'reviewedBy', 'payoutStatus', 'payoutAmount'] as const
+const PROTECTED_FIELDS = ['participant', 'quest', 'tenant', 'reviewedBy', 'payoutStatus', 'payoutAmount'] as const
 
 const relId = (rel: unknown): string | number | null =>
   rel != null && typeof rel === 'object'
@@ -77,6 +77,14 @@ export const enforceReviewAuthority: CollectionBeforeChangeHook = async ({
   operation,
   req,
 }) => {
+  if (operation === 'create' && req?.user) {
+    if (String(relId(data?.participant)) !== String(req.user.id) ||
+        (data?.status && data.status !== 'accepted') ||
+        (data?.payoutStatus && data.payoutStatus !== 'pending') ||
+        data?.reviewedBy || data?.reviewedAt || data?.payoutAmount != null) {
+      throw new APIError('Participants can only join for themselves before review.', 403)
+    }
+  }
   if (operation !== 'update') return data
 
   const user = req?.user

@@ -11090,6 +11090,11 @@ async function handleQueryKnowledge(
 ): Promise<string> {
   const query = (input.query as string)?.trim()
   if (!query) return 'Error: query text is required to search the knowledge base.'
+  if(Number(ctx.tenantId)===46 && /research recap|field notes|edge cases?|liked videos|favorites recap/i.test(query)){
+    const {researchContext}=await import('@/services/researchDesk')
+    const report=await researchContext(payload).catch(()=>'')
+    if(report)return report
+  }
 
   const limit = Math.min(Math.max(Number(input.limit) || 5, 1), 20)
   const documentGroup = input.documentGroup as string | undefined
