@@ -1,16 +1,17 @@
 import type { Payload, PayloadHandler } from 'payload'
 import { createHmac } from 'node:crypto'
+import {modules,readSource} from './guardianSource'
+export {modules} from './guardianSource'
 import base from './guardianSnapshot.json'
 
 const endpoint = 'https://guardian-review-gateway.kenneth-courtney.workers.dev/review'
-export const modules = ['src/utilities/editorialOrigin.ts','src/utilities/leoRouting.ts']
 type Input = Record<string,unknown>
 type Actor = {userId?:number|string; roles?:string[]; tenantId?:number|string}
 export const definition = {
   name: 'guardian_review',
-  description: 'Guardian Lab. Super-admin only. Inspect the pinned JavaScript, then test a single unique literal replacement in an isolated Cloudflare sandbox. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
+  description: 'Guardian Lab. Super-admin only. Use source to read approved GitHub TypeScript and snapshot to inspect pinned JavaScript. Test one JS edit via test. For an explicitly requested patch use propose with a single-line literal shared by both sources, then return reviewUrl to the human. You cannot approve patches. Never submit secrets. Does not apply, merge or deploy edits. Always report the test outcome and the need for human review.',
   input_schema: { type:'object' as const, additionalProperties:false, properties:{
-    action:{type:'string',enum:['snapshot','test']},
+    action:{type:'string',enum:['snapshot','source','test','propose']},
     path:{type:'string',enum:modules},
     before:{type:'string',description:'Unique exact source fragment.'},
     after:{type:'string',description:'Proposed replacement.'},
@@ -55,6 +56,11 @@ export async function guardianReview(payload:Payload,input:Input,actor:Actor) {
     const index=modules.indexOf(String(input.path))
     if(index<0 || typeof input.path!=='string')return 'Error: Select an approved module.'
     if(input.action==='snapshot')return JSON.stringify({revision:base.revision,path:input.path,source:base.code[index]})
+    if(input.action==='source')return JSON.stringify(await readSource(input.path))
+    if(input.action==='propose'){
+      const {recordProposal}=await import('./guardianLedger')
+      return JSON.stringify(await recordProposal(payload,input,actor))
+    }
     if(input.action==='test')return JSON.stringify(await runLab(input))
     return 'Error: Unknown Guardian action.'
   } catch { return 'Error: Guardian could not verify the request or test result. No code was applied.' }
@@ -69,6 +75,9 @@ export const guardianHealth:PayloadHandler=async req=>{
     const ok=await runLab(edit)
     const bad=await runLab({...edit,after:'return "low"'})
     if(ok.status!=='passed'||bad.status!=='failed')throw Error()
-    return Response.json({lab:'connected',revision:ok.revision,regression:bad.status,reviewRequired:true},{headers:{'Cache-Control':'no-store'}})
+    const {prepare}=await import('./guardianLedger')
+    const patch=await prepare({path:modules[1],before:'input.length > 1100',after:'input.length > 1150'})
+    if(patch.status!=='passed')throw Error()
+    return Response.json({github:'verified',patch:patch.digest,lab:'connected',revision:ok.revision,regression:bad.status,reviewRequired:true},{headers:{'Cache-Control':'no-store'}})
   } catch {return Response.json({error:'Check failed'},{status:503})}
 }

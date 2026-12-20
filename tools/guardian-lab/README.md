@@ -1,15 +1,35 @@
-# Guardian lab
+# Guardian Lab
 
-The private guardian-lab Worker tests one proposed edit to an approved JavaScript snapshot. The two snapshots come from editorialOrigin.ts and leoRouting.ts. Tests exercise site URL selection and task tier selection. Results always require human review. No public route, automatic Git operation, direct Leo chat connection or production credentials are configured.
+Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
-## Operator workflow
+## Try it
+
+Ask Leo to read `src/utilities/leoRouting.ts` and propose replacing `input.length > 1100` with `input.length > 1150` using Guardian Lab. Request a test result and review link. This example creates a pending proposal. Use the test action alone for a dry run.
+
+- `source` reads a pinned public GitHub revision and checks the TypeScript file digest. Only leoRouting.ts and editorialOrigin.ts are available.
+- `snapshot` returns the corresponding JavaScript used for isolated tests.
+- `test` runs a unique literal replacement in JavaScript. Keep all edits free of credentials and personal data.
+- `propose` requires one single-line edit shared by the two versions. Core builds a unified diff, runs the JavaScript checks and saves a review record with the revision, result, requester and patch digest.
+
+Open the [review queue](https://www.spacesangels.com/api/guardian/reviews) on the flagship with a super administrator session. Inspect the source, diff and test outcome. Only a passing result is eligible for approval. Each decision is recorded once. Approval leaves the repository and deployment untouched. Leo has no approval tool or repository write credentials.
+
+Download the patch and verify its SHA-256 against the review record. Check the base revision and inspect differences from the current target branch. Use git apply --check on a clean worktree. Run normal build, type and regression checks on the actual TypeScript before merging. QuickJS exercises only the fixed JavaScript cases.
+
+## Operations
+
+Use the restricted monitoring credential with GET /api/guardian/lab-health for fixed probes. These check a passing edit, a regression and GitHub patch generation without saving a proposal. Never expose the credential to a model. Unsigned, malformed and expired gateway requests return 404. A signature is valid for 30 seconds. Replaying a test cannot record a review.
+
+When refreshing the pin, update src/services/guardianSnapshot.json together with sources.json, verify both digests in guardianSource.ts against the raw Git blobs and update the fixed probes. Deploy the lab and Core in a coordinated window. Mismatched revisions fail closed. The gateway uses gateway.json as its Wrangler configuration. Preserve the private binding and keep the monitoring route restricted. Application rollback retains review history.
+
+## Direct operator checks
+
 
 Use the approved machine and the Node version supported by Wrangler. From tools/guardian-lab install with npm ci. The operator owns the Cloudflare login. Do not share the profile or tokens with the model.
 
 1. Run `node review.mjs list` to see the pinned JavaScript and source revision. Give Leo just the relevant function and ask for one JSON edit using example.json as the schema.
 2. Inspect the proposal for unintended data. Save only the path, unique before string and replacement after string. Never put credentials, user data or unrelated source into the proposal.
 3. Run `node review.mjs example.json` for a harmless demonstration or use the inspected proposal path. The operator tool contacts the private Worker through an authenticated remote service binding. The edit must match exactly once. Total edit size is limited to 4,096 characters. The server chooses the base source.
-4. Review the result. A passing result covers only the fixed cases for that function. The JS is compiled from TS and a reviewer must still translate the proposal into a source patch, review the diff, and run normal repository checks. No deployment or merge happens here.
+4. Review the result. A passing result covers only the fixed cases for that function. The JS is compiled from TS and a reviewer using this CLI must still translate the proposal into a source patch, review the diff, and run normal repository checks. No deployment or merge happens here.
 
 ## Maintenance
 
@@ -18,7 +38,3 @@ Run `node snapshot.mjs` from this folder to regenerate engine.wasm and refresh s
 The default worker creates a fresh QuickJS context for every request and drops it in a finally block. A guest has no injected network, file, process or credential APIs. The guest uses a 2 MiB heap limit, a 128 KiB stack bound and an instruction interrupt. These are additional safeguards inside the Worker, not a guarantee against interpreter defects. The surrounding Worker has no data bindings. The Lab class retains the namespace from the earlier container experiment.
 
 The alternative container.json and worker.mjs are an undeployed Linux design for a paid account. The simulated test in smoke.mjs does not prove Linux execution. Do not switch the live Worker to the experimental configuration without verifying account entitlement, cost limits and the different request format. Keep the service binding private.
-
-## Next integration
-
-An administrator-only Leo action can prepare a proposal with the pinned revision and a review ID. A trusted operator should inspect it before sending it to the lab. Record the decision and test result separately. A direct chat integration still needs an authenticated connection between Railway and the private Worker. Keep deployment credentials outside the model and keep approval for applying code separate from test execution.

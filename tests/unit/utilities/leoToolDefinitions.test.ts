@@ -8,6 +8,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Tool registry tests do not boot the Payload application.
+vi.mock('@payload-config', () => ({default:{}}))
 // Mock external dependencies to allow import
 vi.mock('stripe', () => ({
   default: vi.fn().mockImplementation(() => ({})),
@@ -32,6 +34,14 @@ import { CORE_TOOL_NAMES, selectToolsForModel } from '@/utilities/leoToolSelecti
 // ---------------------------------------------------------------------------
 
 describe('LEO Tool Definitions', () => {
+  it('dispatches a Guardian snapshot only for current super admins', async () => {
+    const payload = {findByID: vi.fn(async () => ({roles:['super_admin']}))} as any
+    const request = {action:'snapshot', path:'src/utilities/leoRouting.ts'}
+    const result = await executeToolCall('guardian_review',request,{userId:3,tenantId:1,roles:['super_admin'],payload})
+    expect(result).toContain('leoTaskTier')
+    const denied = await executeToolCall('guardian_review',request,{userId:3,tenantId:1,roles:['admin'],payload})
+    expect(denied).not.toContain('leoTaskTier')
+  })
   it('exports LEO_TOOLS as a non-empty array', () => {
     expect(Array.isArray(LEO_TOOLS)).toBe(true)
     expect(LEO_TOOLS.length).toBeGreaterThan(0)

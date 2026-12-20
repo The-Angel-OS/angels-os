@@ -92,7 +92,7 @@ const MANAGER: string[] = [
   'combine_images', 'complete_enlistment', 'configure_availability',
   'configure_business', 'configure_endeavor', 'configure_payment_method', 'configure_service',
   'connect_stripe_account', 'connector_health_summary', 'create_announcement',
-  'manage_scheduled_jobs', 'manage_revisions',
+  'manage_scheduled_jobs', 'manage_revisions', 'notify_owner',
   'create_customer_profile', 'create_event', 'create_form', 'create_membership_plan',
   'create_page', 'create_post', 'create_post_from_media', 'create_product', 'create_quest',
   'create_space', 'create_work_from_url', 'delegate_task', 'delete_membership_plan',

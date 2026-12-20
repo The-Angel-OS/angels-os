@@ -167,7 +167,9 @@ export function selectToolsForContext<T extends { name: string; description?: st
   opts: { cap?: number } = {},
 ): T[] {
   const cap = opts.cap ?? 40
-  const core = tools.filter((t) => CORE_TOOL_NAMES.has(t.name) || ADMIN_CORE_TOOL_NAMES.has(t.name))
+  // Preserve messaging and personal context on cloud calls without expanding small provider payloads.
+  const core = tools.filter((t) => CORE_TOOL_NAMES.has(t.name) || ADMIN_CORE_TOOL_NAMES.has(t.name) ||
+    t.name === 'send_message' || t.name === 'my_place')
   const msgTokens = tokenize(userMessage)
   if (msgTokens.length === 0 || tools.length <= cap) {
     // No signal, or already small enough — don't bother scoring.
