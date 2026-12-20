@@ -29,25 +29,34 @@ import {missions} from '../../src/services/missions'
 describe('Member quest flow',()=>{
  it('checks portal, membership, revisions and report ownership without granting an award',async()=>{
   let member=true, record:any=null, locked=true
-  const quest={id:7,title:'Watch',status:'posted',updatedAt:'rev',tenant:46}
+  let balance=0
+  const quest={id:7,title:'Watch',status:'posted',updatedAt:'rev',tenant:46,
+    payout:{type:'fixed',paymentMethod:'angel_token',amount:10}}
   const db={query:async(sql:string)=>{
     if(sql.includes('tenant_memberships'))return {rows:member?[{id:46,name:'UAP'}]:[]}
     return {rows:record?[{quest_id:7,mine:5,members:1}]:[]}
   },connect:async()=>({query:async()=>({rows:[{locked}]}),release(){}})}
   const req:any={url:'https://uap.spacesangels.com/api/guardian/quests',method:'GET',user:{id:9,collection:'users'},
     headers:new Headers({host:'uap.spacesangels.com',origin:'https://uap.spacesangels.com','sec-fetch-site':'same-origin','content-type':'application/x-www-form-urlencoded'}),
-    payload:{db:{pool:db},find:async({collection}:any)=>({docs:collection==='quests'?[quest]:record?[record]:[]}),
+    payload:{db:{pool:db},find:async({collection}:any)=>({docs:collection==='wallets'?[{balance}]:collection==='quests'?[quest]:record?[record]:[]}),
       create:async({data}:any)=>{record={...data,id:5}},update:async({data}:any)=>{record={...record,...data}}}}
   const call=async()=>await missions(req) as Response
+  expect(await (await call()).text()).toContain('Sponsor funding needs review')
+  balance=10
   expect(await (await call()).text()).toContain('Join quest')
   req.method='POST'
   req.text=async()=>'action=accept&id=7&revision=rev&status=approved&participant=88'
+  balance=9
+  expect((await call()).status).toBe(409)
+  expect(record).toBeNull()
+  balance=10
   member=false;expect((await call()).status).toBe(403)
   member=true;locked=false;expect((await call()).status).toBe(409)
   locked=true;quest.updatedAt='new';expect((await call()).status).toBe(409)
   quest.updatedAt='rev';expect((await call()).status).toBe(303)
   expect(record).toMatchObject({status:'accepted',tenant:46,participant:9})
   expect((await call()).status).toBe(409)
+  balance=0 // A participant can still provide evidence after sponsor funds change.
   req.text=async()=>'action=submit&id=7&revision=rev&report=observed&status=paid'
   expect((await call()).status).toBe(303)
   expect(record.status).toBe('submitted')
