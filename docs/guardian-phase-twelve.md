@@ -21,3 +21,16 @@ Build 209 (1.3.9) is a candidate. On the flagship or UAP Home, expand UAP resear
 ## Verification
 
 Run the tests in [Guardian verification](../.github/workflows/guardian.yml) with the frozen lockfile. A blocked GitHub runner remains unverified. Verify the private endpoints reject guests and check the issue snapshot and UAP scores after a signed daily run. Keep beta database work separate from the production app and database.
+
+## Payload compatibility probe
+
+Core remains on 3.97.0. In a disposable PostgreSQL 18 cluster, version 3.97.0 passed the public visibility, draft isolation, relationship and evidence array checks. With schema push disabled, 4.0.0-beta.15 failed on the first report query because reports_evidence._uuid was missing. This tests a direct switch on an unchanged schema. A supported migration must preserve array identifiers and version history before we can judge compatibility. The draft edit check is still pending.
+
+To reproduce on Windows with PowerShell 7, Node 22 and PostgreSQL binaries, copy [the probe](../tools/payload4-trial) to a fresh scratch directory without spaces outside the repository. From that directory run the following with the paths to an installed Core checkout and PostgreSQL binaries.
+
+```powershell
+corepack pnpm@10 install --ignore-scripts
+pwsh -NoProfile -File ./trial.ps1 -Core C:\Dev\angels-os -PgBin C:\Dev\tools\pgsql\bin
+```
+
+Use a free loopback port 55942. The probe creates a random password and a local synthetic database, then stops the cluster after the check. A failing beta check returns a nonzero exit code. Discard the scratch directory after confirming shutdown. Never point this probe at a live database.
