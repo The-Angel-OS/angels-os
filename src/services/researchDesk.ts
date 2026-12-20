@@ -1,3 +1,4 @@
+import {ratings} from './editorFeedback'
 import type {Payload,PayloadHandler} from 'payload'
 import {pool} from './guardianTurn'
 import {getJsonSetting,setJsonSetting} from './SettingService'
@@ -41,7 +42,7 @@ export async function recap(payload:Payload){
    if((newer&&recent?.createdPostSlugs.includes(row.slug))||
       (row.origin==='liked/default'&&(!saved||Date.parse(row.published_on)>Date.parse(saved.checked))))videos.add(row.video)
  }
- return {asOf:newer?recent!.runAt:saved?.checked||null,clips:rows.length,picks:shortlist(rows,videos)}
+ return {asOf:newer?recent!.runAt:saved?.checked||null,clips:rows.length,picks:shortlist(rows,videos,await ratings(payload))}
 }
 const esc=(s:unknown)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const research:PayloadHandler=async req=>{
@@ -53,8 +54,8 @@ export const research:PayloadHandler=async req=>{
 <title>UAP field notes · Research desk</title><style>body{background:#081421;color:#e5edf3;font:17px/1.55 system-ui;max-width:44rem;margin:auto;padding:5vw}a,small{color:#8ee6d5}h1{font:3rem Georgia;margin:.4em 0}h2{line-height:1.2}article{margin:2em 0;border-top:1px solid #426073;padding-top:1.4em}strong{color:#f3cb80}</style>
 <a href="/">UAP</a> / RESEARCH DESK<h1>Worth a second look</h1>
 <p>Feed checked through ${esc(desk.asOf?.slice(0,10)||'pending')} UTC · ${desk.clips} indexed segments compared</p>
-<p>Up to three leads from different channels. Each has transcript coverage and less overlap with other videos in this archive. These are source claims. Independent verification is still open.</p>
-${desk.picks.map(p=>`<article><small>${esc(p.topic)} · Published ${esc(new Date(p.published).toISOString().slice(0,10))}</small><h2>${esc(p.title)}</h2><p>${esc(p.summary)}</p><p><strong>${esc(p.question)}</strong></p><a href="${esc(p.watch)}">Watch from ${Math.floor(p.start/60)}:${String(p.start%60).padStart(2,'0')}</a> · <a href="${esc(p.source)}">Read the analysis</a></article>`).join('')||'<p>No qualifying leads yet.</p>'}
+<p>Up to three leads from different channels. Each has transcript coverage and less overlap with other videos in this archive. These are source claims. Novelty measures distance from the nearest matching clip in another video. Independent verification is still open.</p>
+${desk.picks.map(p=>`<article><small>${esc(p.topic)} · Novelty ${p.novelty}/100 · Published ${esc(new Date(p.published).toISOString().slice(0,10))}</small><h2>${esc(p.title)}</h2><p>${esc(p.summary)}</p><p><strong>${esc(p.question)}</strong></p><a href="${esc(p.watch)}">Watch from ${Math.floor(p.start/60)}:${String(p.start%60).padStart(2,'0')}</a> · <a href="${esc(p.source)}">Read the analysis</a></article>`).join('')||'<p>No qualifying leads yet.</p>'}
 <p>Ask Leo on UAP, “What stands out in the research recap, and what could disprove it?”</p><a href="/posts">Browse the archive</a></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
 }
 export async function researchContext(payload:Payload,includeText=true){

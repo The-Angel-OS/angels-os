@@ -1,3 +1,6 @@
+import {preparePR,issues} from './issueIntake'
+import {engineeringJobs} from './engineeringQueue'
+import {feedback,feedbackHTML,ratings} from './editorFeedback'
 import {engineeringHTML} from './engineeringQueue'
 import {schedule,roundup} from './researchWatch'
 import {deskHTML,draftDispatch,follow} from './continuity'
@@ -28,12 +31,26 @@ export const bridge:PayloadHandler=async req=>{
   const u=req.user
   if(u?.collection!=='users'||!await authorized(req.payload,{userId:u.id,roles:u.roles??[]}))return deny(403)
   const url=new URL(req.url||home)
+  if(req.method==='GET'&&url.searchParams.get('format')==='mobile'){
+    if(!['www.spacesangels.com','spacesangels.com'].includes(req.headers.get('host')||''))return deny(403)
+    const [jobs,feed]=await Promise.all([engineeringJobs(req.payload,u.id),issues(req.payload)])
+    return Response.json({jobs:jobs.slice(0,6).map(({path,stage,date})=>({path,stage,date})),issues:feed&&!feed.stale?feed.items.slice(0,4).map(({number,area,priority})=>({number,area,priority})):[]},{headers:{'Cache-Control':'private, no-store'}})
+  }
   const db=pool(req.payload)
   if(req.method==='POST'){
     if(req.headers.get('origin')!==home||req.headers.get('sec-fetch-site')!=='same-origin'||
        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||!req.text)return deny(403)
     const form=new URLSearchParams(await req.text())
     const action=form.get('action')
+    if(action==='proposal'){
+      const text=await preparePR(req.payload,form)
+      if(!text)return deny(409)
+      return new Response(text,{headers:{...headers,'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="guardian-pr.txt"'}})
+    }
+    if(action==='feedback'){
+      if(!await feedback(req.payload,form))return deny(409)
+      return Response.redirect(home+route+'#editorial',303)
+    }
     if(action==='schedule'){
       if(!await schedule(req.payload,u.id,form))return deny(409)
       return Response.redirect(home+route+'#investigations',303)
@@ -84,7 +101,7 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <section><h2>Across the archives</h2><p>Nimue 208 · Enable Owner Alerts to receive new field notes while the app is active. Private watch alerts on the flagship omit titles and evidence.</p>
 <p>My Lunch Break · ${fields.slice(0,3).map(n=>`<a href="${e(n.primary.watch)}">${e(n.motif)}</a>`).join(' · ')||'No recent leads'}</p>
 <p>UAP favorites · ${e(brief?.checked||'Awaiting scan')}</p>
-${brief?.favorites.map(p=>`<p><a href="${e(p.watch)}">${e(p.topic)}</a> · ${e(p.question)}</p>`).join('')||'<p>No qualifying favorites.</p>'}
+${feedbackHTML(brief?.favorites||[],await ratings(req.payload).catch(()=>({})))}
 <p>These are leads. Compare dates and viewpoints before drawing a conclusion.</p>
 <details><summary>First crew proposal · awaiting sponsorship</summary><p><a href="https://www.loc.gov/item/97517317/">Library of Congress 97517317 · Ben Glaha, Boulder Dam concrete mixer</a>. The catalog gives 1934. Can we narrow the exposure date?</p><ol><li>Find a dated construction log or original caption and cite its archive identifier.</li><li>Find a contemporary newspaper account and cite the issue and page. Flag shared captions or syndicated material.</li></ol><p>Submit one report per person with a link, date range and uncertainty. A separate reviewer verifies provenance. An honest inconclusive result qualifies with a documented search.</p><p>Proposed flagship crew · two seats · seven days from opening · fixed AT per accepted report. Sponsor, amount and independent reviewer pending. No offer posted or funds allocated.</p></details></section>
 ${await deskHTML(req.payload,u.id,fields)}
