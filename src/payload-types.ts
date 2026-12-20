@@ -6731,6 +6731,8 @@ export interface Work {
    * Offered to EVERY portal on top of subscribers (e.g. the Handbook). A portal can still opt out.
    */
   availableGlobally?: boolean | null;
+  searchVisibility: 'full' | 'landing' | 'off';
+  featureOnFlagship?: boolean | null;
   /**
    * Who may read this. "Purchase" means they buy the product below.
    */
@@ -10440,6 +10442,8 @@ export interface WorksSelect<T extends boolean = true> {
   published?: T;
   owner?: T;
   availableGlobally?: T;
+  searchVisibility?: T;
+  featureOnFlagship?: T;
   access?: T;
   product?: T;
   status?: T;

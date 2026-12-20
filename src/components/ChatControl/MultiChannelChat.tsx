@@ -1,4 +1,5 @@
 'use client'
+import { watchFor } from '@/services/guardianDesk'
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -17,6 +18,7 @@ import { SpacesMenuHeader } from './SpacesMenuHeader'
 import { LiveKitButton } from './LiveKitButton'
 import { MemberPanelTrigger, MemberPanel } from './MemberPanel'
 import { ChannelSettingsPanel } from './ChannelSettingsPanel'
+import { ArcadeShelf } from '@/components/Interactive/ArcadeShelf'
 import { AppletBar } from './AppletBar'
 import { FilesBrowser } from './applets/FilesBrowser'
 import { TaskBoard } from './applets/TaskBoard'
@@ -287,7 +289,7 @@ export function MultiChannelChat({
   // Chat is always on; everything else is opt-in but available.
   const enabledApplets = useMemo(() => {
     const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book', 'arcade']
-    return DEFAULT_APPLETS.filter((a) => spaceAppletIds.includes(a.id))
+    return DEFAULT_APPLETS.filter((a) => a.id === 'chat' || spaceAppletIds.includes(a.id))
   }, [activeSpace])
 
   // Reset applet & search when switching channels
@@ -1025,6 +1027,20 @@ export function MultiChannelChat({
               pinnedIds={pinnedIds}
               onTogglePin={activeChannelData?.id ? handleTogglePin : undefined}
             />
+            {watchFor(activeSpaceId, activeChannel) && (
+              <div role="group" aria-label="Guardian Watch controls"
+                className="flex shrink-0 flex-wrap items-center gap-1 border-t px-3 py-2">
+                <span className="mr-2 text-xs font-semibold">Guardian Watch</span>
+                {['Run', 'Status', 'Pause', 'Resume', 'Stop'].map(action => (
+                  <button type="button" key={action} disabled={isLoading}
+                    title={action === 'Run' ? 'Check the latest published post' : action + ' Guardian check'}
+                    onClick={() => void sendMessage('guardian ' + action.toLowerCase())}
+                    className="min-h-9 rounded-md border px-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 disabled:opacity-50">
+                    {action}
+                  </button>
+                ))}
+              </div>
+            )}
             <MessageInput
               onSend={sendMessage}
               disabled={isLoading}
@@ -1069,6 +1085,7 @@ export function MultiChannelChat({
           />
         ) : activeApplet === 'arcade' ? (
           <div className="flex-1 overflow-y-auto bg-background/60 py-2">
+            {tenantId && <ArcadeShelf key={tenantId} scope={'&where[tenant][equals]=' + encodeURIComponent(tenantId)} />}
             <Match3Game
               spaceId={activeSpaceId}
               channelSlug={activeChannel}

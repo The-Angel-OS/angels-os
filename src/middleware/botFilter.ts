@@ -37,7 +37,7 @@ const BLOCKED_BOT_UA_RE =
  * 100% automated scanner traffic.
  */
 const SCANNER_PATH_RE =
-  /^\/(?:[a-z]{2}\/)?(?:wp-admin|wp-login|wp-content|wp-includes|wp-json|xmlrpc\.php|wp-config|wlwmanifest\.xml|\.env|\.git|\.aws|\.ssh|\.vscode|\.htaccess|\.well-known\/security\.txt|phpmyadmin|pma|myadmin|mysql|sqladmin|cgi-bin|vendor\/phpunit|actuator|solr|hudson|jenkins|boaform|HNAP1|GponForm|evox|telescope|_ignition|debug\/default)(?:\/|$|\.)/i
+  /^\/(?:[a-z]{2}\/)?(?:wp-admin|wp-login|wp-content|wp-includes|wp-json|xmlrpc\.php|wp-config|wlwmanifest\.xml|\.env|\.git|\.aws|\.ssh|\.vscode|\.htaccess|phpmyadmin|pma|myadmin|mysql|sqladmin|cgi-bin|vendor\/phpunit|actuator|solr|hudson|jenkins|boaform|HNAP1|GponForm|evox|telescope|_ignition|debug\/default)(?:\/|$|\.)/i
 
 /**
  * Non-Next server script extensions probed by vulnerability scanners.

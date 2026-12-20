@@ -4,7 +4,7 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import LearnExperience from '@/components/Learn/LearnExperience'
 import { hasFeature } from '@/utilities/tenantFeatures'
-import { getAvailableWorks } from '@/works/registry'
+import { getLibraryShelf } from '@/works/registry'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 
 export const metadata = {
@@ -24,7 +24,7 @@ export default async function LearnPage({
   setRequestLocale(locale)
 
   const { tenant } = await resolveTenantFromHeaders()
-  const souls = hasFeature(tenant, 'works') ? await getAvailableWorks(tenant?.slug) : []
+  const souls = hasFeature(tenant, 'works') ? await getLibraryShelf(tenant?.slug) : []
 
   // The Library section hides when empty for non-managers (admins manage it via
   // the dashboard control panel, so an empty public block is just noise).

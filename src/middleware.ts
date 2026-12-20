@@ -1,3 +1,6 @@
+import { relayBurst } from './middleware/guardianRelay'
+import type { NextFetchEvent } from 'next/server'
+import { normalizedPath, reservedPath, recordProbe } from './middleware/guardPaths'
 import createMiddleware from 'next-intl/middleware'
 import { NextRequest, NextResponse } from 'next/server'
 import { routing } from './i18n/routing'
@@ -32,7 +35,7 @@ const TENANT_HEADER = 'x-tenant-id'
 
 const handleI18nRouting = createMiddleware(routing)
 
-export default async function middleware(request: NextRequest) {
+export default async function middleware(request: NextRequest, context: NextFetchEvent) {
   // Self-heal any in-memory Object.prototype pollution immediately
   scrubObjectPrototype()
 
@@ -42,12 +45,22 @@ export default async function middleware(request: NextRequest) {
   // ── 1. Edge Scanner Path Block (<1ms, 0 DB queries) ───────────────────────
   // Drop WordPress/PHP/.env/VCS exploit probes before Next.js routing or
   // /[locale]/[...slug] page lookups ever run.
-  if (isBlockedScannerPath(pathname)) {
+  const cleanPath = normalizedPath(pathname)
+  const site = (request.headers.get('host') || '').split(':')[0]
+  if (reservedPath(cleanPath, site) || isBlockedScannerPath(cleanPath)) {
+    const event = recordProbe(site)
+    if (event) console.warn(JSON.stringify(event))
+    if (event?.event === 'guardian.probe_burst' && event.site !== 'other') {
+      context.waitUntil(relayBurst(event.site, event.count))
+    }
     return new NextResponse('Not Found', {
       status: 404,
-      headers: { 'Cache-Control': 'public, max-age=86400' },
+      headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
     })
   }
+
+  // Files used to skip middleware entirely. Preserve file delivery after filtering.
+  if (pathname.includes('.')) return NextResponse.next()
 
   // ── 2. Edge Bad-Bot & AI Scraper Block ────────────────────────────────────
   // Allow /api/health and /api/stripe/webhooks regardless of UA; block known
@@ -228,7 +241,7 @@ export const config = {
   matcher: [
     /*
      * Match all pathnames except:
-     * - _next, _vercel, static files
+     * - _next, _vercel (other files pass through after the path guard)
      * - /api/auth/complete, /api/auth/set-cookie (OAuth cookie endpoints —
      *   must be fully excluded so middleware never wraps/interferes with
      *   their Set-Cookie headers. See attempt #10 in auth/complete/route.ts)
@@ -237,6 +250,6 @@ export const config = {
      * handled like /api (header injection, no i18n routing) so that the
      * PayloadAdminLEO component and admin server rendering know the tenant.
      */
-    '/((?!_next|_vercel|api/auth/complete|api/auth/set-cookie|api/auth/clear-cookie|.*\\..*).*)',
+    '/((?!_next|_vercel|api/auth/complete|api/auth/set-cookie|api/auth/clear-cookie).*)',
   ],
 }

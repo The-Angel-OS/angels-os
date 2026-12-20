@@ -9,8 +9,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { publicWithTenantScope } from '@/access/publicWithTenantScope'
 import { setTenantFromHeader } from './hooks/setTenantFromHeader'
-import { autoAnalyzeUpload } from './hooks/autoAnalyzeUpload'
-import { mediaToAiBus } from './hooks/mediaToAiBus'
+import { onMediaCreated } from './hooks/onMediaCreated'
 import { guardVideoUpload } from './hooks/guardVideoUpload'
 
 const filename = fileURLToPath(import.meta.url)
@@ -39,7 +38,7 @@ export const Media: CollectionConfig = {
     // uploaded photo is deeply searchable later regardless of how it arrived.
     // Analyze the upload AND drop a message into the AI Bus `media` channel, so
     // every asset is both searchable and visible in the observable message flow.
-    afterChange: [autoAnalyzeUpload, mediaToAiBus],
+    afterChange: [onMediaCreated],
   },
   fields: [
     {

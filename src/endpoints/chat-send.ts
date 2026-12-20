@@ -1,3 +1,5 @@
+import { watchFor, command } from '@/services/guardianDesk'
+import { authorized, operate } from '@/services/guardianWatch'
 /**
  * Chat Send Endpoint — POST /api/chat/send
  *
@@ -176,6 +178,12 @@ export const chatSendHandler: PayloadHandler = async (req) => {
         : content && typeof content === 'object'
           ? String((content as Record<string, unknown>).text ?? '')
           : ''
+    const desk = watchFor(spaceId, channel)
+    const operator = Number(req.user.id)
+    const control = desk && command(text)
+    if (control && (isSystemAuthor || Number(tenantId) !== desk.tenant || !(await authorized(req.payload, desk, operator)))) {
+      return Response.json({ message: 'Active space administrator required' }, { status: 403 })
+    }
     const messageData = buildBusMessageData({
       space: spaceId as number | string, // validated at runtime by normalizeSpaceId
       channel,
@@ -231,6 +239,15 @@ export const chatSendHandler: PayloadHandler = async (req) => {
       req, // shared connection — see PASS_REQ_RULE.md
       depth: 0,
     })
+
+    if (desk && control) {
+      try {
+        await operate(req.payload, desk, operator, text)
+        return Response.json({ doc: saved, guardian: true }, { status: 201 })
+      } catch {
+        return Response.json({ message: 'Guardian command unavailable' }, { status: 503 })
+      }
+    }
 
     // Phase 2: link the media in a follow-up update, isolated in its own try/catch
     // so a media-relationship failure can NEVER roll back the (already-committed)

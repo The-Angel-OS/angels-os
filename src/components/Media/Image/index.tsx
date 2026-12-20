@@ -71,6 +71,7 @@ export const Image: React.FC<MediaProps> = (props) => {
       alt={alt || ''}
       className={cn(imgClassName)}
       fill={fill}
+      style={props.objectPosition ? { objectPosition: props.objectPosition } : undefined}
       height={!fill ? height || heightFromProps : undefined}
       onClick={onClick}
       onLoad={() => {

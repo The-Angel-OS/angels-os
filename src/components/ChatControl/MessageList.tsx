@@ -1,5 +1,7 @@
 'use client'
 
+import { PromptIndex } from './PromptIndex'
+
 import React, { useRef, useEffect, useCallback, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -948,7 +950,7 @@ function CompactMessageRow({
 
   return (
     <div
-      id={`msg-${msg.id}`}
+      data-prompt-key={msg.role==='user'?String(msg.id):undefined} id={`msg-${msg.id}`}
       className={`group/msg flex scroll-mt-24 rounded-xl transition-colors duration-700 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
     >
       <div className="max-w-[80%]">
@@ -1239,6 +1241,7 @@ function CompactMessageList({
 
   return (
     <div ref={scrollRef} className="relative flex flex-1 flex-col overflow-y-auto overflow-x-hidden">
+      <PromptIndex messages={messages} viewer={viewer?.id != null ? String(viewer.id) : undefined} more={hasMore} busy={isLoadingMore} load={onLoadMore} edits={overrides} />
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3 p-4">
       {/* Infinite scroll sentinel */}
       <div ref={sentinelRef} className="h-2" />
@@ -1508,6 +1511,7 @@ function FullPageMessageList({
 
   return (
     <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto">
+      <PromptIndex messages={messages} viewer={viewer?.id != null ? String(viewer.id) : undefined} more={hasMore} busy={isLoadingMore} load={onLoadMore} />
       <div className="mx-auto w-full max-w-3xl px-4 py-6">
         {/* Infinite scroll sentinel */}
         <div ref={sentinelRef} className="h-1" />
@@ -1567,7 +1571,7 @@ function FullPageMessageList({
                     <React.Fragment key={msg.id}>
                     {String(msg.id) === unreadAnchorId && <NewSinceDivider />}
                     <div
-                      id={`msg-${msg.id}`}
+                      data-prompt-key={msg.role==='user'?String(msg.id):undefined} id={`msg-${msg.id}`}
                       className={`group/msg max-w-[85%] scroll-mt-24 rounded-xl transition-colors duration-700 ${isSystem ? 'mx-auto text-center' : ''}`}
                     >
                       {msg.activeToolCall && <ToolCallIndicator toolCall={msg.activeToolCall} />}

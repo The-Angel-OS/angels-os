@@ -1,5 +1,7 @@
 'use client'
 
+import { PromptIndex } from './ChatControl/PromptIndex'
+
 import React, { useState, useRef, useEffect } from 'react'
 import { X, MessageCircle, Send, Minimize2, Maximize2 } from 'lucide-react'
 
@@ -391,9 +393,10 @@ export const LEOChatWidget: React.FC<LEOChatConfig> = ({
                 gap: '12px'
               }}
             >
+              <PromptIndex messages={messages} />
               {messages.map((message) => (
                 <div
-                  key={message.id}
+                  key={message.id} data-prompt-key={message.role==='user'?String(message.id):undefined}
                   style={{
                     display: 'flex',
                     justifyContent: message.role === 'user' ? 'flex-end' : 'flex-start'

@@ -42,6 +42,9 @@ export interface WorkRecord {
   /** Tenant slugs that switched this Work OFF for their portal. */
   optOuts: string[]
   published: boolean
+  publicAccess?: boolean
+  searchVisibility?: 'full' | 'landing' | 'off'
+  featureOnFlagship?: boolean
   /** Storage-of-record pointer: { kind, space, channel, languages?, baseLanguage? }. */
   storageRef?: { kind?: string; space?: number; channel?: string; baseLanguage?: string; languages?: unknown }
   /** Set on paged books → the reader renders <BookReader>. Equals the slug. */

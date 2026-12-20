@@ -20,6 +20,7 @@
  * @see imageGeneration.ts — OpenRouter image generation + Anthropic vision feedback
  */
 
+import { editLayout, layoutProperties } from './leoLayout'
 import type { Payload, Where } from 'payload'
 import { GENERATE_QUIZ_TOOL, generateQuizTool } from '@/utilities/leoQuizTool'
 import { markdownToLexical } from '@/utilities/markdownToLexical'
@@ -1779,10 +1780,11 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'update_post',
     description:
-      'Update an existing blog post. Identify the post by postId OR slug (at least one required). Use query_posts to find either. Always confirm changes with the user before updating. Set generateHeroImage=true to auto-generate a new hero image.',
+      'Inspect, add or move any registered layout block, or reorder all blocks, using layoutAction. First inspect for IDs, layoutVersion and block fields. For recent posts use blockType recentPosts. Street Sign rotation, schedules and performance use campaignAction report/discover/save/pause/resume with blockId and campaignRevision, separate from layoutAction. For Street Signs use blockType streetSign with layoutAction add, or configure by blockId for partial updates including paused. Never send content when editing blocks. An explicit edit request authorizes that edit. Update an existing blog post. Identify the post by postId OR slug (at least one required). Use query_posts to find either. Confirm body replacement before rewriting. Set generateHeroImage=true to auto-generate a new hero image.',
     input_schema: {
       type: 'object' as const,
       properties: {
+        ...layoutProperties,
         postId: { type: 'number', description: 'Numeric ID of the post to update (postId or slug required)' },
         slug: { type: 'string', description: 'Slug of the post to update, e.g. "where-did-everyone-go" (postId or slug required)' },
         title: { type: 'string', description: 'New post title (optional)' },
@@ -1895,10 +1897,11 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'update_page',
     description:
-      'Update an existing static page. Identify it by `pageSlug` (e.g. "services") — easier and safer than hunting a numeric id — or by `pageId` if you already have it. Defaults to the current Endeavor; pass tenantSlug to edit a DIFFERENT portal, e.g. rewriting a freshly provisioned customer site. Always confirm before updating. Set generateHeroImage=true to auto-generate a new hero image.',
+      'Inspect, add or move any registered layout block, or reorder all blocks, using layoutAction. First inspect for IDs, layoutVersion and block fields. For recent posts use blockType recentPosts. Street Sign rotation, schedules and performance use campaignAction report/discover/save/pause/resume with blockId and campaignRevision, separate from layoutAction. For Street Signs use blockType streetSign with layoutAction add, or configure by blockId for partial updates including paused. Never send content when editing blocks. An explicit edit request authorizes that edit. Update an existing static page. Identify it by `pageSlug` (e.g. "services") — easier and safer than hunting a numeric id — or by `pageId` if you already have it. Defaults to the current Endeavor; pass tenantSlug to edit a DIFFERENT portal, e.g. rewriting a freshly provisioned customer site. Confirm body replacement before rewriting. Set generateHeroImage=true to auto-generate a new hero image.',
     input_schema: {
       type: 'object' as const,
       properties: {
+        ...layoutProperties,
         pageId: { type: 'number', description: 'Numeric ID of the page to update. Optional when pageSlug is given.' },
         pageSlug: { type: 'string', description: 'Slug of the page to update, e.g. "services", "home", "about". Resolved within the target portal.' },
         tenantSlug: {
@@ -1941,7 +1944,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
           description: 'Update access standing (non-public pages show a Members badge in nav).',
         },
       },
-      required: ['pageId'],
+      required: [],
     },
   },
   {
@@ -4497,6 +4500,27 @@ export async function executeToolCall(
   const step = ctx.trace?.begin(toolName, { input: redactToolInput(toolInput) })
 
   try {
+    if ((toolName==='update_page'||toolName==='update_post') && toolInput.campaignAction!==undefined) {
+      const {manageCampaign,CampaignError}=await import('../services/campaigns')
+      try {
+        if (!tenantId || !ctx.userId || toolInput.tenantSlug || toolInput.layoutAction || toolInput.content || toolInput.status)
+          throw new CampaignError('Manage Street Signs separately in the current portal.')
+        const collection=toolName==='update_page'?'pages':'posts'
+        const slug=collection==='pages'?toolInput.pageSlug:toolInput.slug
+        const action=toolInput.campaignAction
+        const data=await manageCampaign(payload,tenantId,ctx.userId,{
+          action,collection,slug,days:toolInput.campaignDays,all:toolInput.allPortals,
+          placement:toolInput.blockId,revision:toolInput.campaignRevision,
+          config:{...(toolInput.campaignConfig as Record<string,unknown>),collection,...(slug?{slug}:{})}
+        })
+        if(step)ctx.trace?.end(step,'ok')
+        if(action==='save'||action==='pause'||action==='resume')void logToolAudit(payload,{toolName,input:{campaignAction:action,blockId:toolInput.blockId},tenantId,userId:ctx.userId})
+        return JSON.stringify(data)
+      } catch(error) {
+        if(step)ctx.trace?.end(step,'fail',{error:'Campaign request failed'})
+        return 'Error: '+(error instanceof CampaignError?error.message:'Unable to complete campaign request.')
+      }
+    }
     const result = await executeToolSwitch(toolName, toolInput, ctx, payload, tenantId)
 
     // ── Sprint 44: Cache invalidation after content mutations ────────
@@ -4739,12 +4763,14 @@ async function executeToolSwitch(
       case 'ingest_youtube_channel':
         return await ingestYouTubeChannel(payload, toolInput, ctx)
       case 'update_post':
+        if (toolInput.layoutAction) return editLayout(payload, 'posts', toolInput, ctx)
         return await updatePost(payload, toolInput, ctx)
       case 'create_page':
         return await createPage(payload, toolInput, ctx)
       case 'create_event':
         return await createEvent(payload, toolInput, ctx)
       case 'update_page':
+        if (toolInput.layoutAction) return editLayout(payload, 'pages', toolInput, ctx)
         return await updatePage(payload, toolInput, ctx)
       case 'query_media':
         return await queryMedia(payload, toolInput, ctx)

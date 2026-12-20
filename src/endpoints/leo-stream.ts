@@ -1267,6 +1267,9 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     systemPrompt = baseSystemPrompt
   }
 
+  if (availableTools.some(t => t.name === 'update_page' || t.name === 'update_post')) {
+    systemPrompt += '\nFor changes to layout blocks use update_page or update_post with layoutAction=inspect first. Use the current document or pageSlug=home for Home. Then add, move by blockId, or reorder by blockOrder with the returned layoutVersion. Use blockType=recentPosts for an ordinary post feed, not episodeNavigator. For Street Sign campaign performance use update_page campaignAction=report, campaignDays, allPortals only for an explicit combined report. For rotation changes report first and use the matching update_page or update_post with blockId=placement, campaignRevision and campaignAction=save, pause or resume. Use discover and a pageSlug or post slug for a new campaign, then save at revision 0. Use campaignConfig.name, paused, starts, ends and variants with weights. Preserve every other variation. Use exact supplied destinations, never invent paid links. Re-read the report to verify changes. Campaign variants override the original placement. For Street Signs inspect with blockType=streetSign, then add with title, description, url, label, kind and theme inside blockData. To change or pause use layoutAction=configure, blockType=streetSign, blockId and changed blockData. Use affiliate or sponsored for commercial links. Never invent affiliate URLs. Default to appending. Never rewrite the body to insert a block. Read the saved order before reporting success.'
+  }
   // Live Current-Page Awareness: resolve what page/post/admin doc the user is viewing
   // right now so conversational requests like "add a gallery to this page" edit THIS
   // exact page directly instead of guessing or creating an unrelated draft post.

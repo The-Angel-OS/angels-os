@@ -3,7 +3,7 @@
  *
  * Generates a sitemap for search engine indexing.
  * Includes static pages plus dynamic content (pages, posts, products, and the
- * Library — every public Work and its chapters).
+ * Library — public Works and chapters canonical on this host).
  *
  * TENANT-SCOPED: Only includes content for the current tenant (resolved from
  * Host header / x-tenant-id). Uses overrideAccess: true with explicit tenant
@@ -18,6 +18,8 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import { headers } from 'next/headers'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
+import { mayIndexPortal } from '@/utilities/mayIndexPortal'
+import { canIndexWork } from '@/utilities/worksCanonical'
 import { getAvailableWorks } from '@/works/registry'
 
 // Per-request, per-tenant (resolved from the Host header) — must NOT be prerendered
@@ -48,21 +50,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = await originFromHeaders()
 
   // Resolve tenant from request headers — ensures we only index THIS tenant's content
-  const { tenantFilter } = await resolveTenantFromHeaders()
+  const { tenantFilter, tenant } = await resolveTenantFromHeaders()
+  if (!tenant || !(await mayIndexPortal(tenant))) return []
 
   // Static pages
   const staticPages: MetadataRoute.Sitemap = [
     {
       url: baseUrl,
-      lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 1.0,
-    },
-    {
-      url: `${baseUrl}/login`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.3,
     },
   ]
 
@@ -73,9 +69,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       and: [
         { _status: { equals: 'published' } },
         tenantFilter,
+        { or: [{ access: { equals: 'public' } }, { access: { exists: false } }] },
       ],
     },
-    limit: 500,
+    limit: 10000,
     depth: 0,
     overrideAccess: true,
     select: { slug: true, updatedAt: true },
@@ -97,9 +94,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       and: [
         { _status: { equals: 'published' } },
         tenantFilter,
+        { or: [{ access: { equals: 'public' } }, { access: { exists: false } }] },
       ],
     },
-    limit: 500,
+    limit: 10000,
     depth: 0,
     overrideAccess: true,
     select: { slug: true, updatedAt: true },
@@ -150,9 +148,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // is how you earn a soft-404. @see gateWork.ts
   const library: MetadataRoute.Sitemap = []
   try {
-    const { tenant } = await resolveTenantFromHeaders()
     const available = await getAvailableWorks((tenant as { slug?: string } | null)?.slug ?? null)
-    const bySlug = new Map(available.map((w) => [w.id, w]))
+    // Match the reader's canonical URL. Carrying a Work does not make this
+    // portal its publisher. Filter before loading potentially thousands of chapters.
+    const bySlug = new Map(
+      available.filter((w) => canIndexWork(w, baseUrl)).map((w) => [w.id, w]),
+    )
 
     if (bySlug.size) {
       const rows = await payload.find({
@@ -165,7 +166,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         select: { slug: true, updatedAt: true },
       })
 
-      const ids = rows.docs.map((d) => d.id)
+      const ids = rows.docs.filter((d) => {
+        const work = bySlug.get(d.slug)
+        return work && canIndexWork(work, baseUrl, true)
+      }).map((d) => d.id)
       const chapters = ids.length
         ? await payload.find({
             collection: 'work-chapters',

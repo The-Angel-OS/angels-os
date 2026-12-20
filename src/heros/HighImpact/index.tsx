@@ -1,4 +1,5 @@
 'use client'
+import { coverFocus } from '../postCover'
 import { useHeaderTheme } from '@/providers/HeaderTheme'
 import React, { useEffect } from 'react'
 
@@ -16,7 +17,7 @@ const FIT_CLASS: Record<string, string> = {
   fill: 'object-fill',
 }
 
-export const HighImpactHero: React.FC<Page['hero']> = ({ links, media, richText, mediaFit, scrim }) => {
+export const HighImpactHero: React.FC<Page['hero'] & { postCover?: boolean }> = ({ postCover, links, media, richText, mediaFit, scrim }) => {
   const scrimBg = scaleScrim(
     'linear-gradient(180deg, rgba(0,0,0,0.40) 0%, rgba(0,0,0,0.20) 45%, rgba(0,0,0,0.55) 100%)',
     scrim,
@@ -30,14 +31,23 @@ export const HighImpactHero: React.FC<Page['hero']> = ({ links, media, richText,
   })
 
   return (
-    <div className="container">
+    <div className={postCover ? undefined : "container"} data-post-cover={postCover || undefined}>
       <div
-        className="relative mb-8 flex min-h-[55vh] max-h-[75vh] select-none items-center justify-center overflow-hidden rounded-xl text-white"
+        className={postCover
+          ? "relative mb-8 flex min-h-[clamp(16rem,45vw,68svh)] items-center justify-center overflow-hidden text-white [overflow-wrap:anywhere]"
+          : "relative mb-8 flex min-h-[55vh] max-h-[75vh] select-none items-center justify-center overflow-hidden rounded-xl text-white"}
         data-theme="dark"
       >
         {/* Background image (fills the hero) */}
         {media && typeof media === 'object' && (
-          <Media fill imgClassName={fitClass} priority resource={media} size="100vw" />
+          <Media
+            fill
+            imgClassName={fitClass}
+            objectPosition={postCover && fitClass === 'object-cover' ? coverFocus(media) : undefined}
+            priority
+            resource={media}
+            size="100vw"
+          />
         )}
         {/* Legibility overlay — keeps the headline readable over any image.
             Dialable per hero; see heros/scrim.ts for why. */}

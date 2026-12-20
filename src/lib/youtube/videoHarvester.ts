@@ -1359,7 +1359,7 @@ export async function runVideoHarvesterForTenant(
     typeof opts.lookbackHours === 'number' && Number.isFinite(opts.lookbackHours)
       ? Math.max(6, Math.min(720, Math.round(opts.lookbackHours)))
       : null
-  const config: VideoHarvesterConfig = opts.fullSweep
+  const config: HarvesterConfig = opts.fullSweep
     ? {
         ...baseConfig,
         lookbackHours: overrideLookback ?? Math.max(baseConfig.lookbackHours, 168),

@@ -10,8 +10,10 @@ const hdrs = { get: vi.fn() }
 vi.mock('next/headers', () => ({ headers: async () => hdrs }))
 vi.mock('@payload-config', () => ({ default: {} }))
 vi.mock('@/utilities/resolveTenantFromHeaders', () => ({
-  resolveTenantFromHeaders: async () => ({ tenantFilter: { tenant: { equals: 1 } } }),
+  resolveTenantFromHeaders: async () => ({ tenant: { id: 1, slug: 'sample' }, tenantFilter: { tenant: { equals: 1 } } }),
 }))
+vi.mock('@/utilities/mayIndexPortal', () => ({ mayIndexPortal: vi.fn(async () => true) }))
+import { mayIndexPortal } from '@/utilities/mayIndexPortal'
 vi.mock('payload', () => ({
   getPayload: async () => ({ find: async () => ({ docs: [] }) }),
 }))
@@ -23,7 +25,13 @@ const withHeaders = (h: Record<string, string>) => {
 }
 
 describe('sitemap origin', () => {
-  beforeEach(() => hdrs.get.mockReset())
+  beforeEach(() => { hdrs.get.mockReset() })
+
+  it('returns no entries when the portal is excluded from search', async () => {
+    withHeaders({ host: 'private.example' })
+    vi.mocked(mayIndexPortal).mockResolvedValueOnce(false)
+    expect(await sitemap()).toEqual([])
+  })
 
   it('uses the portal that was actually asked, not the canonical build-time origin', async () => {
     withHeaders({ 'x-forwarded-host': 'wheredideveryonego.spacesangels.com', 'x-forwarded-proto': 'https' })

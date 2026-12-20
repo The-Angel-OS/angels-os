@@ -126,6 +126,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: always,
       },
       {
+        key: 'street-campaigns',
+        label: 'Street Signs',
+        icon: 'article',
+        href: (p) => `${p}/dashboard/campaigns`,
+        isActive: active('/dashboard/campaigns'),
+        visible: portalManager,
+      },
+      {
         key: 'menu-editor',
         label: 'Menu Editor',
         icon: 'menu',

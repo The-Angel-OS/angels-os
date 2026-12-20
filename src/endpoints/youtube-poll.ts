@@ -23,8 +23,8 @@ import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpe
 import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
 import { fetchYouTubeTranscript } from '@/utilities/youtubeTranscripts'
 import { generateReciprocalVideoMeta, type ReciprocalVideoMeta } from '@/utilities/videoReciprocalMeta'
-import { pushYouTubeVideoDescription, pushYouTubeVideoTitle } from '@/lib/youtube/youtubeOAuth'
-import { enhanceSingleVideoThumbnail, parseDashcamDateAndTitle } from '@/lib/youtube/thumbnailEnhancer'
+import { pushYouTubeVideoDescription } from '@/lib/youtube/youtubeOAuth'
+import { enhanceSingleVideoThumbnail } from '@/lib/youtube/thumbnailEnhancer'
 import { getJsonSetting } from '@/services/SettingService'
 import { logCaughtError } from '@/utilities/logError'
 import {
@@ -40,7 +40,6 @@ interface ConnectorConfig {
   status?: 'draft' | 'published'
   categories?: string[]
   autoUpdateYouTubeDescription?: boolean
-  autoGenerateTitle?: boolean
   autoGenerateThumbnailOverlay?: boolean
 }
 
@@ -74,6 +73,25 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
 
   // Optional idempotent backfill for known flagship YouTube channels (?ensureKnown=1)
   const reqUrl = new URL(req.url || '', 'http://localhost')
+  // Authenticated preview returns before provisioning, scheduling, or any writes.
+  if (reqUrl.searchParams.has('previewTitles')) {
+    if (!cronSecret) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+    const tenant = Number(reqUrl.searchParams.get('tenantId'))
+    if (!Number.isSafeInteger(tenant) || tenant < 1) {
+      return Response.json({ error: 'A tenant is required' }, { status: 400 })
+    }
+    const connectors = await findAllConnectors(payload, 'youtube_channel')
+    const channel = connectors.find((item) => Number(item.tenantId) === tenant)
+    const channelId = (channel?.config as unknown as ConnectorConfig | undefined)?.channelId?.trim()
+    if (!channelId) return Response.json({ error: 'No channel' }, { status: 404 })
+    const feed = await fetchYouTubeChannelFeed(channelId, 15)
+    return Response.json({
+      preview: true,
+      entries: feed.map((video) => ({
+        videoId: video.videoId, source: video.title, importTitle: sourcePostTitle(video),
+      })),
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
+  }
   if (reqUrl.searchParams.get('ensureKnown') === '1') {
     const knownChannels = [
       {
@@ -203,15 +221,11 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
       const configuredMax = Number(effectiveJobCfg.maxPerPoll ?? cfg.limit ?? 15)
       const effectiveLimit = Math.min(Math.max(Number.isFinite(configuredMax) ? configuredMax : 15, 1), 50)
 
-      // All 3 2-way write-back toggles default ON unless explicitly disabled
+      // Description and thumbnail settings only. Legacy title flags are ignored.
       const effectiveAutoDesc =
         typeof cfg.autoUpdateYouTubeDescription === 'boolean'
           ? cfg.autoUpdateYouTubeDescription
           : effectiveJobCfg.autoUpdateYouTubeDescription !== false
-      const effectiveAutoTitle =
-        typeof cfg.autoGenerateTitle === 'boolean'
-          ? cfg.autoGenerateTitle
-          : effectiveJobCfg.autoGenerateTitle !== false
       const effectiveAutoThumb =
         typeof cfg.autoGenerateThumbnailOverlay === 'boolean'
           ? cfg.autoGenerateThumbnailOverlay
@@ -225,7 +239,6 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
         status: cfg.status === 'draft' ? 'draft' : 'published',
         categoryNames: cfg.categories,
         autoUpdateYouTubeDescription: effectiveAutoDesc,
-        autoGenerateTitle: effectiveAutoTitle,
         autoGenerateThumbnailOverlay: effectiveAutoThumb,
       })
 
@@ -272,6 +285,10 @@ export const youtubePollHandler: PayloadHandler = async (req) => {
 
 // ─── Per-Channel Poll Logic ───────────────────────────────────────────────
 
+function sourcePostTitle(video: { title?: string; videoId: string }): string {
+  return (video.title || `Video: ${video.videoId}`).trim()
+}
+
 async function pollSingleChannel(
   payload: Payload,
   opts: {
@@ -282,7 +299,6 @@ async function pollSingleChannel(
     status: 'draft' | 'published'
     categoryNames?: string[]
     autoUpdateYouTubeDescription?: boolean
-    autoGenerateTitle?: boolean
     autoGenerateThumbnailOverlay?: boolean
   },
 ): Promise<PollResult> {
@@ -294,7 +310,6 @@ async function pollSingleChannel(
     status,
     categoryNames,
     autoUpdateYouTubeDescription = true,
-    autoGenerateTitle = true,
     autoGenerateThumbnailOverlay = true,
   } = opts
 
@@ -390,7 +405,7 @@ async function pollSingleChannel(
 
   let created = 0
   let enriched = 0
-  let titlesUpdated = 0
+  const titlesUpdated = 0
   let descriptionsFormatted = 0
   let youtubeUpdated = 0
   let thumbnailsUpdated = 0
@@ -429,10 +444,10 @@ async function pollSingleChannel(
       continue
     }
 
-    const cleanTitle = (video.title || `Video: ${video.videoId}`).trim().slice(0, 140)
+    const cleanTitle = sourcePostTitle(video)
 
     // If the post already exists:
-    //   1. Automatically sync renamed titles for any video in the recent RSS window (slug stays intact)
+    //   1. Preserve the editorial title and SEO title on subsequent polls (no reliable source history).
     //   2. Upgrade legacy unformatted "Watch on YouTube:" wall-of-text descriptions into delineated blocks
     //   3. Backfill missing Transcript block / strip legacy redundant `video` block
     if (existingDoc) {
@@ -441,8 +456,6 @@ async function pollSingleChannel(
         : []
       const hasTranscript = existingLayout.some((b) => b?.blockType === 'transcript')
       const hasRedundantVideo = existingLayout.some((b) => b?.blockType === 'video')
-      const existingTitle = String(existingDoc.title || '').trim()
-      const titleChanged = Boolean(cleanTitle && existingTitle !== cleanTitle)
       const needsDescFormat = hasLegacyUnformattedDescription(existingLayout)
       const existingCatIds: (number | string)[] = Array.isArray(existingDoc.categories)
         ? existingDoc.categories.map((c: any) => (typeof c === 'object' && c != null ? c.id : c)).filter((id: any) => id != null)
@@ -452,7 +465,7 @@ async function pollSingleChannel(
       )
       const needsCatBackfill = missingCatIds.length > 0
 
-      if (hasTranscript && !hasRedundantVideo && !titleChanged && !needsDescFormat && !needsCatBackfill) {
+      if (hasTranscript && !hasRedundantVideo && !needsDescFormat && !needsCatBackfill) {
         skipped++
         continue
       }
@@ -486,20 +499,13 @@ async function pollSingleChannel(
           }
         }
 
-        if (transcriptBlock || hasRedundantVideo || titleChanged || needsDescFormat || needsCatBackfill) {
+        if (transcriptBlock || hasRedundantVideo || needsDescFormat || needsCatBackfill) {
           const patch: Record<string, any> = {}
 
           if (needsCatBackfill) {
             patch.categories = [...existingCatIds, ...missingCatIds]
           }
 
-          if (titleChanged) {
-            patch.title = cleanTitle
-            const existingMetaTitle = existingDoc.meta?.title
-            if (!existingMetaTitle || existingMetaTitle === existingTitle) {
-              patch.meta = { ...(existingDoc.meta || {}), title: cleanTitle }
-            }
-          }
 
           if (transcriptBlock || hasRedundantVideo || needsDescFormat) {
             // Preserve Chronicler report blocks and any non-YouTube custom blocks untouched
@@ -545,7 +551,7 @@ async function pollSingleChannel(
             overrideAccess: true,
             ...(transcriptBlock ? {} : { context: { disableTranscriptIndex: true } }),
           })
-          if (titleChanged) titlesUpdated++
+
           if (needsDescFormat) descriptionsFormatted++
           if (transcriptBlock || hasRedundantVideo || needsCatBackfill) enriched++
 
@@ -655,42 +661,14 @@ async function pollSingleChannel(
         if (ytRes.ok && !ytRes.skipped) youtubeUpdated++
       }
 
-      // Optional polished title write-back to Post + YouTube when OAuth is connected
-      let effectiveTitle = cleanTitle
-      if (autoGenerateTitle && video.videoId) {
-        const parsed = parseDashcamDateAndTitle(cleanTitle, video.publishedAt)
-        const candidate = parsed.headline && parsed.headline.length >= 6 ? parsed.headline : ''
-        if (candidate && candidate !== cleanTitle) {
-          const titleRes = await pushYouTubeVideoTitle(payload, {
-            tenantId: numericTenantId,
-            videoId: video.videoId,
-            title: candidate,
-          }).catch(() => ({ ok: false, skipped: true }))
-          if (titleRes.ok && !titleRes.skipped) {
-            effectiveTitle = candidate
-            titlesUpdated++
-            if (createdDoc?.id) {
-              await (payload as any)
-                .update({
-                  collection: 'posts',
-                  id: createdDoc.id,
-                  data: { title: candidate },
-                  overrideAccess: true,
-                  context: { disableTranscriptIndex: true },
-                })
-                .catch(() => {})
-            }
-          }
-        }
-      }
-
+      // Thumbnail formatting is presentation only. Never write its headline back to YouTube or Posts.
       // Optional brand overlay + title thumbnail writeback to YouTube (thumbnails.set)
       if (autoGenerateThumbnailOverlay && video.videoId) {
         const thumbRes = await enhanceSingleVideoThumbnail(payload, {
           tenantId: numericTenantId,
           postId: createdDoc?.id,
           videoId: video.videoId,
-          rawTitle: effectiveTitle,
+          rawTitle: cleanTitle,
           dryRun: false,
         }).catch(() => ({ ok: false }))
         if (thumbRes.ok) thumbnailsUpdated++

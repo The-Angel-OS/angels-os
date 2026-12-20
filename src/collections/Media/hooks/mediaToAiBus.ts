@@ -9,15 +9,11 @@
  * metadata for tracing. The Media collection itself can hold thousands and stays
  * behind its filters; the flow is the timeline.
  *
- * Fire-and-forget (setImmediate) so the upload response never waits. Fail-soft —
- * a bus post must never break an upload. Self-healing: finds-or-creates the
- * `media` channel on the tenant's AI Bus, cached per space so existing tenants
- * get the channel without a seed migration.
- *
- * @see src/utilities/escalationToAiBus.ts — the sibling "post a system message" pattern
- * @see src/collections/Media/hooks/autoAnalyzeUpload.ts — the analysis twin
+ * Called once the uploaded file is visible outside its transaction.
+ * Finds or creates the tenant's media channel and caches it per space.
  */
-import type { CollectionAfterChangeHook, Payload, PayloadRequest } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
+import type { Media } from '@/payload-types'
 import { resolveAiBusSpaceId } from '@/utilities/ensureSystemSpace'
 import { wrapTextContent } from '@/utilities/messageContent'
 import { detachedReq } from '@/utilities/detachedReq'
@@ -79,7 +75,10 @@ async function resolveAuthor(payload: Payload, tenantId: number | string): Promi
     const leo = await payload.find({
       collection: 'users',
       where: {
-        and: [{ servesTenant: { equals: tenantId } }, { 'agentConfig.agentType': { equals: 'leo' } }],
+        and: [
+          { servesTenant: { equals: tenantId } },
+          { 'agentConfig.agentType': { equals: 'leo' } },
+        ],
       },
       limit: 1,
       depth: 0,
@@ -93,61 +92,44 @@ async function resolveAuthor(payload: Payload, tenantId: number | string): Promi
   return 1
 }
 
-export const mediaToAiBus: CollectionAfterChangeHook = async ({ doc, operation, req }) => {
-  if (operation !== 'create') return doc
-
-  const tenantId =
-    typeof doc.tenant === 'object' && doc.tenant ? (doc.tenant as { id?: unknown }).id : doc.tenant
-  if (tenantId == null) return doc // untenanted media (rare) — nothing to observe against
-
+export async function mediaToAiBus(doc: Media, req: PayloadRequest) {
+  const tenantId = typeof doc.tenant === 'object' ? doc.tenant?.id : doc.tenant
+  if (tenantId == null) return
   const payload = req.payload
   const mediaId = doc.id
+  const bgReq = detachedReq(req)
+  const spaceId = await resolveAiBusSpaceId(payload as never, tenantId)
+  if (!spaceId) throw new Error('AI Bus unavailable')
+  if (!(await ensureMediaChannel(payload, bgReq, spaceId, tenantId)))
+    throw new Error('Media channel unavailable')
 
-  setImmediate(async () => {
-    try {
-      // Past the response and past the commit — see detachedReq for why the
-      // original req's transaction and tenant cookie must not come along.
-      const bgReq = detachedReq(req)
-      const spaceId = await resolveAiBusSpaceId(payload as never, tenantId)
-      if (!spaceId) return
-      if (!(await ensureMediaChannel(payload, bgReq, spaceId, tenantId))) return
+  const author = await resolveAuthor(payload, tenantId)
+  const filename = (doc.filename as string) || (doc.alt as string) || `media #${mediaId}`
+  const mime = (doc.mimeType as string) || ''
+  const emoji = mime.startsWith('image/') ? '🖼️' : mime.startsWith('video/') ? '🎞️' : '📎'
 
-      const author = await resolveAuthor(payload, tenantId)
-      const filename = (doc.filename as string) || (doc.alt as string) || `media #${mediaId}`
-      const mime = (doc.mimeType as string) || ''
-      const emoji = mime.startsWith('image/') ? '🖼️' : mime.startsWith('video/') ? '🎞️' : '📎'
-
-      await payload.create({
-        collection: 'messages',
-        data: {
-          content: wrapTextContent(`${emoji} New media: **${filename}**`),
-          space: Number(spaceId),
-          channel: MEDIA_CHANNEL_SLUG,
-          messageType: 'system',
-          author,
-          tenant: Number(tenantId),
-          visibility: 'tenant',
-          // Number() — the attachments `media` relationship's filterOptions
-          // compares in JS, so a string id fails "invalid: Attachments 1 > Media".
-          // That coercion alone did NOT fix it; the tenant the filter compares
-          // against came from the uploader's cookie, hence bgReq above.
-          attachments: [{ media: Number(mediaId) }],
-          metadata: {
-            kind: 'media_created',
-            mediaId,
-            mimeType: mime,
-            filename,
-          },
-        } as never,
-        req: bgReq,
-        overrideAccess: true,
-      })
-    } catch (err) {
-      payload.logger?.warn?.(
-        `[mediaToAiBus] failed to post media ${mediaId}: ${err instanceof Error ? err.message : String(err)}`,
-      )
-    }
+  await payload.create({
+    collection: 'messages',
+    data: {
+      content: wrapTextContent(`${emoji} New media: **${filename}**`),
+      space: Number(spaceId),
+      channel: MEDIA_CHANNEL_SLUG,
+      messageType: 'system',
+      author,
+      tenant: Number(tenantId),
+      visibility: 'tenant',
+      attachments: [{ media: Number(mediaId) }],
+      metadata: {
+        kind: 'media_created',
+        mediaId,
+        mimeType: mime,
+        filename,
+      },
+    } as never,
+    // The upload already schedules analysis. Do not hydrate the attachment
+    // and trigger a second vision request from the message hook.
+    depth: 0,
+    req: bgReq,
+    overrideAccess: true,
   })
-
-  return doc
 }

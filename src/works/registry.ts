@@ -17,7 +17,7 @@ import { cache } from 'react'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 
-import { DEFAULT_WORK_HOME, isWorkAvailable, linkList, tagList, type WorkRecord } from './availability'
+import { PLATFORM_INDEX, DEFAULT_WORK_HOME, isWorkAvailable, linkList, tagList, type WorkRecord } from './availability'
 
 export * from './availability'
 
@@ -42,6 +42,9 @@ function toRecord(row: Record<string, unknown>): WorkRecord {
     availableGlobally: row.availableGlobally === true,
     optOuts: Array.isArray(row.optOuts) ? (row.optOuts as string[]) : [],
     published: row.published === true,
+    publicAccess: row.access === 'public',
+    featureOnFlagship: row.featureOnFlagship === true,
+    searchVisibility: row.searchVisibility === 'landing' || row.searchVisibility === 'off' ? row.searchVisibility : 'full',
     storageRef: (row.storageRef as WorkRecord['storageRef']) ?? undefined,
     ...(row.type === 'book' ? { bookSlug: slug } : {}),
   }
@@ -77,4 +80,10 @@ export async function getAvailableWorks(tenantSlug?: string | null): Promise<Wor
 /** Available to this portal at all — published or not (direct links, owners). */
 export async function isWorkAvailableBySlug(slug: string, tenantSlug?: string | null): Promise<boolean> {
   return isWorkAvailable(await getWork(slug), tenantSlug)
+}
+
+/** Curate the public shelf separately from subscriptions, APIs and direct reading. */
+export async function getLibraryShelf(tenantSlug?: string | null): Promise<WorkRecord[]> {
+  const works = await getAvailableWorks(tenantSlug)
+  return tenantSlug === PLATFORM_INDEX ? works.filter((w) => w.featureOnFlagship) : works
 }

@@ -63,8 +63,7 @@ interface CacheEntry {
 const peerSignsCache = new Map<string, CacheEntry>()
 
 /** Locally-built street signs — cached for 5 minutes so we don't query products on every heartbeat. */
-let localSignsCache: StreetSignsPayload | null = null
-let localSignsCacheExpiry = 0
+const localSignsCache = new Map<string, {value: StreetSignsPayload; expires:number}>()
 const LOCAL_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 
 // ── Build ─────────────────────────────────────────────────────────────────────
@@ -82,16 +81,17 @@ export async function buildStreetSigns(
 ): Promise<StreetSignsPayload> {
   // Return cached result if still fresh
   const now = Date.now()
-  if (localSignsCache && now < localSignsCacheExpiry) {
-    return localSignsCache
-  }
+  const key = _tenantId == null ? 'all' : 'tenant:'+String(_tenantId)
+  const cached=localSignsCache.get(key)
+  if (cached && now<cached.expires) return cached.value
+  for(const [k,v] of localSignsCache) if(v.expires<=now) localSignsCache.delete(k)
 
   try {
     // Fetch products — we only need a lightweight query, scoped to tenant
     const result = await payload.find({
       collection: 'products' as any,
       where: {
-        ...(_tenantId ? { tenant: { equals: _tenantId } } : {}),
+        ...(_tenantId != null ? { tenant: { equals: _tenantId } } : {}),
       },
       limit: 50,
       depth: 0,
@@ -133,8 +133,7 @@ export async function buildStreetSigns(
     }
 
     // Cache locally
-    localSignsCache = payload_result
-    localSignsCacheExpiry = now + LOCAL_CACHE_TTL_MS
+    localSignsCache.set(key,{value:payload_result,expires:now+LOCAL_CACHE_TTL_MS})
 
     return payload_result
   } catch {
@@ -145,8 +144,7 @@ export async function buildStreetSigns(
       featured: [],
       lastUpdated: new Date().toISOString(),
     }
-    localSignsCache = empty
-    localSignsCacheExpiry = now + LOCAL_CACHE_TTL_MS
+    localSignsCache.set(key,{value:empty,expires:now+LOCAL_CACHE_TTL_MS})
     return empty
   }
 }
@@ -199,8 +197,7 @@ export function getAllPeerStreetSigns(): CacheEntry[] {
  * Clear the local products cache — useful in tests.
  */
 export function clearLocalSignsCache(): void {
-  localSignsCache = null
-  localSignsCacheExpiry = 0
+  localSignsCache.clear()
 }
 
 /**

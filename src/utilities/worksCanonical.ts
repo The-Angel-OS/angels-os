@@ -1,3 +1,5 @@
+import type { WorkRecord } from '../works/availability'
+
 /**
  * Works canonical-URL resolution — the heart of publish-once-canonical.
  *
@@ -60,4 +62,16 @@ export function isCanonicalHost(
   const declared = canonical?.origin?.trim()
   if (!declared) return true // self-canonical — the serving origin IS home
   return trimTrailingSlash(declared) === trimTrailingSlash(servingOrigin || '')
+}
+
+
+/** Never promote a mirror or override a parent portal's robots restrictions. */
+export function canIndexWork(work: WorkRecord, origin: string, chapter = false): boolean {
+  return work.published && work.publicAccess === true && work.searchVisibility !== 'off' &&
+    (!chapter || work.searchVisibility !== 'landing') &&
+    Boolean(work.canonical?.origin?.trim()) && isCanonicalHost(work.canonical, origin)
+}
+
+export function workSearchMetadata(work: WorkRecord, origin: string, chapter = false) {
+  return canIndexWork(work, origin, chapter) ? {} : { robots: { index: false } }
 }

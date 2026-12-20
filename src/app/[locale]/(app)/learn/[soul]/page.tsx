@@ -14,7 +14,7 @@ import { BookReader } from '@/components/Library/BookReader'
 import { loadBookFromPublic } from '@/components/Library/bookManifestServer'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { tenantHeroImage } from '@/utilities/tenantHeroImage'
-import { resolveCanonicalOrigin } from '@/utilities/worksCanonical'
+import { resolveCanonicalOrigin, workSearchMetadata } from '@/utilities/worksCanonical'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,6 +58,7 @@ export async function generateMetadata({
     return {
       title: soul.title,
       description,
+      ...workSearchMetadata(soul, origin, false),
       alternates: { canonical: canonicalUrl },
       openGraph: {
         title: soul.title,
@@ -75,6 +76,8 @@ export async function generateMetadata({
   const title = `${soul.title} — Soul Viewer`
   return {
     title,
+    ...workSearchMetadata(soul, origin, false),
+    alternates: { canonical: canonicalUrl },
     description: soul.description,
     openGraph: {
       title,

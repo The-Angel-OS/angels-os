@@ -1,3 +1,5 @@
+import * as workSearch from './20261219_010000_work_search'
+import * as cfGuardian from './20261217_083000_guardian_cloudflare';
 import * as migration_20260720_000000_add_fullscreen_hero_type from './20260720_000000_add_fullscreen_hero_type';
 import * as migration_20260720_010000_add_media_text_block from './20260720_010000_add_media_text_block';
 import * as migration_20260720_020000_add_tenant_default_theme from './20260720_020000_add_tenant_default_theme';
@@ -631,4 +633,6 @@ export const migrations = [
     down: migration_20261122_213000_portal_plan_creator.down,
     name: '20261122_213000_portal_plan_creator',
   },
+  { up: cfGuardian.up, down: cfGuardian.down, name: '20261217_083000_guardian_cloudflare' },
+  { up: workSearch.up, down: workSearch.down, name: '20261219_010000_work_search' },
 ];

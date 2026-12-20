@@ -206,7 +206,7 @@ export default async function PostPage({ params }: Args) {
       {/* Post header — always show title & date even when hero type is "none" */}
       <div className="container mb-8">
         {cats.length > 0 && (
-          <div className="flex gap-2 mb-3">
+          <div className="flex flex-wrap gap-2 mb-3">
             {cats.map((cat) => (
               <span key={cat} className="text-xs uppercase tracking-wider text-primary font-medium">
                 {cat}
@@ -214,7 +214,7 @@ export default async function PostPage({ params }: Args) {
             ))}
           </div>
         )}
-        <h1 className="text-4xl font-bold">{title}</h1>
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-balance [overflow-wrap:anywhere]">{title}</h1>
         {publishedOn && (
           <time className="mt-2 block text-sm text-muted-foreground" dateTime={publishedOn}>
             {new Date(publishedOn).toLocaleDateString('en-US', {
@@ -240,12 +240,13 @@ export default async function PostPage({ params }: Args) {
           return (
             <RenderHero
               {...(hero || {})}
+              postCover
               type="mediumImpact"
               media={fallbackBannerMedia as never}
             />
           )
         }
-        return <RenderHero {...hero} />
+        return <RenderHero {...hero} postCover />
       })()}
       {video?.provider === 'youtube' && video.videoId ? (
         <div className="container my-8">
@@ -288,7 +289,7 @@ export default async function PostPage({ params }: Args) {
 export async function generateMetadata({ params }: Args): Promise<Metadata> {
   const { slug } = await params
   const post = await queryPostBySlug({ slug })
-  return generateMeta({ doc: post })
+  return generateMeta({ doc: post, section: 'posts' })
 }
 
 /**

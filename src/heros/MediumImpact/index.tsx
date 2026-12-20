@@ -1,3 +1,4 @@
+import { coverFocus } from '../postCover'
 import React from 'react'
 
 import type { Page } from '@/payload-types'
@@ -6,7 +7,7 @@ import { CMSLink } from '@/components/Link'
 import { Media } from '@/components/Media'
 import { RichText } from '@/components/RichText'
 
-export const MediumImpactHero: React.FC<Page['hero']> = ({ links, media, richText }) => {
+export const MediumImpactHero: React.FC<Page['hero'] & { postCover?: boolean }> = ({ postCover, links, media, richText }) => {
   return (
     <div className="">
       <div className="container mb-8">
@@ -24,18 +25,19 @@ export const MediumImpactHero: React.FC<Page['hero']> = ({ links, media, richTex
           </ul>
         )}
       </div>
-      <div className="container ">
+      <div className={postCover ? undefined : "container"} data-post-cover={postCover || undefined}>
         {media && typeof media === 'object' && (
-          <div className="max-h-[60vh] overflow-hidden rounded-lg">
+          <div className={postCover ? undefined : "max-h-[60vh] overflow-hidden rounded-lg"}>
             <Media
-              className="-mx-4 md:-mx-8 2xl:-mx-16"
-              imgClassName="w-full h-auto object-cover"
+              className={postCover ? undefined : "-mx-4 md:-mx-8 2xl:-mx-16"}
+              imgClassName={postCover ? 'block w-full h-auto max-h-[68svh] object-cover' : 'w-full h-auto object-cover'}
+              objectPosition={postCover ? coverFocus(media) : undefined}
               priority
               resource={media}
               size="100vw"
             />
             {media?.caption && (
-              <div className="mt-3">
+              <div className={postCover ? "container mt-3 text-sm text-muted-foreground" : "mt-3"}>
                 <RichText data={media.caption} enableGutter={false} />
               </div>
             )}

@@ -1,3 +1,4 @@
+import { isPostImage } from './postCover'
 import React from 'react'
 
 import type { Page } from '@/payload-types'
@@ -16,10 +17,15 @@ const heroes = {
   splitPanel: SplitPanelHero,
 }
 
-export const RenderHero: React.FC<Page['hero']> = (props) => {
+export const RenderHero: React.FC<Page['hero'] & { postCover?: boolean }> = ({ postCover, ...props }) => {
   const { type } = props || {}
 
   if (!type || type === 'none') return null
+
+  if (postCover && isPostImage(props.media)) {
+    if (type === 'highImpact') return <HighImpactHero {...props} postCover />
+    if (type === 'mediumImpact') return <MediumImpactHero {...props} postCover />
+  }
 
   const HeroToRender = heroes[type]
 

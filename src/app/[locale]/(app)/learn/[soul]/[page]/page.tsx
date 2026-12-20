@@ -14,7 +14,7 @@ import { SoulViewer } from '../SoulViewer'
 import { loadBookFromPublic, resolvePageIndex, pageExcerpt } from '@/components/Library/bookManifestServer'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { tenantHeroImage } from '@/utilities/tenantHeroImage'
-import { buildWorkCanonicalUrl } from '@/utilities/worksCanonical'
+import { buildWorkCanonicalUrl, workSearchMetadata } from '@/utilities/worksCanonical'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,7 +41,35 @@ export async function generateMetadata({
   // ── Book works (WDEG): per-page image → cover → tenant hero ──────────────────
   if (soul.bookSlug) {
     const loaded = loadBookFromPublic(soul.bookSlug)
-    if (!loaded) return {}
+    if (!loaded) {
+      // Imported books may have no filesystem manifest. Look up only the requested
+      // chapter and never expose gated text in a public description.
+      const policy = workSearchMetadata(soul, origin, true)
+      if (!soul.rowId || !soul.publicAccess || !soul.published) return policy
+      const { tenant } = await resolveTenantFromHeaders()
+      if (!isWorkAvailable(soul, tenant?.slug)) return { robots: { index: false } }
+      const payload = await getPayload({ config: configPromise })
+      const result = await payload.find({
+        collection: 'work-chapters',
+        where: { and: [{ work: { equals: soul.rowId } }, { slug: { equals: page } }] },
+        depth: 0, limit: 1, overrideAccess: true,
+        select: { slug: true, title: true, description: true, image: true, body: true },
+      })
+      const row = result.docs[0]
+      if (!row?.slug) return { robots: { index: false } }
+      const canonical = buildWorkCanonicalUrl(soul.canonical, soulId, row.slug, origin)
+      const label = row.title || row.slug.replace(/^\d+-/, '').replace(/-/g, ' ')
+      const title = `${label} · ${soul.title}`
+      const description = row.description || pageExcerpt(row.body || '') || soul.subtitle || soul.description
+      const image = toAbs(row.image) || toAbs(tenantHeroImage(tenant))
+      return {
+        ...policy, title, description, alternates: { canonical },
+        openGraph: { title, description, url: canonical, type: 'article',
+          ...(image ? { images: [{ url: image, alt: label }] } : {}) },
+        twitter: { card: image ? 'summary_large_image' : 'summary', title, description,
+          ...(image ? { images: [image] } : {}) },
+      }
+    }
 
     const idx = resolvePageIndex(loaded, page)
     const p = loaded.manifest.pages[idx]
@@ -66,6 +94,7 @@ export async function generateMetadata({
     return {
       title: pageTitle,
       description,
+      ...workSearchMetadata(soul, origin, true),
       alternates: { canonical },
       openGraph: {
         title: pageTitle,
@@ -111,6 +140,7 @@ export async function generateMetadata({
   return {
     title: pageTitle,
     description,
+    ...workSearchMetadata(soul, origin, true),
     alternates: { canonical },
     openGraph: {
       title: pageTitle,
@@ -166,7 +196,8 @@ export default async function DeepLinkPage({
   if (soul.bookSlug) {
     if (work?.pages?.length) {
       const n = parseInt(page, 10)
-      const idx = Number.isFinite(n) && n >= 1 && n <= work.pages.length ? n - 1 : 0
+      const match = work.pages.findIndex((entry: { slug: string }) => entry.slug === page)
+      const idx = match >= 0 ? match : Number.isFinite(n) && n >= 1 && n <= work.pages.length ? n - 1 : 0
       // A WINDOW of one language, not every page in every language: the whole
       // Bible in the HTML made this a 9.65 MB response. BookReader fetches the
       // rest from /api/works-ops/text as the reader moves.

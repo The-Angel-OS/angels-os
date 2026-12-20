@@ -26,7 +26,7 @@ import { fetchDefaultSpaceId } from '@/utilities/fetchDefaultSpaceId'
 import { getTenantCachedDoc } from '@/utilities/getTenantCachedDoc'
 import type { Metadata } from 'next'
 import type { Media } from '@/payload-types'
-import { isPortalClaimed } from '@/utilities/isPortalClaimed'
+import { mayIndexPortal } from '@/utilities/mayIndexPortal'
 import { JsonLd } from '@/components/JsonLd'
 import { organizationJsonLd, websiteJsonLd } from '@/utilities/structuredData'
 import { originFromHeaderValues } from '@/utilities/originFromHeaders'
@@ -54,7 +54,7 @@ export async function generateMetadata(): Promise<Metadata> {
   // A portal built FOR a prospect carries their business name before they have
   // agreed to anything. robots.txt asks crawlers nicely; this tells the ones that
   // don't read it. Flips itself when someone accepts their invite.
-  const claimed = tenant ? await isPortalClaimed((tenant as any).id) : true
+  const claimed = tenant ? await mayIndexPortal(tenant) : true
 
   return {
     ...(claimed ? {} : { robots: { index: false, follow: false } }),
@@ -243,7 +243,15 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           )}
 
           <Header tenant={tenant} />
-          <main>{children}</main>
+          <main>
+            {tenant?.slug==='mlb' && <aside className="bg-slate-950 px-5 py-3 text-center text-sm text-slate-100">
+              <strong>Independent fan archive</strong> · Videos by My Lunch Break. This site is not operated or endorsed by the creator.
+            </aside>}
+            {tenant?.slug==='uap' && <aside className="bg-slate-950 px-5 py-3 text-center text-sm text-slate-100">
+              <strong>Ken’s watchlist</strong> · A personal selection of UAP videos and interviews.
+            </aside>}
+            {children}
+          </main>
           <Footer tenant={tenant} />
           <FloatingBubble spaceId={defaultSpaceId} />
           {hasFeature(tenant, 'pageComments') && <PageComments spaceId={defaultSpaceId} />}

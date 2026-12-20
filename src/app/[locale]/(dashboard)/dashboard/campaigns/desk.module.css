@@ -1,0 +1,25 @@
+.desk{max-width:1100px;padding:24px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;line-height:1.5}
+.desk h1{font-size:32px;line-height:1.1;font-weight:700}
+.desk h2{font-size:21px;font-weight:650}
+.desk small{letter-spacing:.07em;font-weight:600}
+.desk p{font-size:14px;opacity:.85}
+.desk section,.desk form,.desk fieldset,.totals>div{border:1px solid #8c99aa60;border-radius:15px;padding:20px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.desk input:not([type=checkbox]),.desk select,.desk button{border:1px solid #8c99aa90;padding:9px 13px;border-radius:9px;color:inherit;background:transparent;max-width:100%}
+.desk select option{background:Canvas;color:CanvasText}
+.desk input:not([type=checkbox]),.desk select{display:block}
+.desk label>input:not([type=checkbox]){width:100%}
+.desk label{font-size:14px}
+.desk button{font-weight:600;cursor:pointer}
+.desk button:hover{background:#8899aa30}
+.desk button.primary,.desk button.primary:hover{background:#14635e;color:white}
+.desk button:disabled{opacity:.45}
+.totals{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.totals>div{background:linear-gradient(115deg,#103237,#153249);color:#d5ece9;font-size:14px}
+.totals b{font-size:30px;color:#fff}
+.scroll{overflow-x:auto}
+.desk table{width:100%;font-variant-numeric:tabular-nums}
+.desk th,.desk td{padding:12px 6px;text-align:right;border-top:1px solid #8c99aa40}
+.desk th:first-child,.desk td:first-child{text-align:left;overflow-wrap:anywhere}
+.desk tfoot{font-weight:700}
+@media(max-width:620px){.desk{padding:10px}.totals{gap:4px}.totals>div{padding:8px;font-size:11px}.totals b{font-size:19px}.desk section,.desk form,.desk fieldset{padding:12px}.desk table{font-size:13px}}

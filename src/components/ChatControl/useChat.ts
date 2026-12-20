@@ -1071,6 +1071,9 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
           ),
         )
 
+        // The desk has already handled this operator command.
+        if (saved.guardian) return
+
         // Ask LEO to respond — try streaming first, fallback to batch
         const leoMsgId = `leo_${Date.now()}`
         const streamed = await sendViaStream(content.trim(), leoMsgId, uploadedImageUrls)

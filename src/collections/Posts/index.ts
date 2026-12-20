@@ -129,6 +129,9 @@ export const Posts: CollectionConfig = {
           fields: [
             {
               name: 'layout',
+              admin: {
+                description: 'For an interactive player, name a Content block interactive-player. Link the title to an itch.io embed-upload URL, then link the creator and optional download. Other sites open separately.',
+              },
               type: 'blocks',
               blocks: [
                 CallToAction,

@@ -459,10 +459,21 @@ const visitorSweepTask: TaskConfig<any> = {
   schedule: [{ cron: '0 45 4 * * *', queue: CRON_QUEUE }],
 } as TaskConfig<any>
 
+const cloudflareTask: TaskConfig<any> = {
+  slug: 'guardian-cloudflare',
+  label: 'Guardian • Cloudflare Security Events',
+  handler: async ({ req }) => {
+    const { syncCloudflare } = await import('@/services/cloudflareGuardian')
+    return { output: await syncCloudflare(req.payload) }
+  },
+  retries: 1,
+  schedule: [{ cron: '0 7 * * * *', queue: CRON_QUEUE }],
+} as TaskConfig<any>
+
 export const cronTasks: TaskConfig<any>[] = (SPECS.map((spec) => ({
   slug: spec.slug,
   handler: async ({ req }) => callHandler(spec.handler, req, spec.path, spec.slug),
   label: spec.slug,
   retries: spec.retries,
   schedule: [{ cron: spec.cron, queue: CRON_QUEUE }],
-})) as TaskConfig<any>[]).concat(visitorSweepTask)
+})) as TaskConfig<any>[]).concat(visitorSweepTask, cloudflareTask)

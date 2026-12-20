@@ -1,13 +1,13 @@
 import { setRequestLocale } from 'next-intl/server'
 import Link from 'next/link'
-import { getAvailableWorks } from '@/works/registry'
+import { getLibraryShelf } from '@/works/registry'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { WorksGrid } from '@/components/Library/WorksGrid'
 
 export const metadata = {
   title: 'The Library',
   description:
-    'Books, case files, manifestos, and living documents — read freely, no account required.',
+    'Explore books, guides and living documents. Some titles require a purchase.',
 }
 
 export const dynamic = 'force-dynamic'
@@ -21,7 +21,7 @@ export default async function LearnPage({
   setRequestLocale(locale)
 
   const { tenant } = await resolveTenantFromHeaders()
-  const souls = await getAvailableWorks(tenant?.slug)
+  const souls = await getLibraryShelf(tenant?.slug)
 
   return (
     <div className="min-h-screen bg-background">
@@ -38,9 +38,7 @@ export default async function LearnPage({
             The Library
           </h1>
           <p className="max-w-xl text-lg text-muted-foreground">
-            Books, case files, manifestos, and living documents — read freely, no account
-            required. Every work in the network deserves a record. Every record deserves a
-            witness.
+            Explore books, guides and living documents. Some titles require a purchase.
           </p>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { protectedChannels } from '@/middleware/guardianRelay'
 /**
  * AI Bus Polling Endpoint
  *
@@ -128,6 +129,9 @@ export const aiBusPollHandler: PayloadHandler = async (req) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const conditions: any[] = [{ tenant: { equals: tenantId } }]
 
+  // Exclude the private pilot channels from tenant-wide automation polling.
+  // Room members use the regular access-checked Messages API.
+  conditions.push({ channel: { not_in: protectedChannels } })
   if (since) {
     conditions.push({ createdAt: { greater_than: since } })
   }

@@ -1,5 +1,7 @@
 'use client'
 
+import { PromptIndex } from './PromptIndex'
+
 import { useState, useEffect } from 'react'
 import { ChatControl } from './index'
 import { useAuth } from '@/providers/Auth'
@@ -215,8 +217,9 @@ function GuestChatBubble() {
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <PromptIndex messages={messages} />
         {messages.map((msg, i) => (
-          <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div key={i} data-prompt-key={msg.role==='user'?String(i):undefined} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
               className={`max-w-[80%] rounded-xl px-3 py-2 text-sm ${
                 msg.role === 'user'

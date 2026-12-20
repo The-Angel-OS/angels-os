@@ -275,7 +275,7 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
     id: 'youtube-poll',
     name: 'YouTube Channel Poller',
     description:
-      'Polls connected YouTube channels for new uploads, mirrors them into Posts, and optionally generates AI titles, chapters, and branded thumbnail overlays.',
+      'Imports new videos with their original titles and preserves editorial titles on later polls. Chapters and thumbnail overlays are optional.',
     category: 'content',
     scope: 'portal',
     scheduleLabel: 'Daily',
@@ -300,13 +300,6 @@ export const SCHEDULED_JOBS_REGISTRY: readonly ScheduledJobDef[] = [
           type: 'boolean',
           defaultValue: true,
           description: 'Push generated 00:00 chapters back to YouTube when OAuth is connected.',
-        },
-        {
-          key: 'autoGenerateTitle',
-          label: 'Generate AI Title on New Videos',
-          type: 'boolean',
-          defaultValue: true,
-          description: 'Generate a polished title and sync it back to YouTube when OAuth is connected.',
         },
         {
           key: 'autoGenerateThumbnailOverlay',

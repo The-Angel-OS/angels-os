@@ -1,4 +1,5 @@
-import type { CollectionAfterChangeHook, CollectionBeforeChangeHook } from 'payload'
+import type { CollectionAfterChangeHook, CollectionBeforeChangeHook, PayloadRequest } from 'payload'
+import { detachedReq } from '@/utilities/detachedReq'
 import { computeEmbedUrl } from '@/utilities/computeEmbedUrl'
 import { generateImage } from '@/utilities/imageGeneration'
 
@@ -26,9 +27,11 @@ export async function ensureYouTubeThumbnailMedia(
   payload: any,
   videoId: string,
   title: string,
-  tenantId?: number | string | null,
+  tenantId: number | string | { id: number } | null | undefined,
+  req: PayloadRequest,
 ): Promise<number | string | null> {
-  if (!payload || !videoId) return null
+  const tenant = Number(typeof tenantId === 'object' ? tenantId?.id : tenantId)
+  if (!payload || !videoId || !Number.isSafeInteger(tenant) || tenant <= 0) return null
 
   const filename = `yt-${videoId}.jpg`
 
@@ -36,7 +39,8 @@ export async function ensureYouTubeThumbnailMedia(
   try {
     const existing = await payload.find({
       collection: 'media',
-      where: { filename: { equals: filename } },
+      where: { filename: { equals: filename }, tenant: { equals: tenant } },
+      req,
       limit: 1,
       depth: 0,
       overrideAccess: true,
@@ -77,9 +81,10 @@ export async function ensureYouTubeThumbnailMedia(
   try {
     const created = await payload.create({
       collection: 'media',
+      req,
       data: {
         alt: title || `YouTube thumbnail (${videoId})`,
-        ...(tenantId ? { tenant: typeof tenantId === 'object' ? (tenantId as { id: number }).id : Number(tenantId) } : {}),
+        tenant,
       },
       file: {
         data: imageBuffer,
@@ -130,7 +135,7 @@ export function summarize(layout: unknown): string {
   return `${(lastSpace > 60 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.\s]+$/, '')}…`
 }
 
-export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, req, operation }) => {
+export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, req, operation, originalDoc }) => {
   if (!data) return data
 
   if (typeof data.title === 'string') {
@@ -170,7 +175,8 @@ export const fillMetaFromContent: CollectionBeforeChangeHook = async ({ data, re
         req.payload,
         embed.videoId,
         typeof data.title === 'string' ? data.title : embed.videoId,
-        data.tenant,
+        data.tenant ?? originalDoc?.tenant,
+        req,
       )
       if (mediaId) {
         meta.image = mediaId
@@ -258,6 +264,7 @@ export const ensurePostCoverAfterChange: CollectionAfterChangeHook = async ({ do
                 image: gen.mediaId,
               },
             } as never,
+            req: detachedReq(req),
             context: { skipAutoCover: true },
             overrideAccess: true,
           })

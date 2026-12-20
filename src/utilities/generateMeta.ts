@@ -61,6 +61,7 @@ const getImageURL = (
 
 export const generateMeta = async (args: {
   doc: Partial<Page> | Partial<Post> | null
+  section?: 'posts' | 'pages'
 }): Promise<Metadata> => {
   const { doc } = args
   const branding = await resolveRequestBranding()
@@ -78,13 +79,16 @@ export const generateMeta = async (args: {
   // metadata mechanism and does not apply to Open Graph, so a shared link would
   // otherwise lose its attribution to the endeavor.
   const baseTitle = doc?.meta?.title || (doc as { title?: string } | null)?.title
-  const title = baseTitle || branding.siteName
-  const ogTitle = baseTitle ? `${baseTitle} | ${branding.siteName}` : branding.siteName
+  const title = args.section==='pages' && doc?.slug==='home' && branding.origin==='https://mlb.spacesangels.com'
+    ? 'Independent fan archive of My Lunch Break videos'
+    : baseTitle || branding.siteName
+  const ogTitle = baseTitle ? `${title} | ${branding.siteName}` : branding.siteName
 
   const slug = Array.isArray(doc?.slug) ? doc?.slug.join('/') : doc?.slug || ''
-  const path = slug && slug !== 'home' ? `/${slug}` : '/'
+  const path = args.section==='posts' && slug ? `/posts/${slug}` : slug && slug !== 'home' ? `/${slug}` : '/'
 
   return {
+    ...(doc && args.section ? {alternates:{canonical:branding.origin+path}} : {}),
     description: doc?.meta?.description,
     openGraph: mergeOpenGraph({
       description: doc?.meta?.description || '',

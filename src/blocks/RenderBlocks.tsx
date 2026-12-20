@@ -1,3 +1,7 @@
+import { StreetSign } from './StreetSign/StreetSign'
+import { readSign, signName } from '@/utilities/streetSignBlock'
+import { Player } from '@/components/Interactive/Player'
+import { experiences } from '@/components/Interactive/experiences'
 import { ArchiveBlock } from '@/blocks/ArchiveBlock/Component'
 import { BannerBlock } from '@/blocks/Banner/Component'
 import { CallToActionBlock } from '@/blocks/CallToAction/Component'
@@ -128,6 +132,8 @@ export const RenderBlocks: React.FC<{
           const { blockName, blockType } = block
           const normalizedName = typeof blockName === 'string' ? blockName.trim().toLowerCase() : ''
 
+          const sign = blockType==='content' && signName(blockName) ? readSign(block) : null
+          if (blockType==='content' && signName(blockName) && (!sign || sign.paused)) return null
           // Zero-migration directives:
           // - "spy-satellite-atlas" / "old-world-atlas" -> renders 3D Globe + Sector Scanner (showAudienceMonitor: false if "spy-satellite-atlas")
           // - "audience-monitor" -> renders 11-platform Audience Monitor
@@ -276,7 +282,9 @@ export const RenderBlocks: React.FC<{
                   docContext={docContext}
                   key={index}
                 >
-                  <Block id={toKebabCase(blockName!)} {...blockProps} />
+                  {!sign && docContext?.collection === 'posts' && blockType === 'content' &&
+                    experiences([block]).map(item => <div className="container" key={item.url}><Player item={item} /></div>)}
+                  {sign ? <StreetSign sign={sign} placement={String(block.id || index)} /> : <Block id={toKebabCase(blockName!)} {...blockProps} />}
                 </EditableBlockChrome>
               )
             }
