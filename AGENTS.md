@@ -74,7 +74,7 @@ PAYLOAD_PUBLIC_SERVER_URL=https://your-node-domain
 
 ### Pick a media store (one of)
 
-- **Vercel Blob** (default, simplest): `BLOB_READ_WRITE_TOKEN=...`
+- Existing nodes using `BLOB_READ_WRITE_TOKEN` retain legacy compatibility. Check stored assets before changing providers.
 - **Cloudflare R2** (zero egress — recommended at scale): set ALL FIVE
   `R2_BUCKET`, `R2_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`),
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_URL` (`https://<pub>.r2.dev`
@@ -116,13 +116,11 @@ pnpm start          # serve the production build   (or: `pnpm dev` for local dev
   (with `secretHash = sha256(PAYLOAD_SECRET).slice(0,32)`) mints a super-admin token
   for scripted ops.
 
-### Or deploy to Vercel
+### Deploy Core on Railway
 
-Import the repo, set the same env vars in the Vercel project (Production), deploy.
-The build command already runs `payload migrate`. Point your domain at it; set
-`COOKIE_DOMAIN=.yourdomain.com` for subdomain SSO across tenants.
+Use the repository Dockerfile with the Core service. Set the portal origin, database, session and storage variables in Railway. The container runs migrations at startup. Verify the deployment and /api/health before promotion. See [Phase Eleven](docs/guardian-phase-eleven.md).
 
-### Or run the local self-host stack (current production topology)
+### Or run the local self-host stack
 
 Core runs in Docker on an always-on machine, public over a Cloudflare tunnel — no
 cloud build to ship a change. Ship an edit with **one command**:

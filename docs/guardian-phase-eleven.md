@@ -4,7 +4,7 @@
 
 ## Runtime
 
-Core uses [Payload 3.97.0](https://github.com/payloadcms/payload/releases/tag/v3.97.0) across the direct Payload packages and PostgreSQL. Keep the v4 beta on a separate test database until the migration and plugins have been checked. Build the frozen lockfile with pnpm 10 and Node 22. Run the checks in [Guardian verification](../.github/workflows/guardian.yml) without production secrets or migrations. GitHub accepted the workflow but the initial hosted job could not start. A missing run is an outstanding check.
+Core uses [Payload 3.97.0](https://github.com/payloadcms/payload/releases/tag/v3.97.0) across the direct Payload packages, with React and React DOM 19.2.9, Next.js 16.4.6 and PostgreSQL. Keep the v4 beta on a separate test database until the migration and plugins have been checked. Build the frozen lockfile with pnpm 10 and Node 22. Run the checks in [Guardian verification](../.github/workflows/guardian.yml) without production secrets or migrations. GitHub accepted the workflow but the initial hosted job could not start. A missing run is an outstanding check.
 
 Railway serves Core. New Works assets prefer R2 and use a deterministic key with a conditional write. Existing uploads and legacy readers remain compatible. A failed R2 write never silently switches providers. Check the storage row in Dashboard → AI Costs. Before retiring the old store, inventory references outside Media, including published manifests and external embeds. Do not purge objects based on an absent Media row.
 
