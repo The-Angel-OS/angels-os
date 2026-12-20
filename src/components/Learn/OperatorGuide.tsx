@@ -25,6 +25,12 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Open a partner shop', steps: [
+    <>In Products, paste your public Printify Pop-Up or Spreadshop homepage and publish the link. Check /shop on your own domain. The provider hosts checkout.</>,
+    <>For an API shop, connect the supplier separately. Preview a design and select one in-stock USD variant. Import as a draft, review shipping costs and the image, then decide whether to publish.</>,
+    <>Try the street sign preview for a custom name. The download is a proof for a fabricator. No order is placed.</>,
+    <>The creator desk shows missing covers and estimated monthly AI costs. At 80% of the portal budget, medium text requests use the lower tier except for platform administrators.</>,
+  ] },
   { q: 'Set up supporter tiers and verify the seller', steps: [
     <>Open Memberships. New portals start with five hidden tiers. Review the amount, billing interval and seller before using Activate. Existing menus are preserved.</>,
     <>Independent memberships require the connected Square location. A card payment and a bank deposit are separate events. Review unavailable payout details in Square.</>,

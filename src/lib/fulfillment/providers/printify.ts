@@ -79,9 +79,8 @@ export async function verifyPrintifyConnection(
     return { ok: false, error: 'No Printify shops found on this account.' }
   }
 
-  const chosen =
-    (preferredShopId ? shops.find((s) => String(s.id) === String(preferredShopId)) : undefined) ||
-    shops[0]!
+  const chosen = preferredShopId ? shops.find(s => String(s.id)===preferredShopId) : shops.length===1 ? shops[0] : undefined
+  if(chosen?.id==null) return {ok:false,error:preferredShopId?'This shop ID was not found. Select a shop on this account.':'Multiple shops found. Enter the ID for this portal. '+shops.map(s=>s.title+' (#'+s.id+')').join(', ')}
 
   return {
     ok: true,
@@ -95,6 +94,7 @@ export async function fetchPrintifyProducts(
   apiToken: string,
   shopId: string,
   limit = 40,
+  page = 1,
 ): Promise<PODSyncProduct[]> {
   const res = await printifyFetch<{
     data?: Array<{
@@ -110,7 +110,7 @@ export async function fetchPrintifyProducts(
         is_available?: boolean
       }>
     }>
-  }>(apiToken, `/shops/${encodeURIComponent(shopId)}/products.json?limit=${Math.min(Math.max(limit, 1), 50)}`)
+  }>(apiToken, `/shops/${encodeURIComponent(shopId)}/products.json?limit=${Math.min(Math.max(limit, 1), 50)}&page=${page}`)
 
   if (!res.ok) {
     throw new Error(`Printify catalog fetch failed: ${res.errorText}`)
@@ -215,6 +215,9 @@ export async function submitPrintifyOrder(
   const firstName = nameParts[0] || 'Customer'
   const lastName = nameParts.slice(1).join(' ') || 'Customer'
 
+  if(!req.items.length || req.items.some(item=>!(item.externalProductId || externalProductId) ||
+    !Number.isSafeInteger(Number(item.variantId || item.externalVariantId)) || Number(item.variantId || item.externalVariantId)<=0))
+    throw Error('Printify requires an exact product and variant on every line')
   const res = await printifyFetch<{ id?: string; status?: string }>(
     apiToken,
     `/shops/${encodeURIComponent(shopId)}/orders.json`,
@@ -224,7 +227,7 @@ export async function submitPrintifyOrder(
         external_id: req.externalOrderId,
         label: `Angel OS ${req.externalOrderId}`,
         line_items: req.items.map((item) => ({
-          ...(externalProductId ? { product_id: externalProductId } : {}),
+          product_id: item.externalProductId || externalProductId,
           variant_id: item.variantId || Number(item.externalVariantId || 0),
           quantity: Math.max(1, Number(item.quantity) || 1),
         })),

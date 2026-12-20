@@ -1,3 +1,5 @@
+import { getTenantAiBudgetStatusCached } from '@/utilities/aiBudget'
+import { SignStudio } from '@/components/fulfillment/SignStudio'
 import { setRequestLocale } from 'next-intl/server'
 import { getPayload } from 'payload'
 import type { Where } from 'payload'
@@ -25,6 +27,9 @@ export default async function DashboardProductsPage({
 
   const payload = await getPayload({ config: configPromise })
   const { tenant, tenantId, tenantFilter } = await resolveTenantFromHeaders()
+  const budget = tenantId ? await getTenantAiBudgetStatusCached(payload,tenantId).catch(()=>null) : null
+  const missing = tenantId ? await payload.find({collection:'posts',depth:0,limit:6,select:{title:true},
+    where:{and:[{tenant:{equals:tenantId}},{_status:{equals:'published'}},{'meta.image':{exists:false}}]}}).catch(()=>null) : null
   const pageSize = resolvePageSize(limitParam)
   const page = Math.max(1, Number(pageParam) || 1)
 
@@ -79,12 +84,12 @@ export default async function DashboardProductsPage({
         ]}
       />
       {tenantId != null && (
-        <details className="mb-6 rounded-lg border border-border bg-card/60 px-4 py-3">
+        <details open className="mb-6 rounded-lg border border-border bg-card/60 px-4 py-3">
           <summary className="cursor-pointer select-none text-sm font-medium text-foreground">
-            Print-on-Demand Fulfillment &amp; Merch Catalog Sync (Printful / Printify)
+            Start selling · Hosted shop or supplier catalog
           </summary>
           <div className="mt-3">
-            <PODFulfillmentPanel
+            <PODFulfillmentPanel key={String(tenantId)}
               compact
               tenantId={tenantId}
               tenantName={
@@ -97,6 +102,13 @@ export default async function DashboardProductsPage({
           </div>
         </details>
       )}
+      <SignStudio />
+      <details className="mb-6 rounded-lg border p-4">
+        <summary className="cursor-pointer">Creator desk · {missing?.totalDocs ?? 'Unknown'} posts without a cover</summary>
+        {budget && <p className="my-3 text-sm">Estimated AI spend this month ${(budget.spentCents/100).toFixed(2)} of ${(budget.limitCents/100).toFixed(2)}. {budget.limitCents>0&&budget.usedRatio>=0.8?'Economy routing active.':'Standard routing.'} This is a planning threshold.</p>}
+        <p>Review an existing image in <a className="underline" href="/admin/collections/media">Media</a> before generating another. Open a post to save a cover as a draft.</p>
+        {missing?.docs.map(p=><a key={p.id} className="block underline py-1" href={'/admin/collections/posts/'+p.id}>{p.title}</a>)}
+      </details>
       <ProductManager
         products={serializedProducts}
         totalProducts={products.totalDocs}

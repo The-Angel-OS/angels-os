@@ -1,3 +1,4 @@
+import { reconcileMember } from '@/lib/payments/reconcileMember'
 import { cartSeller } from '@/lib/payments/seller'
 import { spreadshopLink } from '@/utilities/spreadshopLink'
 import { getBillingMode } from '@/utilities/billingMode'
@@ -451,6 +452,14 @@ export const squareWebhookHandler: PayloadHandler = async (req) => {
   }
 
   const parsed = parseSquareWebhookEvent(rawBody)
+  if (webhookKey && parsed?.subscriptionId && !parsed.ref && ['invoice.payment_made','subscription.updated'].includes(parsed.eventType)) {
+    try {
+      const applied = await reconcileMember(payload, parsed, JSON.parse(rawBody))
+      return Response.json({ received: true, applied })
+    } catch {
+      return Response.json({ error: 'Retry subscription reconciliation' }, { status: 503 })
+    }
+  }
   if (!parsed) {
     return Response.json({ received: true, ignored: true })
   }

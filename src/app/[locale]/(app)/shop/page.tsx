@@ -1,3 +1,6 @@
+import { SignStudio } from '@/components/fulfillment/SignStudio'
+import {storefront} from '@/lib/fulfillment/catalog'
+import {getTenantPODSettings} from '@/lib/fulfillment/config'
 import { Grid } from '@/components/Grid'
 import { ProductGridItem } from '@/components/ProductGridItem'
 import configPromise from '@payload-config'
@@ -37,7 +40,8 @@ const PRODUCTS_PER_PAGE = 12
 export default async function ShopPage({ searchParams }: Props) {
   const { q: searchValue, sort, category, page: pageParam } = await searchParams
   const payload = await getPayload({ config: configPromise })
-  const { tenantFilter } = await resolveTenantFromHeaders()
+  const { tenantFilter,tenantId,tenant } = await resolveTenantFromHeaders()
+  const hosted=tenantId?storefront((await getTenantPODSettings(payload,tenantId)).storefrontUrl):null
 
   const pageRaw = Array.isArray(pageParam) ? pageParam[0] : pageParam
   const page = Math.max(1, Number.parseInt(pageRaw || '1', 10) || 1)
@@ -86,6 +90,12 @@ export default async function ShopPage({ searchParams }: Props) {
 
   return (
     <div>
+      {hosted&&<section className="mb-8 rounded-2xl bg-slate-950 p-7 text-white">
+        <h1 className="text-2xl font-semibold">Official merchandise</h1>
+        <p className="my-3 text-sm">Choose your size, check shipping and complete your order on {hosted.provider}.</p>
+        <a className="inline-flex rounded-lg bg-amber-300 px-5 py-3 font-semibold text-slate-950" href={hosted.url} rel="noopener noreferrer" target="_blank">Shop on {hosted.provider} ↗</a>
+      </section>}
+      {tenant?.slug==='clearwater-cruisin' && !searchValue && <SignStudio />}
       {searchValue ? (
         <div className="mb-8 rounded-xl border border-border bg-card/60 p-6">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Shop Search</h1>
@@ -100,7 +110,7 @@ export default async function ShopPage({ searchParams }: Props) {
         <FeaturedProductsHero products={products.docs.slice(0, 4)} />
       ) : null}
 
-      {!searchValue && products.docs?.length === 0 && (
+      {!hosted && !searchValue && products.docs?.length === 0 && (
         <div className="rounded-lg border border-dashed border-border bg-card/50 p-12 text-center">
           <p className="mb-4 text-4xl">🛍️</p>
           <p className="text-lg font-medium text-foreground">Shop coming soon</p>
@@ -174,7 +184,7 @@ export default async function ShopPage({ searchParams }: Props) {
           Run your own YouTube Channel or Creator Brand?
         </h3>
         <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-          Sell custom apparel, schwag, and physical goods with automated zero-risk fulfillment and 3x higher margins than traditional merch stores.
+          Connect an existing store or import individual designs from Printify and Printful.
         </p>
         <div className="mt-5">
           <a

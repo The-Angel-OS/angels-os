@@ -35,6 +35,7 @@ export interface ConnectedPrintifyAccount {
 }
 
 export interface TenantPODSettings {
+  storefrontUrl?: string
   activeProvider?: PODProviderId
   autoConfirmOrders?: boolean
   packingSlipMessage?: string
@@ -67,6 +68,7 @@ export type DecryptedPODCredentials =
     }
 
 export interface SanitizedPODStatus {
+  storefrontUrl?: string
   activeProvider: PODProviderId | null
   autoConfirmOrders: boolean
   packingSlipMessage: string
@@ -144,6 +146,7 @@ export interface PODShippingRateOption {
 }
 
 export interface PODOrderSubmitItem {
+  externalProductId?: string
   syncVariantId?: number
   externalVariantId?: string
   variantId?: number

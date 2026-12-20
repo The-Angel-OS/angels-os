@@ -120,3 +120,10 @@ node scripts/security-audit.mjs  # Live production role-isolation & auth probe s
 *Part of [The Angel OS Foundation](https://github.com/The-Angel-OS) · Answer 53: The whole point of existence is to learn to love. · Ad Astra*
 
 </div>
+## Guardian XIV · A partner’s first shop
+
+Start in Dashboard → Products. Publish a hosted shop URL for external checkout or connect a separate API catalog to preview and import a single in-stock USD option as a draft. Confirm the seller, tax setup, shipping, artwork and margin before opening sales. A public link grants no fulfillment permissions. New imports remember their supplier account. Changed accounts and ambiguous variants require review. The street sign designer produces a visual proof only.
+
+The creator desk lists missing post covers per portal and estimated monthly AI costs. At 80% of a positive budget, medium text requests can use the low tier. Images, high-complexity work and platform administrators retain their routing. This does not impose a billing cap. Nimue 210 adds public discovery and a manager-only shop summary.
+
+Review a signed-off lab export with `node tools/review-guardian.mjs review.json --verify` in a clean checkout. This checks paths, source revision, digest, whitespace and TypeScript syntax in a temporary Git index. Inspect behavior and run Guardian tests before applying or publishing. For the database upgrade gate see tools/payload4-trial.
