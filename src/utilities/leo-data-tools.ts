@@ -1,3 +1,4 @@
+import { definition as guardianTool, guardianReview } from '@/services/guardianReview'
 /**
  * LEO Data Tools — P2.5 + P3 (Media Generation)
  *
@@ -4341,6 +4342,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   // needs doing. Kept in their own module; see leoMemberTools.ts.
   ...MEMBER_TOOLS,
   // Oqtane Management Suite & Site Maintenance tools — see leoOqtaneTools.ts.
+  guardianTool,
   ...OQTANE_TOOLS,
 ]
 
@@ -4497,7 +4499,7 @@ export async function executeToolCall(
   }
 
   // Audit each tool call as a step on the per-turn trace (if the caller wired one).
-  const step = ctx.trace?.begin(toolName, { input: redactToolInput(toolInput) })
+  const step = ctx.trace?.begin(toolName, { input: toolName === 'guardian_review' ? { redacted: true } : redactToolInput(toolInput) })
 
   try {
     if ((toolName==='update_page'||toolName==='update_post') && toolInput.campaignAction!==undefined) {
@@ -5027,6 +5029,8 @@ async function executeToolSwitch(
         return await handleLookupScripture(toolInput)
       case 'open_passage':
         return await handleOpenPassage(toolInput)
+      case 'guardian_review':
+        return guardianReview(payload,toolInput,ctx)
       case 'manage_scheduled_jobs':
       case 'manage_revisions':
       case 'manage_recycle_bin':

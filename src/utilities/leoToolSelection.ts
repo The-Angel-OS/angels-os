@@ -18,6 +18,7 @@
 
 /** Tools that mutate sensitive state or require elevated privilege. */
 export const ADMIN_ONLY_TOOLS = new Set<string>([
+  'guardian_review',
   // raw data escape hatches
   'payload_create', 'payload_update', 'payload_delete',
   // financial / billing
@@ -53,6 +54,7 @@ function isPrivileged(roles?: string[]): boolean {
 
 /** Filter the tool list for a user's roles. Privileged users get the full set. */
 export function selectToolsForUser<T extends { name: string }>(tools: T[], roles?: string[]): T[] {
+  if (!roles?.includes('super_admin')) tools = tools.filter(t => t.name !== 'guardian_review')
   if (isPrivileged(roles)) return tools
   return tools.filter((t) => !ADMIN_ONLY_TOOLS.has(t.name))
 }
@@ -112,6 +114,7 @@ export const CORE_TOOL_NAMES = new Set<string>([
  * <= 30 `CORE_TOOL_NAMES` budget for small/free models.
  */
 export const ADMIN_CORE_TOOL_NAMES = new Set<string>([
+  'guardian_review',
   'manage_portal_ops',
   'query_application_logs',
   'broadcast_to_members',

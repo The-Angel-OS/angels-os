@@ -1,3 +1,4 @@
+import { guardianHealth } from './services/guardianReview'
 import { seoReport } from './services/guardianSeo'
 import { portalDirectory } from './services/portalDirectory'
 import path from 'path'
@@ -2619,6 +2620,9 @@ export default buildConfig({
     {
       // Device direct-upload (large clips past Vercel's ~4.5MB body cap): mint a
       // presigned R2 PUT, then register the doc referencing the uploaded key.
+      path: '/guardian/lab-health', method: 'get', handler: guardianHealth,
+    },
+    {
       path: '/guardian/seo',
       method: 'get',
       handler: seoReport,

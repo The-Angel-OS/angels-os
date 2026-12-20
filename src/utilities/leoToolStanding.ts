@@ -67,6 +67,7 @@ const MEMBER: string[] = [
 
 /** super_admin: provisioning, money at the platform level, other portals, raw SQL. */
 const PLATFORM: string[] = [
+  'guardian_review',
   'provision_tenant', 'clone_portal', 'decommission_tenant', 'research_and_provision',
   'request_endeavor_migration', 'classify_endeavor',
   'check_endeavor_onboarding', 'intake_prospect', 'get_portal_invites',

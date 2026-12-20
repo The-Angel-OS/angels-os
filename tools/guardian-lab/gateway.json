@@ -1,0 +1,13 @@
+{
+  "name": "guardian-review-gateway",
+  "main": "gateway.mjs",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "LAB",
+      "service": "guardian-lab"
+    }
+  ]
+}
