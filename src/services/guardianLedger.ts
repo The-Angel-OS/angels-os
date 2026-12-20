@@ -58,7 +58,7 @@ ${cards||'<p>No proposals yet.</p>'}</html>`
 export const reviewPage:PayloadHandler=async req=>{
   try{
     const user=req.user
-    if(!user||!await authorized(req.payload,{userId:user.id,roles:user.roles??[]}))return deny(403)
+    if(user?.collection!=='users'||!await authorized(req.payload,{userId:user.id,roles:user.roles??[]}))return deny(403)
     const url=new URL(req.url||origin)
     const pool=store(req.payload)
     if(req.method==='POST'){

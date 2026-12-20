@@ -42,7 +42,11 @@ it('records a regression with review required and no auto-approval',async()=>{
 it('denies anonymous, cross-site and stale review attempts',async()=>{
  const req:any={method:'POST',payload:db,headers:new Headers()}
  expect((await reviewPage(req)).status).toBe(403)
- req.user={id:3,roles:admin.roles}
+ req.user={id:3,collection:'payload-mcp-api-keys',roles:admin.roles}
+ expect((await reviewPage({...req,method:'GET'})).status).toBe(403)
+ req.user={id:3,collection:'users',roles:admin.roles}
+ expect((await reviewPage({...req,method:'GET'})).status).toBe(200)
+ db.db.pool.query.mockClear()
  expect((await reviewPage(req)).status).toBe(403)
  req.headers=new Headers({origin:'https://www.spacesangels.com','sec-fetch-site':'same-origin','content-type':'application/x-www-form-urlencoded'})
  req.text=async()=>new URLSearchParams({decision:'approved',digest:'a'.repeat(64),id:'11111111-1111-1111-1111-111111111111'}).toString()
