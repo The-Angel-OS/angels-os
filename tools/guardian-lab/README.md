@@ -2,11 +2,17 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## Daily briefing
+
+Ask Leo for a Guardian briefing on src/utilities/worksCanonical.ts. The briefing returns the latest checks across all five modules and up to ten recent decisions for the selected file. It excludes raw diffs. A repeated exact patch against the same revision returns the existing review when found. Review records are evidence of decisions, never proof of deployment.
+
+The existing daily SEO job saves the latest private engineering report after its SEO report. POST /api/guardian/maintenance with the operator monitoring credential runs the same fixed engineering probes on demand. Each module must pass a harmless edit and catch a deliberate regression. Missing evidence, a changed pin or a report older than 36 hours requires follow-up. These checks cover pinned code only. They do not test live customer data, publish content or authorize repairs.
+
 ## Try it
 
 Ask Leo to read `src/utilities/leoRouting.ts` and propose replacing `input.length > 1100` with `input.length > 1150` using Guardian Lab. Request a test result and review link. This example creates a pending proposal. Use the test action alone for a dry run.
 
-- `source` reads a pinned public GitHub revision and checks the TypeScript file digest. Only leoRouting.ts and editorialOrigin.ts are available.
+- `source` reads a pinned public GitHub revision and checks the TypeScript file digest. The approved files cover editorial origin, Leo routing, Works indexing, YouTube ID extraction and Nimue channel selection. The portalDirectory.ts test snapshot includes only the reserved-channel list and isSyncChannel. It cannot run database or ownership code.
 - `snapshot` returns the corresponding JavaScript used for isolated tests.
 - `test` runs a unique literal replacement in JavaScript. Keep all edits free of credentials and personal data.
 - `propose` requires one single-line edit shared by the two versions. Core builds a unified diff, runs the JavaScript checks and saves a review record with the revision, result, requester and patch digest.
@@ -33,7 +39,7 @@ Use the approved machine and the Node version supported by Wrangler. From tools/
 
 ## Maintenance
 
-Run `node snapshot.mjs` from this folder to regenerate engine.wasm and refresh sources.json from the current Git commit. The source files must be clean. Inspect the diff and run `node test.mjs` using the fixed trusted cases. Changing the source snapshot can require updating the edit anchors in probe.mjs. Deploy with `npx wrangler deploy` after approval. Verify with `node test.mjs --remote-binding`. Never deploy probe.json. It is local test configuration.
+Run `node snapshot.mjs` from this folder to regenerate engine.wasm and refresh sources.json from the explicit Git revision in snapshot.mjs. The source files must be clean. Inspect the diff and run `node test.mjs` using the fixed trusted cases. Changing the source snapshot can require updating the edit anchors in probe.mjs. Deploy with `npx wrangler deploy` after approval. Verify with `node test.mjs --remote-binding`. Never deploy probe.json. It is local test configuration.
 
 The default worker creates a fresh QuickJS context for every request and drops it in a finally block. A guest has no injected network, file, process or credential APIs. The guest uses a 2 MiB heap limit, a 128 KiB stack bound and an instruction interrupt. These are additional safeguards inside the Worker, not a guarantee against interpreter defects. The surrounding Worker has no data bindings. The Lab class retains the namespace from the earlier container experiment.
 

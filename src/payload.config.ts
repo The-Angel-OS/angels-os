@@ -1,3 +1,4 @@
+import { maintenance as guardianMaintenance } from './services/guardianMaintenance'
 import { reviewPage } from './services/guardianLedger'
 import { guardianHealth } from './services/guardianReview'
 import { seoReport } from './services/guardianSeo'
@@ -2625,6 +2626,9 @@ export default buildConfig({
     },
     {
       path: '/guardian/reviews', method: 'post', handler: reviewPage,
+    },
+    {
+      path: '/guardian/maintenance', method: 'post', handler: guardianMaintenance,
     },
     {
       path: '/guardian/lab-health', method: 'get', handler: guardianHealth,

@@ -50,7 +50,9 @@ export const seoReport:PayloadHandler=async req=>{
   const report={at:new Date().toISOString(),search:analytics.status,window:searchRequest(Date.now()),reports}
   if (new URL(req.url!).pathname.endsWith('/daily')) {
     await setSetting(req.payload,{...scope,tenantId:1},'guardian-seo',JSON.stringify(report),{isPrivate:true})
-    return Response.json({ok:true,count:reports.length})
+    const {daily}=await import('./guardianMaintenance')
+    const engineering=await daily(req.payload)
+    return Response.json({ok:true,count:reports.length,engineering:engineering.healthy})
   }
   return Response.json(report,{headers:{'Cache-Control':'no-store'}})
 }

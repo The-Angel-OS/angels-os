@@ -7,6 +7,7 @@ import sources from './sources.json'
 
 // Retain the existing namespace without allowing any container operations.
 export class Lab extends DurableObject {}
+const work={published:true,publicAccess:true,canonical:{origin:'https://home/'},searchVisibility:'full'}
 const cases = [
   ['editorialOrigin', [
     [['https://spacesangels.com'],'https://www.spacesangels.com'],
@@ -17,7 +18,22 @@ const cases = [
   ['leoTaskTier', [
     [['hi'],'low'], [['debug deployment',['admin']],'critical'],
     [['hi',['admin']],'high'], [['debug deployment'],'high'],
-    [['draft a message'],'medium']]]
+    [['draft a message'],'medium']]],
+  ['canIndexWork',[
+    [[work,'https://home',true],true], [[work,'https://mirror'],false],
+    [[{...work,publicAccess:false},'https://home'],false],
+    [[{...work,searchVisibility:'landing'},'https://home'],true],
+    [[{...work,searchVisibility:'landing'},'https://home',true],false],
+    [[{...work,searchVisibility:'off'},'https://home'],false],
+    [[{...work,canonical:{}},'https://home'],false]]],
+  ['extractYouTubeId',[
+    [['https://youtu.be/Abc12345_-x'],'Abc12345_-x'],
+    [['https://youtube.com/watch?v=Abc12345_-x'],'Abc12345_-x'],
+    [['https://youtube.com/embed/Abc12345_-x'],'Abc12345_-x'],
+    [['https://youtu.be/bad'],null]]],
+  ['isSyncChannel',[
+    [['dog-walks'],true],[['general'],true],[['dm-owner'],false],
+    [['catch-all'],false],[['errors'],false],[['../private'],false],[[''],false]]]
 ]
 let engine
 async function test(index, candidate) {
@@ -36,12 +52,15 @@ async function test(index, candidate) {
     const handler=result.value
     try {
       for (const [args,want] of tests) {
-        const handles=args.map(a=>Array.isArray(a)?vm.unwrapResult(vm.evalCode(JSON.stringify(a))):vm.newString(a))
+        const handles=args.map(a=>vm.unwrapResult(vm.evalCode('('+JSON.stringify(a)+')')))
         try {
           const value=vm.callFunction(handler,vm.undefined,...handles)
           if(value.error){value.error.dispose();return 'execution_failed'}
           try {
-            if(vm.typeof(value.value)!=='string'||vm.getString(value.value)!==want)return 'failed'
+            const actual=value.value
+            if(want===null ? !vm.eq(actual,vm.null)
+              : typeof want==='boolean' ? !vm.eq(actual,want?vm.true:vm.false)
+              : vm.typeof(actual)!=='string'||vm.getString(actual)!==want)return 'failed'
           } finally {value.value.dispose()}
         } finally {handles.forEach(h=>h.dispose())}
       }

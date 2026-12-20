@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import base from './guardianSnapshot.json'
 
-export const modules = ['src/utilities/editorialOrigin.ts','src/utilities/leoRouting.ts']
+export const modules = ['src/utilities/editorialOrigin.ts','src/utilities/leoRouting.ts','src/utilities/worksCanonical.ts','src/utilities/computeEmbedUrl.ts','src/services/portalDirectory.ts']
 const digests = [
   '8f3f85343cf21e6bfbe2ae539561991aa6340985abb703f1035fe760bc13a98c',
   '5164649e9ea55c3dd8fbea6402b137431b3bd0c15b828214ec42865be0d17651',
+  'aefb722d4f342d5499072972c599e38d4b1d05ce7771f788dba84b93a69221ab',
+  'c5dcf8d504fcbe23ed8c9c87afda3891d906cf48bede3e7dd56c62a699c4bcc5',
+  'd5cd2f3a7da455b95c53a08992191dd5b27be3347e4d894b29836e1db28e75fa',
 ]
 
 export const sha256=(value:string)=>createHash('sha256').update(value).digest('hex')
