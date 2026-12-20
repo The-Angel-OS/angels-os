@@ -1,0 +1,14 @@
+{
+  "name": "guardian-verification-local",
+  "main": "probe.mjs",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "TARGET",
+      "service": "guardian-lab",
+      "remote": true
+    }
+  ]
+}

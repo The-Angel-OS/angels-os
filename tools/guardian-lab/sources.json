@@ -1,0 +1,7 @@
+{
+  "revision": "86ef97afbcb42a6ebc2aea4aa00029424980ef0c",
+  "code": [
+    "function editorialOrigin(origin) {\n  return /^https?:\\/\\/(?:platform\\.)?spacesangels\\.com$/i.test(origin) ? \"https://www.spacesangels.com\" : origin;\n}\n",
+    "function leoTaskTier(text, roles = []) {\n  const input = text.trim();\n  const steward = roles.some((r) => r === \"super_admin\" || r === \"admin\" || r === \"archangel\");\n  const engineering = /\\b(architect(?:ure)?|debug|migration|refactor|deploy(?:ment)?|rollback|security review|root cause|pull request|patch|database schema|code review)\\b/i.test(input);\n  const analysis = /\\b(analy[sz]e|investigate|diagnose|compare|reconcile|strateg[yic]+|plan|audit|trade.?offs|recommend|design|implement|reason through)\\b/i.test(input);\n  if (steward && (engineering || input.length > 3500 || analysis && input.length > 900)) return \"critical\";\n  if (steward || engineering || analysis || input.length > 1100) return \"high\";\n  if (input.length < 120 && !/\\b(create|update|publish|draft|generate|summarize|translate|edit|schedule|change|send|write|delete|build|move)\\b/i.test(input)) return \"low\";\n  return \"medium\";\n}\nfunction leoGoogleModel(tier) {\n  const defaults = {\n    low: \"gemini-4-hydrogen\",\n    medium: \"gemini-helium\",\n    high: \"gemini-4-neon\",\n    critical: \"gemini-4-carbon\"\n  };\n  return process.env[\"LEO_GOOGLE_\" + tier.toUpperCase()]?.trim() || defaults[tier];\n}\n"
+  ]
+}
