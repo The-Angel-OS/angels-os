@@ -1977,10 +1977,12 @@ async function streamViaGateway(opts: {
   // through to normal credit-aware routing, so LEO never stops answering.
   let smart: Awaited<ReturnType<typeof getSmartModel>> = null
   let billedToTenantKey = false
-  if (isBudgetEnforcementEnabled() && tenantId) {
+  let conserve = false
+  if (tenantId) {
     try {
       const status = await getTenantAiBudgetStatusCached(payload, tenantId)
-      if (status.overBudget) {
+      conserve = status.limitCents>0 && status.usedRatio>=0.8 && !userRoles?.includes('super_admin')
+      if (status.overBudget && isBudgetEnforcementEnabled()) {
         // Surface the AI-outage/credit signal as a durable escalation so a human
         // sees it (lands in the AI Bus `errors` channel + any connectors). Stable
         // dedupeKey → the sink's cooldown collapses the per-request repeats.
@@ -2024,6 +2026,7 @@ async function streamViaGateway(opts: {
     // the big one, and silence is what the big one gives on an image-only turn.
     // ponytail: ceiling is 'medium'; raise it per-model once one is proven on vision.
     if (userImages.length > 0) effectiveComplexity = capComplexity(effectiveComplexity, 'medium')
+    if(conserve && !userImages.length && effectiveComplexity==='medium') effectiveComplexity='low'
     smart = await getSmartModel(effectiveComplexity, {
       tenantId,
       userId,

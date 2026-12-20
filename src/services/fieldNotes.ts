@@ -107,6 +107,18 @@ export const pulse:PayloadHandler=async req=>{
  ) p ON true WHERE t.domain=$1 LIMIT 1`,[host==='spacesangels.com'?'www.spacesangels.com':host])
  const portal=rows[0]
  if(!portal)return new Response(null,{status:404})
+ if(new URL(req.url||'', 'https://localhost').searchParams.get('view')==='network'){
+   const domains=['www','clearwater-cruisin','mlb','hauntedmoon','uap'].map(n=>n+'.spacesangels.com')
+   const feed=await pool(req.payload).query(`SELECT t.domain AS host,t.name AS portal,p.slug,p.title,
+     to_char(p.published_on AT TIME ZONE 'UTC','YYYY-MM-DD') AS day
+     FROM tenants t CROSS JOIN LATERAL (
+       SELECT title,slug,published_on FROM posts WHERE tenant_id=t.id AND _status='published'
+       AND access='public' AND published_on<=now() AND slug IS NOT NULL
+       ORDER BY published_on DESC,id DESC LIMIT 1
+     ) p WHERE t.domain=ANY($1::text[]) AND t.domain<>$2 ORDER BY p.published_on DESC LIMIT 4`,
+     [domains,host==='spacesangels.com'?'www.spacesangels.com':host])
+   return Response.json({stories:feed.rows},{headers:{'Cache-Control':'public, max-age=60'}})
+ }
  const note=['www','mlb','uap','hauntedmoon'].some(x=>host===x+'.spacesangels.com')?(await fieldNotes(req.payload).catch(()=>[]))[0]:null
  return Response.json({portal:portal.name,checked:new Date().toISOString(),
    latest:portal.slug?{title:portal.title,day:new Date(portal.published_on).toISOString().slice(0,10),slug:portal.slug}:null,

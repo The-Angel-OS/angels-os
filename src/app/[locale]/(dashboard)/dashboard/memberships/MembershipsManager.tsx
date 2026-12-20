@@ -492,6 +492,7 @@ export function MembershipsManager({
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {sub.startedAt ? new Date(sub.startedAt).toLocaleDateString() : '—'}
+                      {sub.currentPeriodEnd && <div className="text-xs">Period ends {new Date(sub.currentPeriodEnd).toLocaleDateString()}</div>}
                     </td>
                   </tr>
                 ))}

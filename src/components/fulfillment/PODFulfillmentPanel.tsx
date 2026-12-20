@@ -45,6 +45,7 @@ export function PODFulfillmentPanel({
       if (json.ok && json.status) {
         setStatus(json.status)
         setWebhookUrl(json.webhookUrl || '')
+        setUrl(json.status.storefrontUrl||'')
         setAutoConfirm(json.status.autoConfirmOrders)
         setPackingSlipMessage(json.status.packingSlipMessage || '')
         setPackingSlipPhone(json.status.packingSlipPhone || '')
@@ -159,38 +160,34 @@ export function PODFulfillmentPanel({
     }
   }
 
-  const syncMerchCatalog = async () => {
-    setBusy('sync')
+  type Row = {id:string;title:string;variants:{id:string;name:string;cents:number}[]}
+  const [preview,setPreview]=useState<{provider:string;account:string;products:Row[];page:number}>()
+  const [product,setProduct]=useState('')
+  const [variant,setVariant]=useState('')
+  const [url,setUrl]=useState('')
+  const item=preview?.products.find(x=>x.id===product)
+  const option=item?.variants.find(x=>x.id===variant)
+  async function send(action:'link'|'preview'|'import',provider?:string,page=1){
+    setBusy(action)
     setFeedback(null)
-    try {
-      const res = await fetch('/api/fulfillment-ops/pod/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ tenantId }),
+    try{
+      const res=await fetch('/api/fulfillment-ops/pod/'+(action==='link'?'settings':'sync'),{
+        method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({tenantId,...(action==='link'?{storefrontUrl:url.trim()}:action==='preview'?{preview:true,provider,page}:
+          {provider:preview?.provider,account:preview?.account,productId:product,variantId:variant,cents:option?.cents,page:preview?.page})})
       })
-      const json = (await res.json()) as {
-        ok?: boolean
-        created?: number
-        updated?: number
-        total?: number
-        status?: SanitizedPODStatus
-        error?: string
+      const data=await res.json()
+      if(!res.ok||!data.ok)throw Error(data.error||'Unable to load the supplier.')
+      if(action==='preview'){
+        setPreview({...data,page})
+        setProduct('');setVariant('')
+      }else{
+        if(data.status)setStatus(data.status)
+        setFeedback({type:'success',text:action==='link'?(url.trim()?'Storefront published on /shop.':'Storefront link removed.'):
+          (data.created?'Draft created. ':'Draft refreshed. ')+'Review it in Products before publishing.'})
       }
-      if (!res.ok || !json.ok) {
-        setFeedback({ type: 'error', text: json.error || 'Catalog sync failed.' })
-      } else {
-        if (json.status) setStatus(json.status)
-        setFeedback({
-          type: 'success',
-          text: `Synced ${json.total ?? 0} merch product(s): ${json.created ?? 0} created as draft, ${json.updated ?? 0} updated.`,
-        })
-      }
-    } catch (err) {
-      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Sync failed' })
-    } finally {
-      setBusy(null)
-    }
+    }catch(e){setFeedback({type:'error',text:e instanceof Error?e.message:'Try again.'})}
+    finally{setBusy(null)}
   }
 
   const savePreferences = async (e: React.FormEvent) => {
@@ -268,21 +265,39 @@ export function PODFulfillmentPanel({
             )}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Connect your own Printful (primary) or Printify account for {tenantName}. Paid shop orders route automatically with zero inventory or platform float.
+            Choose a hosted shop or import supplier products for {tenantName}. Configure each design at the supplier first.
           </p>
         </div>
 
-        {anyConnected && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={syncMerchCatalog}
-            className="inline-flex shrink-0 items-center justify-center rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
-          >
-            {busy === 'sync' ? 'Syncing Catalog...' : 'Sync Merch Catalog'}
-          </button>
-        )}
       </div>
+      <section className="space-y-3 rounded-xl border border-border p-4">
+        <h4 className="font-semibold">Already selling elsewhere?</h4>
+        <p className="text-sm text-muted-foreground">Link your Printify Pop-Up Store or Spreadshop. Customers pay there. No token or duplicate checkout needed.</p>
+        <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void send('link')}}>
+          <input aria-label="Hosted shop URL" type="url" className="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm" placeholder="https://your-store.printify.me" value={url} onChange={e=>setUrl(e.target.value)}/>
+          <button disabled={!!busy||(!url.trim()&&!status?.storefrontUrl)} className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">{url.trim()?'Publish shop link':'Remove shop link'}</button>
+        </form>
+        {status?.storefrontUrl&&<a className="underline text-sm" href="/shop" target="_blank" rel="noopener noreferrer">View your public shop ↗</a>}
+      </section>
+      {anyConnected&&<section className="space-y-3 rounded-xl border p-4 text-sm">
+        <h4 className="font-semibold">Import one design and variant</h4>
+        <div className="flex gap-3">{['printify','printful'].filter(p=>p==='printify'?printifyConnected:printfulConnected).map(p=><button key={p} disabled={!!busy} className="rounded-md border px-3 py-2 capitalize" onClick={()=>void send('preview',p)}>Preview {p}</button>)}</div>
+        {busy==='preview'&&<p role="status">Checking supplier prices…</p>}
+        {preview&&<>
+          <p>{preview.provider} · {preview.products.length} designs on page {preview.page}</p>
+          <select className="w-full rounded border bg-background p-2" aria-label="Supplier product" value={product} onChange={e=>{setProduct(e.target.value);setVariant('')}}>
+            <option value="">Select a design</option>
+            {preview.products.map(p=><option key={p.id} value={p.id} disabled={!p.variants.length}>{p.title} · {p.variants.length} available</option>)}
+          </select>
+          {item&&<select className="w-full rounded border bg-background p-2" aria-label="Supplier variant" value={variant} onChange={e=>setVariant(e.target.value)}>
+            <option value="">Select a variant</option>
+            {item.variants.map(v=><option key={v.id} value={v.id}>{v.name} · ${(v.cents/100).toFixed(2)} USD</option>)}
+          </select>}
+          {preview.provider==='printify'&&<div className="flex gap-4"><button disabled={!!busy||preview.page===1} onClick={()=>void send('preview','printify',preview.page-1)}>← Previous</button><button disabled={!!busy||preview.products.length<40} onClick={()=>void send('preview','printify',preview.page+1)}>Next →</button></div>}
+          <p>Confirm shipping, taxes and supplier costs before publishing. Published listings are protected.</p>
+          <button className="rounded bg-primary text-primary-foreground px-4 py-2 disabled:opacity-50" disabled={!!busy||!option} onClick={()=>void send('import')}>Import as draft</button>
+        </>}
+      </section>}
 
       {feedback && (
         <div
@@ -412,7 +427,7 @@ export function PODFulfillmentPanel({
                       type="text"
                       value={printifyShopId}
                       onChange={(e) => setPrintifyShopId(e.target.value)}
-                      placeholder="Shop ID (optional, auto-discovers first)"
+                      placeholder="Shop ID (required for multiple shops)"
                       className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                     />
                     <button

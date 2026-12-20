@@ -1,3 +1,4 @@
+import {choices,selectedDraft,storefront} from '@/lib/fulfillment/catalog'
 /**
  * Model A Print-on-Demand (POD) Fulfillment Endpoints — /api/fulfillment-ops/pod/*
  *
@@ -130,7 +131,7 @@ async function userCanManageTenant(
   req: Parameters<PayloadHandler>[0],
   tenantId: number | string,
 ): Promise<boolean> {
-  if (!req.user) return false
+  if (req.user?.collection!=='users') return false
   const roles = ((req.user as { roles?: string[] }).roles) || []
   if (roles.includes('super_admin')) return true
   const memberships = await req.payload.find({
@@ -228,6 +229,7 @@ async function syncPODProductsIntoCatalog(
   payload: Payload,
   tenantId: number | string,
   podProducts: PODSyncProduct[],
+  account:string,
 ): Promise<{
   created: number
   updated: number
@@ -239,11 +241,12 @@ async function syncPODProductsIntoCatalog(
   const nowIso = new Date().toISOString()
 
   for (const podProd of podProducts) {
-    const slug = `pod-${podProd.provider}-${slugifyProduct(podProd.externalProductId)}`
+    const slug = `pod-${tenantId}-${podProd.provider}-${slugifyProduct(podProd.externalProductId)}-${slugifyProduct(podProd.variants[0].externalVariantId)}`
     const positivePrices = podProd.variants
       .map((v) => v.retailPriceCents)
       .filter((p) => Number.isFinite(p) && p > 0)
-    const basePriceCents = positivePrices.length > 0 ? Math.min(...positivePrices) : 2500
+    if(!positivePrices.length)throw Error('Review the price with the supplier')
+    const basePriceCents = Math.min(...positivePrices)
 
     const existingRes = await payload.find({
       collection: 'products',
@@ -257,6 +260,7 @@ async function syncPODProductsIntoCatalog(
       | undefined
 
     const altMarker = `pod-img-${podProd.provider}-${podProd.externalProductId}`
+    if(existing && existing._status!=='draft')throw Error('Already published. Review the live product before changing supplier details.')
     let gallery = existing?.gallery
     if ((!gallery || gallery.length === 0) && podProd.thumbnailUrl) {
       const mediaId = await downloadProductPreviewMedia(
@@ -282,6 +286,7 @@ async function syncPODProductsIntoCatalog(
       ...(sizes.length > 0 ? { sizes } : {}),
       ...(colors.length > 0 ? { colors } : {}),
       pod: {
+        account,
         provider: podProd.provider,
         externalProductId: podProd.externalProductId,
         thumbnailUrl: podProd.thumbnailUrl || null,
@@ -345,7 +350,12 @@ export const podStatusHandler: PayloadHandler = async (req) => {
   if (!req.user) {
     return Response.json({ error: 'Authentication required' }, { status: 401 })
   }
-  const tenantId = await resolveTenantIdFromRequest(req)
+  const studio=new URL(req.url||'', 'https://localhost').searchParams.get('view')==='studio'
+  const host=req.headers.get('host')
+  const tenantId=studio ? (await req.payload.find({
+    collection:'tenants',depth:0,limit:1,overrideAccess:true,select:{name:true},
+    where:{domain:{equals:host==='spacesangels.com'?'www.spacesangels.com':host||'invalid.invalid'}}
+  })).docs[0]?.id : await resolveTenantIdFromRequest(req)
   if (!tenantId) {
     return Response.json({ error: 'tenantId or tenant slug required' }, { status: 400 })
   }
@@ -354,6 +364,17 @@ export const podStatusHandler: PayloadHandler = async (req) => {
   }
 
   const settings = await getTenantPODSettings(req.payload, tenantId)
+  if(studio){
+    const where={tenant:{equals:tenantId}}
+    const [live,drafts,orders]=await Promise.all([
+      req.payload.count({collection:'products',where:{...where,_status:{equals:'published'}},overrideAccess:true}),
+      req.payload.count({collection:'products',where:{...where,_status:{equals:'draft'}},overrideAccess:true}),
+      req.payload.count({collection:'orders',where,overrideAccess:true}),
+    ])
+    const provider=storefront(settings.storefrontUrl)?.provider||sanitizePODSettingsForClient(settings).activeProvider||'Local'
+    return Response.json({studio:{designs:live.totalDocs,drafts:drafts.totalDocs,orders:orders.totalDocs,provider}},
+      {headers:{'Cache-Control':'private, no-store','Vary':'Authorization, Cookie'}})
+  }
   const creds = await getConnectedPODCredentials(req.payload, tenantId).catch(() => null)
   const origin = resolveOriginFromReq(req)
   const activeProv = creds?.provider || 'printful'
@@ -614,6 +635,8 @@ export const podSettingsUpdateHandler: PayloadHandler = async (req) => {
   }
 
   const existing = await getTenantPODSettings(req.payload, tenantId)
+  if (typeof body.storefrontUrl==='string' && body.storefrontUrl && !storefront(body.storefrontUrl))
+    return Response.json({error:'Use the HTTPS home address of a Printify or Spreadshop store.'},{status:400})
   const requestedActiveProvider: PODProviderId | undefined =
     body.activeProvider === 'printful'
       ? 'printful'
@@ -622,6 +645,7 @@ export const podSettingsUpdateHandler: PayloadHandler = async (req) => {
         : undefined
   const next = {
     ...existing,
+    ...(typeof body.storefrontUrl==='string'?{storefrontUrl:storefront(body.storefrontUrl)?.url||''}:{}),
     ...(typeof body.autoConfirmOrders === 'boolean'
       ? { autoConfirmOrders: body.autoConfirmOrders }
       : {}),
@@ -672,16 +696,20 @@ export const podSyncCatalogHandler: PayloadHandler = async (req) => {
       const accessToken = await refreshPrintfulTokenIfNeeded(req.payload, tenantId, creds)
       podProducts = await fetchPrintfulSyncProducts(accessToken, creds.storeId)
     } else if (creds.shopId) {
-      podProducts = await fetchPrintifyProducts(creds.apiToken, creds.shopId)
+      podProducts = await fetchPrintifyProducts(creds.apiToken, creds.shopId,40,Number.isSafeInteger(body.page)?Math.min(1000,Math.max(1,Number(body.page))):1)
     }
 
-    const syncRes = await syncPODProductsIntoCatalog(req.payload, tenantId, podProducts)
+    const account=String(creds.provider==='printify'?creds.shopId:creds.storeId||creds.connectedAt)
+    if(body.preview===true)return Response.json({ok:true,provider:creds.provider,account,products:choices(podProducts)},{headers:{'Cache-Control':'private, no-store'}})
+    const picked=selectedDraft(podProducts,body)
+    if(!picked || account!==body.account)return Response.json({error:'Selection or price changed. Preview the catalog again.'},{status:409})
+    const syncRes = await syncPODProductsIntoCatalog(req.payload, tenantId, [picked],account)
 
     const existing = await getTenantPODSettings(req.payload, tenantId)
     const nextSettings = {
       ...existing,
       lastSyncAt: new Date().toISOString(),
-      syncedProductCount: podProducts.length,
+      syncedProductCount: (existing.syncedProductCount||0)+syncRes.created,
     }
     await saveTenantPODSettings(req.payload, tenantId, nextSettings)
 
@@ -800,7 +828,7 @@ async function applyNormalizedPODWebhookEvent(
   if (!order) return { updatedOrderId: null }
 
   const orderTenantId = typeof order.tenant === 'object' ? order.tenant?.id : order.tenant
-  if (orderTenantId != null && String(orderTenantId) !== String(tenantId)) {
+  if (orderTenantId == null || String(orderTenantId) !== String(tenantId)) {
     return { updatedOrderId: null }
   }
 

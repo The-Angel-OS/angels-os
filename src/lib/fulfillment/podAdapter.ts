@@ -250,7 +250,7 @@ function matchPODVariant(
     )
     if (exact) return exact
   }
-  return variants[0]
+  return variants.length===1 && !variantName ? variants[0] : undefined
 }
 
 /**
@@ -284,7 +284,9 @@ export async function processOrderPODFulfillment(
     const podItems: PODOrderItem[] = []
     const submitItems: PODOrderSubmitItem[] = []
     const matchedItemIndices: number[] = []
-    let primaryExternalProductId: string | undefined
+    const accounts=new Set<string>()
+    const suppliers = new Set<string>()
+    let invalidMapping=false
     const fulfillmentList = Array.isArray(order.fulfillment) ? [...order.fulfillment] : []
 
     order.items.forEach((item: Record<string, any>, idx: number) => {
@@ -301,16 +303,15 @@ export async function processOrderPODFulfillment(
           : []
 
       const podConfig = product?.configuratorOptions?.pod as
-        | { provider?: string; externalProductId?: string }
+        | { provider?: string; externalProductId?: string; account?:string }
         | undefined
       const isCatalogPOD =
         product?.productionType === 'print_on_demand' || Boolean(podConfig?.externalProductId)
 
       if (rawAssets.length > 0 || isCatalogPOD) {
         matchedItemIndices.push(idx)
-        if (!primaryExternalProductId && podConfig?.externalProductId) {
-          primaryExternalProductId = String(podConfig.externalProductId)
-        }
+        if(podConfig?.account)accounts.add(podConfig.account)
+        if(podConfig?.provider)suppliers.add(podConfig.provider)
 
         const designAssets: DesignAsset[] = rawAssets.map((asset: Record<string, any>, aIdx: number) => {
           const media = typeof asset.media === 'object' ? asset.media : null
@@ -355,7 +356,9 @@ export async function processOrderPODFulfillment(
           unitPrice: priceCents / 100,
         })
 
+        if(isCatalogPOD && (!matchedVariant || matchedVariant.inStock===false))invalidMapping=true
         submitItems.push({
+          externalProductId:podConfig?.externalProductId,
           ...(matchedVariant?.syncVariantId != null
             ? { syncVariantId: matchedVariant.syncVariantId }
             : {}),
@@ -401,9 +404,14 @@ export async function processOrderPODFulfillment(
 
     if (orderTenantId != null) {
       try {
-        const creds = await getConnectedPODCredentials(payload, orderTenantId)
+        if(invalidMapping || suppliers.size>1)throw Error('Manual review required for mixed suppliers or unavailable variants')
+        const provider=[...suppliers][0]
+        if(provider && provider!=='printify' && provider!=='printful')throw Error('Unknown supplier')
+        const creds = await getConnectedPODCredentials(payload, orderTenantId, provider==='printify'||provider==='printful'?provider:undefined)
         const recipient = extractRecipientAddress(order)
         if (creds && recipient) {
+          const account=String(creds.provider==='printify'?creds.shopId:creds.storeId||creds.connectedAt)
+          if(accounts.size && (accounts.size!==1 || !accounts.has(account)))throw Error('Supplier account changed. Review this order.')
           const settings = await getTenantPODSettings(payload, orderTenantId)
           const externalOrderId = `aos-order-${orderId}`
           const packingSlip =
@@ -439,7 +447,6 @@ export async function processOrderPODFulfillment(
                 autoConfirm: settings.autoConfirmOrders === true,
                 packingSlip,
               },
-              primaryExternalProductId,
             )
           }
         }

@@ -155,12 +155,15 @@ async function fulfillSubscriptionMembership(
 
   const existing = await payload.find({
     collection: 'memberships',
-    where: { stripeSubscriptionId: { equals: subKey } },
+    where: { and: [{ stripeSubscriptionId: { equals: subKey } }, { tenant: { equals: Number(intent.tenantId) } }] },
     limit: 1,
     depth: 0,
     overrideAccess: true,
   })
   if (existing.docs?.[0]) {
+    if (existing.docs[0].status === 'canceled' && status !== 'canceled') return
+    delete data.startedAt
+    data.metadata = { ...(existing.docs[0].metadata as Record<string, unknown> || {}), ...data.metadata }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (payload.update as any)({
       collection: 'memberships',

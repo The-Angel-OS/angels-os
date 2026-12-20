@@ -178,7 +178,7 @@ export async function getConnectedPODCredentials(
 ): Promise<DecryptedPODCredentials | null> {
   const settings = await getTenantPODSettings(payload, tenantId)
   const order: PODProviderId[] = preferredProvider
-    ? [preferredProvider, preferredProvider === 'printful' ? 'printify' : 'printful']
+    ? [preferredProvider]
     : settings.activeProvider === 'printify'
       ? ['printify', 'printful']
       : ['printful', 'printify']
@@ -243,6 +243,7 @@ export function sanitizePODSettingsForClient(
 
   return {
     activeProvider,
+    storefrontUrl: settings.storefrontUrl || '',
     autoConfirmOrders: settings.autoConfirmOrders === true,
     packingSlipMessage: settings.packingSlipMessage || '',
     packingSlipPhone: settings.packingSlipPhone || '',
