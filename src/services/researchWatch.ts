@@ -54,7 +54,7 @@ export async function scan(payload:Payload){
 
 export async function roundup(payload:Payload){
  const [notes,desk]=await Promise.all([fieldNotes(payload),recap(payload)])
- return {field:notes.slice(0,3),favorites:desk.picks.slice(0,3).map(({watch,topic,question})=>({watch,topic,question})),checked:desk.asOf}
+ return {field:notes.slice(0,3),favorites:desk.picks.slice(0,3).map(({watch,topic,question,novelty})=>({watch,topic,question,novelty})),checked:desk.asOf}
 }
 export const findingsSQL=`SELECT f.day,f.clip,p.title,p.tenant_id,p.video_meta->>'channelId' publisher,
  seed.publisher origin_publisher, left(seed.content,3000) original,left(c.content,3000) excerpt,

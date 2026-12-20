@@ -25,6 +25,14 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Draft a pull request from a Core issue', steps: [
+    <>Open the engineering queue, expand Core issue intake and select an issue. Leo ranks priority labels first and shows the oldest update in each group first.</>,
+    <>Download the proposed text. A reviewed patch is optional. Check its relevance and rerun tests before opening a GitHub pull request.</>,
+  ], href: {label:'Engineering queue',url:'https://www.spacesangels.com/api/guardian/bridge#engineering'} },
+  { q: 'Tune research novelty', steps: [
+    <>The UAP desk compares each eligible clip with the closest match in another video. A higher novelty score means less overlap. Check the original evidence separately.</>,
+    <>In the flagship briefing choose Useful to boost a video or Already covered to hide it. Undo editorial choices restores either one. These decisions affect the shared shortlist.</>,
+  ], href: {label:'Editorial choices',url:'https://www.spacesangels.com/api/guardian/bridge#editorial'} },
   { q: 'Review Leo’s engineering queue', steps: [
     <>Open the private <a href="/api/guardian/bridge#engineering">Captain’s briefing</a> as a platform administrator. Expand a proposal and inspect its tests and diff.</>,
     <>Reject unsafe edits or approve a passing patch for manual application. Review, merge and deployment are separate steps.</>,

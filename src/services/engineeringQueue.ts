@@ -1,3 +1,4 @@
+import {issues,intakeHTML} from './issueIntake'
 import type {Payload} from 'payload'
 import base from './guardianSnapshot.json'
 import {pool} from './guardianTurn'
@@ -24,7 +25,9 @@ export async function engineeringContext(payload:Payload,user:number){
  const actor=await payload.findByID({collection:'users',id:user,depth:0,overrideAccess:true,select:{roles:true}})
  if(!actor?.roles?.includes('super_admin'))return ''
  const rows=await engineeringJobs(payload,user)
- return rows.length?'\nEngineering queue for this operator. Read-only context. Approval never means deployed. '+JSON.stringify(rows.slice(0,6)):''
+ const feed=await issues(payload).catch(()=>null)
+ const intake=feed&&!feed.stale?feed.items.slice(0,6).map(({number,area,priority})=>({number,area,priority})):[]
+ return rows.length||intake.length?'\nEngineering queue for this operator. Read-only context. Approval never means deployed. Draft PR descriptions in /api/guardian/bridge#engineering. '+JSON.stringify({reviews:rows.slice(0,6),issues:intake}):''
 }
 const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 export async function engineeringHTML(payload:Payload){
@@ -33,5 +36,6 @@ export async function engineeringHTML(payload:Payload){
  <p>Lab test → human review → manual application. Approval never deploys a patch.</p>
  <p>${jobs.filter(j=>j.stage==='Awaiting human review').length} awaiting review · ${jobs.filter(j=>j.stage==='Needs repair').length} need repair · ${jobs.length} shown, open proposals first</p>
  ${jobs.map(j=>`<details><summary>${j.stage} · ${esc(j.path)}</summary><p>Submitted ${j.date} · <a href="${j.review}">Inspect tests and diff</a></p></details>`).join('')||'<p>No proposals yet. Run the improvement candidate below or ask Leo to test a supported change.</p>'}
- <a href="/api/guardian/reviews">Review decisions and test history</a></section>`
+ <a href="/api/guardian/reviews">Review decisions and test history</a>
+ ${await intakeHTML(payload,jobs).catch(()=>'<p>Issue intake unavailable.</p>')}</section>`
 }
