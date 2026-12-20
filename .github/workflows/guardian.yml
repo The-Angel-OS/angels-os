@@ -1,0 +1,73 @@
+name: Guardian verification
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guardian-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify Payload versions
+        run: |
+          node -e "const d=require('./package.json').dependencies;for(const [k,v] of Object.entries(d))if(k.startsWith('@payloadcms/') && v!==d.payload)throw Error(k)"
+      - name: Guardian, tenancy, SEO and storage
+        run: >-
+          pnpm exec vitest run --config vitest.guardian.mts --maxWorkers=2 --minWorkers=1
+          tests/unit/endpoints/auth-google.test.ts
+          tests/unit/phaseElevenStorage.test.ts
+          tests/unit/phaseTen.test.ts
+          tests/unit/phaseNine.test.ts
+          tests/unit/utilities/aiGatewayLocal.test.ts
+          tests/unit/middleware/rootRobots.test.ts
+          tests/unit/utilities/getURL.test.ts
+          tests/unit/utilities/cookieDomain.test.ts
+          tests/unit/continuity.test.ts
+          tests/unit/fieldNotes.test.ts
+          tests/unit/research.test.ts
+          tests/unit/collections/enforceReviewAuthority.test.ts
+          tests/unit/utilities/creditQuestPayout.test.ts
+          tests/unit/channelPlace.test.ts
+          tests/unit/guardianBridge.test.ts
+          tests/unit/utilities/ensurePageChannel.test.ts
+          tests/unit/utilities/dmChannels.test.ts
+          tests/unit/utilities/channelResolution.test.ts
+          tests/unit/guardianMaintenance.test.ts
+          tests/unit/guardianReview.test.ts
+          tests/unit/guardianLedger.test.ts
+          tests/unit/guardianPhase.test.ts
+          tests/unit/leo/leoToolStanding.test.ts
+          tests/unit/utilities/leoToolSelection.test.ts
+          tests/unit/utilities/selectToolsForContext.test.ts
+          tests/unit/utilities/leoToolDefinitions.test.ts
+          tests/unit/sitemapLibrary.test.ts
+          tests/unit/workSearchVisibility.test.ts
+          tests/unit/videoSeo.test.ts
+          tests/unit/endpoints/youtubeTitlePreservation.test.ts
+          tests/unit/publicCredit.test.ts
+          tests/unit/leoRouting.test.ts
+      - name: Build Core without production secrets or migrations
+        env:
+          PAYLOAD_SECRET: ci_only_disposable_build_secret_00000000000000
+          DATABASE_URI: postgres://build:build@localhost:5432/build
+          NEXT_TELEMETRY_DISABLED: '1'
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: pnpm exec next build

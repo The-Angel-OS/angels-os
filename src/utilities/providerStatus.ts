@@ -1,3 +1,4 @@
+import {hasObjectStore,probeObjectStore} from './objectStore'
 /**
  * providerStatus — the AI switchboard probe.
  *
@@ -5,7 +6,7 @@
  * telemetry answers "what did we USE"; this answers "what's AVAILABLE". For every
  * provider in the registry it reports: configured (key present), reachable (a live,
  * cheap models-list ping), latency, and whether it's the one a default call would
- * SELECT right now (first-configured in the binding order). Plus Vercel Blob storage
+ * SELECT right now (first-configured in the binding order). Plus configured object storage
  * — the other always-on dependency — so the whole thing is one operations heartbeat
  * LEO can fold into its evaluation loop.
  *
@@ -28,6 +29,7 @@ export interface ProviderProbe {
 }
 
 export interface BlobProbe {
+  provider?: string
   configured: boolean
   reachable: boolean | null
   latencyMs: number | null
@@ -113,6 +115,12 @@ async function probeOne(kind: ProbeKind): Promise<{ configured: boolean; reachab
 }
 
 async function probeBlob(): Promise<BlobProbe> {
+  if (hasObjectStore()) {
+    const started = performance.now()
+    let reachable = false
+    try { await probeObjectStore(); reachable = true } catch { /* keep endpoint details private */ }
+    return {provider:'Cloudflare R2',configured:true,reachable,latencyMs:Math.round(performance.now()-started)}
+  }
   const token = process.env.BLOB_READ_WRITE_TOKEN
   if (!token) return { configured: false, reachable: null, latencyMs: null }
   const started = performance.now()
