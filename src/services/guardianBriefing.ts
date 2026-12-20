@@ -1,3 +1,4 @@
+import {placeAudit} from './placeAudit'
 import type {Payload} from 'payload'
 import {getJsonSetting} from './SettingService'
 import {pool} from './guardianTurn'
@@ -23,7 +24,7 @@ export async function briefing(payload:Payload){
     db.query(`SELECT count(*) FILTER(WHERE _status='published' AND published_on>=now()-interval '7 days' AND published_on<=now())::int published,
       count(*) FILTER(WHERE _status='draft')::int drafts FROM posts WHERE tenant_id=1`)
   ])
-  return {maintenance,seo,idea,pending:queue.rows[0].pending,publishing:publishing.rows[0],dashboard:'https://www.spacesangels.com/api/guardian/bridge'}
+  return {maintenance,seo,idea,places:await placeAudit(payload).catch(()=>null),pending:queue.rows[0].pending,publishing:publishing.rows[0],dashboard:'https://www.spacesangels.com/api/guardian/bridge'}
 }
 
 // Bin by evidence time in the operator's selected civil day. Never infer a route from a receipt.

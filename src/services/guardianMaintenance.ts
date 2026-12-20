@@ -38,6 +38,8 @@ export async function daily(payload:Payload){
   await setSetting(payload,scope,key,JSON.stringify(report),{isPrivate:true})
   const {opportunity}=await import('./guardianBriefing')
   await setSetting(payload,scope,'guardian-shorts',JSON.stringify(await opportunity()),{isPrivate:true})
+  const {inspectPlaces}=await import('./placeAudit')
+  await inspectPlaces(payload).catch(()=>payload.logger?.warn?.('Channel audit unavailable'))
   return report
 }
 

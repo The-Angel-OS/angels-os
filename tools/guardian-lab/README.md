@@ -2,6 +2,10 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## Channel reference checks
+
+The daily job also runs the [channel reference audit](../../docs/channels-as-places.md). Its totals are visible in the briefing. The audit leaves the source records untouched.
+
 ## Operator dashboard
 
 See the [Phase Four guide](../../docs/guardian-phase-four.md) for the private briefing, the captain action, personal DM memory, retry diagnostics and fixed Shorts proposal. All approval and repository boundaries below still apply.

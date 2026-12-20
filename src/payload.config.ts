@@ -1,3 +1,4 @@
+import {placeHandler} from './services/channelPlace'
 import {bridge as guardianBridge} from './services/guardianBridge'
 import { maintenance as guardianMaintenance } from './services/guardianMaintenance'
 import { reviewPage } from './services/guardianLedger'
@@ -2630,6 +2631,12 @@ export default buildConfig({
     },
     {
       path: '/guardian/maintenance', method: 'post', handler: guardianMaintenance,
+    },
+    {
+      path:'/guardian/place', method:'get', handler:placeHandler,
+    },
+    {
+      path:'/guardian/place', method:'post', handler:placeHandler,
     },
     {
       path:'/guardian/bridge', method:'get', handler:guardianBridge,

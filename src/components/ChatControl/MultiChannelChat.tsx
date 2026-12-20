@@ -19,6 +19,7 @@ import { LiveKitButton } from './LiveKitButton'
 import { MemberPanelTrigger, MemberPanel } from './MemberPanel'
 import { ChannelSettingsPanel } from './ChannelSettingsPanel'
 import { ArcadeShelf } from '@/components/Interactive/ArcadeShelf'
+import { ChannelPlace } from './ChannelPlace'
 import { AppletBar } from './AppletBar'
 import { FilesBrowser } from './applets/FilesBrowser'
 import { TaskBoard } from './applets/TaskBoard'
@@ -287,10 +288,13 @@ export function MultiChannelChat({
   // DMs get the same applets as regular channels — guard rails, not walls.
   // A Guardian Angel DM needs LiveKit voice. A vendor DM needs file sharing.
   // Chat is always on; everything else is opt-in but available.
+  const placeId=activeChannelData?.type!=='dm' && !activeChannel?.startsWith('dm-') && activeSpaceId && activeChannelData?.id ? activeChannelData.id : null
   const enabledApplets = useMemo(() => {
     const spaceAppletIds = activeSpace?.enabledApplets || ['chat', 'voice', 'files', 'tasks', 'polls', 'notes', 'book', 'arcade']
-    return DEFAULT_APPLETS.filter((a) => a.id === 'chat' || spaceAppletIds.includes(a.id))
-  }, [activeSpace])
+    const list=DEFAULT_APPLETS.filter((a) => a.id === 'chat' || spaceAppletIds.includes(a.id))
+    if(placeId)list.splice(1,0,{id:'place',label:'Place',icon:'LayoutGrid'})
+    return list
+  }, [activeSpace,placeId])
 
   // Reset applet & search when switching channels
   const [chatSearch, setChatSearch] = useState('')
@@ -837,6 +841,7 @@ export function MultiChannelChat({
               )}
             </div>
 
+            {placeId&&<button type="button" aria-pressed={activeApplet==='place'} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={()=>setActiveApplet(activeApplet==='place'?'chat':'place')}>{activeApplet==='place'?'Chat':'Place'}</button>}
             {/* In-Channel Search (Chat applet) */}
             {activeApplet === 'chat' && (
               <div className="relative hidden md:block">
@@ -946,7 +951,9 @@ export function MultiChannelChat({
         )}
 
         {/* Content area — switches based on active applet */}
-        {activeApplet === 'chat' ? (
+        {activeApplet==='place' && placeId && activeSpaceId ? (
+          <ChannelPlace key={activeSpaceId+'-'+placeId} channel={String(placeId)} space={String(activeSpaceId)} back={()=>setActiveApplet('chat')} jump={jumpToMessage}/>
+        ) : activeApplet === 'chat' || activeApplet==='place' ? (
           <>
             {/* Collapsible Pinned Messages Banner */}
             {pinnedMessages.length > 0 && (
