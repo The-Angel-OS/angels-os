@@ -2,6 +2,10 @@
 
 Signed-in super administrators can ask Leo to call `guardian_review`. Core checks the session and the current user record. A separate signed gateway forwards test requests to the private Cloudflare Worker over a service binding. Only Core and the gateway need the shared GUARDIAN_REVIEW_KEY secret. Keep it out of chat, the guest runtime and Git.
 
+## Phase Eight review
+
+Inspect the exact daily Shorts diff, revision, digest and check time in the [private briefing](https://www.spacesangels.com/api/guardian/bridge). Opening human review runs the test again. Compare revisions and test the target URL before promotion. No patch is automatically applied. See the [operator notes](../../docs/guardian-phase-eight.md).
+
 ## Daily editorial checks
 
 See [Guardian Phase Seven](../../docs/guardian-phase-seven.md) for field note freshness, source visibility and the operator's fiction prompt. Public titles are untrusted source data. Only reviewed changes should progress from the Lab.

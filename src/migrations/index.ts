@@ -1,3 +1,4 @@
+import * as continuity from './20261220_180000_continuity'
 import * as places from './20261220_080000_places'
 import * as bridgeMemory from './20261220_020000_guardian_memory'
 import * as patchLedger from './20261220_010000_guardian_reviews'
@@ -641,4 +642,5 @@ export const migrations = [
   { up: patchLedger.up, down: patchLedger.down, name: '20261220_010000_guardian_reviews' },
   { up: bridgeMemory.up, down: bridgeMemory.down, name: '20261220_020000_guardian_memory' },
   { up: places.up, down: places.down, name: '20261220_080000_places' },
+  { up: continuity.up, down: continuity.down, name: '20261220_180000_continuity' },
 ];

@@ -10,7 +10,7 @@ export const shorts={path:modules[3],before:String.raw`youtube\.com\/embed\/`,af
 export async function opportunity(){
   try{
     const result=await prepare(shorts)
-    return {status:result.status,digest:result.digest,revision:result.revision}
+    return {status:result.status,digest:result.digest,revision:result.revision,checked:new Date().toISOString(),diff:result.diff}
   }catch{return {status:'unavailable'}}
 }
 export const scope={entityName:'ScheduledJobs',entityId:'global',tenantId:1}

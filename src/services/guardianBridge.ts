@@ -1,3 +1,4 @@
+import {deskHTML,draftDispatch,follow} from './continuity'
 import {fieldNotes,promptFor} from './fieldNotes'
 import {placeAudit} from './placeAudit'
 import type {PayloadHandler} from 'payload'
@@ -31,6 +32,11 @@ export const bridge:PayloadHandler=async req=>{
        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||!req.text)return deny(403)
     const form=new URLSearchParams(await req.text())
     const action=form.get('action')
+    if(action==='follow'||action==='evidence'||action==='dispatch'){
+      const ok=await (action==='dispatch'?draftDispatch:follow)(req.payload,u.id,form)
+      if(!ok)return deny(409)
+      return Response.redirect(home+route+'#investigations',303)
+    }
     if(action==='save'){
       const category=form.get('category')||'',body=form.get('body')?.trim()||''
       if(!types.includes(category)||!body||body.length>360)return deny(400)
@@ -67,6 +73,7 @@ p{margin:10px 0}details{padding:10px 0;border-top:1px solid #28415a}button,selec
 <article>Published this week<b>${publishing.published} posts</b>${publishing.drafts} drafts</article>
 <article>Search Console<b>${e(seo?.search||'No report')}</b>${e(seo?.reports?.length||0)} portals</article>
 <article>Human decisions<b>${pending} pending</b><a href="/api/guardian/reviews">Inspect queue</a></article></div>
+${await deskHTML(req.payload,u.id,fields)}
 <section><h2>Haunted Moon · Editorial desk</h2>
 <p><a href="/api/guardian/field-notes">Field notes and sources</a> · <a href="https://hauntedmoon.spacesangels.com/admin/collections/posts">Episode 4 posts</a></p>
 ${lead?`<small>${e(lead.day)} UTC · Private fiction prompt · ${e(lead.motif)}</small>
@@ -105,6 +112,7 @@ ${memory.length<20?`<form method="post"><select aria-label="Note type" name="cat
 <section><h2>Tool diagnostics</h2><small>Your Guardian calls over seven days · No prompts recorded here</small>
 <p>${counts.rows.map(r=>e(r.outcome)+' · '+e(r.n)).join(' / ')||'No calls recorded yet.'}</p>
 <h2>Improvement candidate</h2><p>The pinned YouTube parser handles embeds but misses Shorts. Test one change to recognize both formats. Existing controls cover watch, short link and embed formats. Verify a Shorts URL separately before applying.</p>
+${idea?.diff?`<details><summary>Inspect daily candidate · ${e(idea.checked)}</summary><p>Revision ${e(idea.revision)} · SHA-256 ${e(idea.digest)}</p><pre style="white-space:pre-wrap">${e(idea.diff)}</pre><p>Review runs a fresh test. No changes are applied.</p></details>`:''}
 <p>Last candidate check · ${e(idea?.status||'Awaiting check')}</p>
 <form method="post"><button name="action" value="review">Test and open human review</button></form><small>Creates or retrieves a proposal. No automatic approval, merge or deployment.</small></section></html>`
   return new Response(html,{headers})

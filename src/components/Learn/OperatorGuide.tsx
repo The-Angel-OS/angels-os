@@ -24,6 +24,22 @@ type Task = {
   href?: { label: string; url: string }
 }
 
+const GUARDIAN: Task[] = [
+  { q: 'Follow a field note', steps: [
+    <>Play the linked clip at the marked time. Look for a dated source that could challenge the claim.</>,
+    <>Flagship operators can choose <b>Follow</b> in the Captain’s briefing. Save a finding and an HTTPS link. Close the investigation to remove it from future Leo context.</>,
+    <>Only a personal Leo DM receives recent open and waiting notes. Keep sensitive material out of evidence links.</>,
+  ], href: { label: 'Read field notes', url: '/api/guardian/field-notes' } },
+  { q: 'Review a Haunted Moon dispatch', steps: [
+    <>In the flagship briefing, open Scheduled dispatches. Check the clip and edit the fiction prompt before creating a draft.</>,
+    <>Review the draft in Haunted Moon Posts. Publication requires a separate editorial decision.</>,
+  ], href: {label: 'Captain’s briefing', url: 'https://www.spacesangels.com/api/guardian/bridge'} },
+  { q: 'Join a shared investigation', steps: [
+    <>Sign in on the sponsoring portal. In Nimue 208, open Guardian quests from Home or Circle. Check the reward and closing date.</>,
+    <>Join, then send your own report with evidence. The crew sees the report count. A reviewer decides each submission independently.</>,
+    <>A board reservation counts against new offers. It cannot prevent spending elsewhere and does not guarantee payment.</>,
+  ], href: { label: 'Guardian quests', url: '/api/guardian/quests' } },
+]
 const BOOKINGS: Task[] = [
   {
     q: 'See what is booked',
@@ -166,6 +182,11 @@ export function OperatorGuide() {
         is always a separate step from saving.
       </p>
 
+      <Group
+        title="Guardian investigations"
+        blurb="Check sources, prepare a story or join a crew."
+        tasks={GUARDIAN}
+      />
       <Group
         title="Bookings"
         blurb="Who is coming, when, and what to do when plans change."

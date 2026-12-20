@@ -840,6 +840,7 @@ export const APP_MAP_ENTRIES: readonly AppMapEntry[] = [
       'Pause/resume any cron job, edit cadence (`5m`..`Weekly`), and 1-click Run Now',
       'Inline **⚙ Configure** tab (`GET/POST /api/jobs-ops/config` + multi-digest `<VideoHarvesterPanel />` supporting multiple named Daily Digests per portal, Liked videos, Queue playlists, and Write-Back thumbnail overlays)',
       'Strictly tenant-isolated YouTube OAuth (`YouTubeOAuth / channel`, zero fallback to Tenant 1)',
+      'Guardian daily field notes, Haunted Moon editorial queue and tested repair previews in the flagship briefing',
       'LEO `manage_scheduled_jobs` & `manage_video_harvester` tools',
     ],
     manages: ['`SCHEDULED_JOBS_REGISTRY` runtime state (`ScheduledJobs / global`)', 'Dynamic processor instances (`ScheduledJobs / instances`)', 'Per-portal multi-digest profiles (`VideoHarvester / config`)', 'Payload `payload-jobs` cron queue'],

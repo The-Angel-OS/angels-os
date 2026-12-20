@@ -5,9 +5,13 @@ import {pool} from './guardianTurn'
 const path='/api/guardian/quests'
 const escape=(v:unknown)=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 function plain(n:any):string{return typeof n?.text==='string'?n.text:Array.isArray(n?.children)?n.children.map(plain).join(' '):''}
+export function crew(q:Quest){
+ const cap=q.requirements?.maxParticipants||0
+ return (q.metadata as {collaborative?:boolean}|null)?.collaborative===true&&!!q.payout?.amount&&Number.isInteger(cap)&&cap>=2&&cap<=50
+}
 export function openForReport(q:Quest,now=Date.now()){
  const r=q.requirements,p=q.payout
- return ['posted','active'].includes(q.status)&&(!r?.startsAt||Date.parse(r.startsAt)<=now)&&(!r?.expiresAt||Date.parse(r.expiresAt)>now)
+ return ((q.metadata as any)?.collaborative!==true||crew(q))&&['posted','active'].includes(q.status)&&(!r?.startsAt||Date.parse(r.startsAt)<=now)&&(!r?.expiresAt||Date.parse(r.expiresAt)>now)
   &&!r?.timeLimit&&!r?.prerequisites&&!r?.teamSize&&(!r?.minParticipants||r.minParticipants===1)
   &&(!p?.amount||(p.type==='fixed'&&p.paymentMethod==='angel_token'&&Number.isSafeInteger(p.amount)&&p.amount>0))
   &&!q.objectives?.some(o=>o.required!==false&&o.verificationMethod!=='manual')
@@ -38,29 +42,31 @@ export const missions:PayloadHandler=async req=>{
  try{
   if(client){
     await client.query('BEGIN')
-    if(!(await client.query('SELECT pg_try_advisory_xact_lock(6182,$1) locked',[id])).rows[0].locked)return fail(409)
+    if(!(await client.query('SELECT pg_try_advisory_xact_lock(6182,$1) locked',[site.id])).rows[0].locked)return fail(409)
   }
   const {docs}=await req.payload.find({...options,collection:'quests',limit:60,sort:'-updatedAt',
     where:{and:[{tenant:{equals:site.id}},{status:{in:['posted','active','completed','expired','paused','cancelled']}},...(post?[{id:{equals:id}}]:[])]}})
-  const {rows}=await db.query(`SELECT quest_id,count(*) FILTER(WHERE status<>'abandoned')::int members,
+  const {rows}=await db.query(`SELECT quest_id,count(*) FILTER(WHERE status NOT IN ('abandoned','rejected'))::int members,
+    count(*) FILTER(WHERE status IN ('submitted','under_review','approved','paid'))::int reports,
     max(id) FILTER(WHERE participant_id=$2) mine FROM quest_participations WHERE tenant_id=$1 AND quest_id=ANY($3::int[]) GROUP BY quest_id`,[site.id,u.id,docs.map(d=>d.id)])
   const own=await req.payload.find({...options,collection:'quest-participations',limit:60,
     where:{and:[{tenant:{equals:site.id}},{participant:{equals:u.id}},{id:{in:rows.map(r=>r.mine).filter(Boolean).concat(0)}}]}})
   const sponsored=docs.some(q=>q.payout?.amount && q.payout.paymentMethod==='angel_token')
   const wallet=sponsored?(await req.payload.find({collection:'wallets',overrideAccess:true,limit:1,depth:0,
     where:{and:[{tenant:{equals:site.id}},{account:{equals:'float:tenant:'+site.id}},{tokenKind:{equals:'AT'}}]}})).docs[0]:null
+  const reserved=sponsored?Number((await db.query('SELECT coalesce(sum(amount),0) AS held FROM guardian_quest_holds WHERE tenant_id=$1',[site.id])).rows[0]?.held??0):0
   const cards=docs.flatMap(q=>{
     const row=rows.find(r=>r.quest_id===q.id),mine=own.docs.find(r=>r.id===row?.mine)
     const cap=q.requirements?.maxParticipants,count=row?.members||0
     if(!mine&&!['posted','active'].includes(q.status))return []
     const amount=q.payout?.amount||0
-    const awaitingFunds=amount>0 && q.payout?.paymentMethod==='angel_token' && (Number(wallet?.balance||0)<amount || amount>1_000_000)
+    const awaitingFunds=amount>0 && q.payout?.paymentMethod==='angel_token' && (Number(wallet?.balance||0)-reserved<amount || amount>1_000_000)
     const action=!openForReport(q)?null:mine?(['accepted','in_progress'].includes(mine.status)?'submit':null):
       !awaitingFunds&&!row?.mine&&(!cap||count<cap)?'accept':null
     return [{id:q.id,title:q.title,revision:q.updatedAt,description:plain(q.description?.root).slice(0,3000),
       objectives:[...(q.objectives||[]),...(q.evidenceRequirements||[])].map(o=>o.description).filter(Boolean),
       closes:q.requirements?.expiresAt,participants:count,capacity:cap,questStatus:q.status,status:mine?.status,
-      awaitingFunds,reward:q.payout?.amount?q.payout.amount+' '+(q.payout.paymentMethod==='angel_token'?'AT':q.payout.currency+' minor units')+' · '+q.payout.type:'Volunteer',
+      crew:crew(q),reports:crew(q)?Number(row?.reports||0):undefined,awaitingFunds:!mine&&awaitingFunds,reward:q.payout?.amount?q.payout.amount+' '+(q.payout.paymentMethod==='angel_token'?'AT':q.payout.currency+' minor units')+' · '+q.payout.type:'Volunteer',
       payout:mine?.payoutStatus,action}]
   })
   if(post){
@@ -83,7 +89,8 @@ export const missions:PayloadHandler=async req=>{
   <a href="/dashboard">← ${escape(site.name)}</a><h1>Guardian quests</h1>
   <p>Choose a mission and submit your findings for review. Only manual report quests with supported terms can be joined here. Rewards require approval.</p>
   ${cards.map(c=>`<article id="q${c.id}"><small>${c.participants} joined${c.capacity?' of '+c.capacity:''} · ${escape(c.questStatus)} · ${escape(c.status||'Not joined')}</small>
-  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.awaitingFunds?' · Sponsor funding needs review':c.reward!=='Volunteer'?' · Funds are not reserved':''} ${c.payout?' · '+escape(c.payout):''}
+  <h2>${escape(c.title)}</h2><strong>${escape(c.reward)}</strong> ${c.awaitingFunds?' · Sponsor funding needs review':c.reward!=='Volunteer'?c.status&& !['abandoned','rejected','paid'].includes(c.status)&&c.payout!=='paid'?' · Reserved on this quest board, subject to sponsor balance':' · Per approved report':''} ${c.payout?' · '+escape(c.payout):''}
+  ${c.crew?`<p>Shared investigation · ${c.reports} reports received. Each crew member files a separate report.</p>`:''}
   <p>${escape(c.description)}</p>${c.objectives.map(o=>'<p>• '+escape(o)+'</p>').join('')}${c.closes?'<p>Closes '+escape(c.closes)+'</p>':''}
   ${c.action?`<form method="post"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="revision" value="${escape(c.revision)}">
   ${c.action==='submit'?'<label>Report and source links<textarea name="report" rows="6" required maxlength="4000"></textarea></label>':''}
