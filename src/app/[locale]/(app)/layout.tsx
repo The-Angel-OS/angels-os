@@ -17,6 +17,7 @@ import { FloatingBubble } from '@/components/ChatControl/FloatingBubble'
 import { PageComments } from '@/components/ChatControl/PageComments'
 import { hasFeature } from '@/utilities/tenantFeatures'
 import { TenantCookieSync } from '@/components/TenantCookieSync'
+import {Walkthrough} from '@/components/Walkthrough'
 import { GoogleAnalytics } from '@/components/GoogleAnalytics'
 import { fetchTenantByDomain, fetchTenantByExactDomain } from '@/utilities/fetchTenantByDomain'
 import { fetchTenantBySlug } from '@/utilities/fetchTenantBySlug'
@@ -218,6 +219,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           ]}
         />
         <GoogleAnalytics />
+        <Walkthrough />
       </head>
       <body>
         <Providers>

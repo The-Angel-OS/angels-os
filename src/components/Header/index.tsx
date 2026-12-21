@@ -100,7 +100,14 @@ export async function Header({ tenant }: Props) {
     try {
       const payload = await getPayload({ config })
       const [productsCount, eventsCount, servicesCount] = await Promise.all([
-        payload.count({ collection: 'products', where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] }, overrideAccess: true }),
+        payload.count({ collection: 'products', where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }, { or: [
+          { availableUntil: { exists: false } },
+          { availableUntil: { greater_than: new Date().toISOString() } },
+        ] }, { or: [
+          { inventory: { exists: false } },
+          { inventory: { greater_than: 0 } },
+          { enableVariants: { equals: true } },
+        ] }] }, overrideAccess: true }),
         payload.count({ collection: 'events', where: { and: [{ tenant: { equals: tenantId } }, { status: { in: ['upcoming', 'live'] } }] }, overrideAccess: true }),
         payload.count({ collection: 'services', where: { and: [{ tenant: { equals: tenantId } }, { enabled: { equals: true } }] }, overrideAccess: true }),
       ])
@@ -289,7 +296,14 @@ export async function Header({ tenant }: Props) {
       const products = await payload.find({
         collection: 'products',
         // Published only — draft products have no live /products/<slug> page (404).
-        where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }] },
+        where: { and: [{ tenant: { equals: tenantId } }, { _status: { equals: 'published' } }, { or: [
+          { availableUntil: { exists: false } },
+          { availableUntil: { greater_than: new Date().toISOString() } },
+        ] }, { or: [
+          { inventory: { exists: false } },
+          { inventory: { greater_than: 0 } },
+          { enableVariants: { equals: true } },
+        ] }] },
         limit: Math.max(DEFAULT_SHOP_DROPDOWN_COUNT, 30),
         depth: 1, // resolve gallery[].image → media
         sort: '-createdAt',

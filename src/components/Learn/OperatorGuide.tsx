@@ -25,6 +25,14 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Replay a journey and check Cloudflare',steps:[
+    <>Managers can expand Cloudflare &amp; journey playback in Site Log. Security reports cover the last 24 hours. The sync timestamp covers the whole network.</>,
+    <>Play public requests in order. Gaps can include idle time. For visible time, start a walkthrough in your tab, browse, return and clear it. No screen recording is involved.</>,
+  ],href:{label:'Site Log',url:'/dashboard/admin/site-log'}},
+  {q:'Compare suppliers and feature a product',steps:[
+    <>In Products, open Creator commerce. Choose a story, copy the brief to Leo, compare two delivered quotes and check returns. Budget limits are advisory. The worksheet resets on navigation.</>,
+    <>Use Campaigns to fill a Street Sign on a page or video post from a published product. Verify the destination before activating. Rehearse checkout, cancellation and refunds in a test environment.</>,
+  ],href:{label:'Products',url:'/dashboard/products#bench'}},
   {q:'Read the daily briefing',steps:[
     <>Open Overview for your personal activity. Managers can review drafts, supplier settings and tiers. Platform administrators also see decisions, errors, usage and health checks.</>,
     <>Use Last 7 days in the attachment picker or media library. Open My recent to filter by channel and Eastern upload date.</>,

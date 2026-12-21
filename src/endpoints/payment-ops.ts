@@ -1,4 +1,5 @@
 import { reconcileMember } from '@/lib/payments/reconcileMember'
+import { availableCart } from '@/services/cartAvailability'
 import { cartSeller } from '@/lib/payments/seller'
 import { spreadshopLink } from '@/utilities/spreadshopLink'
 import { getBillingMode } from '@/utilities/billingMode'
@@ -212,6 +213,9 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
     if (cart.items.some((line: any) => line.product?._status === 'draft' ||
       line.product?.configuratorOptions?.pod?.provider === 'printify')) {
       return Response.json({ error: 'Draft and catalog-only items cannot be purchased. Remove them before checkout.' }, { status: 409 })
+    }
+    if (!availableCart(cart.items)) {
+      return Response.json({ error: 'An offer expired or the requested quantity is unavailable. Refresh your cart.' }, { status: 409 })
     }
     const independent = await getBillingMode(payload, seller) === 'connect'
     const inferredTenantId = seller

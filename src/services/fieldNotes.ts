@@ -98,15 +98,20 @@ export const fieldHandler:PayloadHandler=async req=>{
 }
 
 // Only public signals. Do not infer that the agent is online from a cached response.
+import {listings} from './storeShelf'
 export const pulse:PayloadHandler=async req=>{
  const host=req.headers.get('host')||''
  if(!/^(?:[a-z0-9-]+\.)?spacesangels\.com$/.test(host))return new Response(null,{status:404})
- const {rows}=await pool(req.payload).query(`SELECT t.name,p.title,p.slug,p.published_on FROM tenants t LEFT JOIN LATERAL (
+ const {rows}=await pool(req.payload).query(`SELECT t.id,t.name,p.title,p.slug,p.published_on FROM tenants t LEFT JOIN LATERAL (
    SELECT title,slug,published_on FROM posts WHERE tenant_id=t.id AND _status='published'
     AND access='public' AND published_on<=now() ORDER BY published_on DESC,id DESC LIMIT 1
  ) p ON true WHERE t.domain=$1 LIMIT 1`,[host==='spacesangels.com'?'www.spacesangels.com':host])
  const portal=rows[0]
  if(!portal)return new Response(null,{status:404})
+ if(new URL(req.url||'', 'https://localhost').searchParams.get('view')==='shop'){
+   const products=await listings(req.payload,portal.id)
+   return Response.json({products},{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}})
+ }
  if(new URL(req.url||'', 'https://localhost').searchParams.get('view')==='network'){
    const domains=['www','clearwater-cruisin','mlb','hauntedmoon','uap'].map(n=>n+'.spacesangels.com')
    const feed=await pool(req.payload).query(`SELECT t.domain AS host,t.name AS portal,p.slug,p.title,
