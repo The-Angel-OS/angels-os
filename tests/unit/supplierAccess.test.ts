@@ -85,3 +85,23 @@ it('limits the mobile delivery response to a versioned manager summary', async (
     summary: { checked: 0, losses: 0, unresolved: 1 },
   })
 })
+
+it('requires an owned private DM on the current portal before preparing a card', async () => {
+  const r = request(true)
+  r.url = r.url.replace('view=costs', 'view=primer&space=12&channel=dm-9-leo')
+  credentials.mockClear()
+  expect((await podStatusHandler({ ...r, user: null } as never)).status).toBe(401)
+  expect((await podStatusHandler({ ...request(false), url: r.url } as never)).status).toBe(403)
+  expect(
+    (await podStatusHandler({ ...r, url: r.url.replace('dm-9', 'dm-42') } as never)).status,
+  ).toBe(403)
+  query.mockResolvedValueOnce({ rows: [] })
+  expect((await podStatusHandler(r as never)).status).toBe(403)
+  expect(query).toHaveBeenLastCalledWith(expect.any(String), [5, 12, 'dm-9-leo', 9])
+  expect(credentials).not.toHaveBeenCalled()
+  credentials.mockResolvedValue({ provider: 'printify', shopId: 'shop', apiToken: 'fixture' })
+  query.mockResolvedValueOnce({ rows: [{ id: 1 }] }).mockResolvedValueOnce({ rows: [] })
+  const res = await podStatusHandler(r as never)
+  expect(res.headers.get('cache-control')).toContain('no-store')
+  expect(await res.json()).toEqual({ kind: 'delivery-price', version: 1, items: [] })
+})

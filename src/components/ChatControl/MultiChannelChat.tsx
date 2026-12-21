@@ -1,4 +1,5 @@
 'use client'
+import { PrimerCard } from '../PrimerPanel'
 import { watchFor } from '@/services/guardianDesk'
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
@@ -1043,6 +1044,10 @@ export function MultiChannelChat({
               pinnedIds={pinnedIds}
               onTogglePin={activeChannelData?.id ? handleTogglePin : undefined}
             />
+            {selfUserId && activeChannel === 'dm-' + selfUserId + '-leo' &&
+              <PrimerCard space={String(activeSpaceId)} channel={activeChannel} user={String(selfUserId)}
+                question={[...messages].reverse().find(m => m.role === 'user' && (String(m.authorId) === String(selfUserId) || (!m.authorId && m.authorName === 'You')))?.content || ''}
+                origin="" />}
             {watchFor(activeSpaceId, activeChannel) && (
               <div role="group" aria-label="Guardian Watch controls"
                 className="flex shrink-0 flex-wrap items-center gap-1 border-t px-3 py-2">
