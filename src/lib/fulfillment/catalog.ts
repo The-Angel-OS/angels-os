@@ -15,7 +15,7 @@ export function choices(products:PODSyncProduct[]){
     id:p.externalProductId,title:p.title,provider:p.provider,
     variants:p.variants.filter(v=>v.inStock!==false && v.currency==='USD' &&
       Number.isSafeInteger(v.retailPriceCents) && v.retailPriceCents>0 && !!v.externalVariantId
-    ).map(v=>({id:v.externalVariantId,name:v.name,cents:v.retailPriceCents}))
+    ).map(v=>({id:v.externalVariantId,name:v.name,cents:v.retailPriceCents,...(v.costCents ? {costCents:v.costCents} : {})}))
   }))
 }
 

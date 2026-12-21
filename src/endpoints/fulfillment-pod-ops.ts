@@ -1,3 +1,4 @@
+import { getJsonSetting as readSupplierMapping } from '@/services/SettingService'
 import {choices,selectedDraft,storefront} from '@/lib/fulfillment/catalog'
 /**
  * Model A Print-on-Demand (POD) Fulfillment Endpoints — /api/fulfillment-ops/pod/*
@@ -159,7 +160,7 @@ function buildWebhookUrl(
 ): string {
   const u = new URL(`${origin.replace(/\/+$/, '')}/api/fulfillment-ops/pod/webhooks/${provider}`)
   u.searchParams.set('tenantId', String(tenantId))
-  if (webhookSecret) u.searchParams.set('token', webhookSecret)
+  if (provider === 'printful' && webhookSecret) u.searchParams.set('token', webhookSecret)
   return u.toString()
 }
 
@@ -291,7 +292,11 @@ async function syncPODProductsIntoCatalog(
         externalProductId: podProd.externalProductId,
         thumbnailUrl: podProd.thumbnailUrl || null,
         syncedAt: nowIso,
-        variants: podProd.variants,
+        variants: podProd.variants.map(v => {
+          const publicVariant = { ...v }
+          delete publicVariant.costCents
+          return publicVariant
+        }),
       },
     }
 
@@ -372,7 +377,8 @@ export const podStatusHandler: PayloadHandler = async (req) => {
       req.payload.count({collection:'orders',where,overrideAccess:true}),
     ])
     const provider=storefront(settings.storefrontUrl)?.provider||sanitizePODSettingsForClient(settings).activeProvider||'Local'
-    return Response.json({studio:{designs:live.totalDocs,drafts:drafts.totalDocs,orders:orders.totalDocs,provider}},
+    return Response.json({studio:{designs:live.totalDocs,drafts:drafts.totalDocs,orders:orders.totalDocs,provider,
+      ...(sanitizePODSettingsForClient(settings).printify.connected ? {printifyMode:'Catalog only · orders disabled'} : {})}},
       {headers:{'Cache-Control':'private, no-store','Vary':'Authorization, Cookie'}})
   }
   const creds = await getConnectedPODCredentials(req.payload, tenantId).catch(() => null)
@@ -835,9 +841,20 @@ async function applyNormalizedPODWebhookEvent(
   const list = Array.isArray(order.fulfillment) ? [...order.fulfillment] : []
   const nowIso = new Date().toISOString()
 
+  const eligible = (line: Record<string, any>) => {
+    if (event.provider !== 'printify') return true
+    const meta = line.selectedConfiguration
+    return !!event.providerOrderId && meta?.podProvider === 'printify' &&
+      meta.providerOrderId === event.providerOrderId && meta.printShop === event.shopId &&
+      (!event.eventType.startsWith('order:shipment:') ||
+        (event.skus?.length ? event.skus.includes(meta.supplierSku) : list.length === 1)) &&
+      !['delivered','cancelled','rejected'].includes(line.fulfillmentStatus) &&
+      (line.fulfillmentStatus !== 'shipped' || event.status === 'delivered')
+  }
+  if (event.provider === 'printify' && !list.some(eligible)) return { updatedOrderId: null }
   const nextList =
     list.length > 0
-      ? list.map((f: Record<string, any>) => ({
+      ? list.map((f: Record<string, any>) => !eligible(f) ? f : ({
           ...f,
           fulfillmentStatus: event.status,
           ...(event.shippedAt ? { shippedAt: event.shippedAt } : {}),
@@ -919,9 +936,7 @@ export const podPrintfulWebhookHandler: PayloadHandler = async (req) => {
 }
 
 export const podPrintifyWebhookHandler: PayloadHandler = async (req) => {
-  const url = new URL(req.url || '', 'http://localhost')
   const tenantId = await resolveTenantIdFromRequest(req)
-  const queryToken = url.searchParams.get('token')
   const rawBody = await (req as Request).text()
 
   if (!tenantId) {
@@ -933,11 +948,10 @@ export const podPrintifyWebhookHandler: PayloadHandler = async (req) => {
     return Response.json({ error: 'Printify not connected for tenant' }, { status: 404 })
   }
 
-  if (creds.webhookSecret) {
+  if (!creds.webhookSecret) return Response.json({ error: 'Webhook disabled' }, { status: 401 })
+  {
     const sigHeader = req.headers?.get?.('x-pfy-signature')
-    const sigOk =
-      (queryToken && queryToken === creds.webhookSecret) ||
-      verifyPrintifyWebhookSignature({
+    const sigOk = verifyPrintifyWebhookSignature({
         rawBody,
         signatureHeader: sigHeader,
         expectedSecret: creds.webhookSecret,
@@ -948,9 +962,14 @@ export const podPrintifyWebhookHandler: PayloadHandler = async (req) => {
   }
 
   const event = parsePrintifyWebhookEvent(rawBody)
-  if (!event) {
+  if (!event?.providerOrderId || event.shopId !== String(creds.shopId)) {
     return Response.json({ received: true, parsed: false })
   }
+  const mapped = await readSupplierMapping<string>(req.payload, {
+    entityName:'printify-order',entityId:event.shopId+'-'+event.providerOrderId,tenantId:Number(tenantId),
+  },'order')
+  if (!mapped) return Response.json({received:true,updatedOrderId:null})
+  event.externalOrderId = mapped
 
   const res = await applyNormalizedPODWebhookEvent(req.payload, tenantId, event)
   return Response.json({ received: true, ...res })

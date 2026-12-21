@@ -10,12 +10,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const createSpaceFromTemplate = vi.fn(async () => ({ spaceId: 10, channelIds: [] }))
 const createPersonalSpace = vi.fn(async () => ({ spaceId: 20, channelIds: [] }))
-const addChannelToSpace = vi.fn(async () => 99)
+const addChannelToSpace = vi.fn(async (..._args: [unknown, unknown, unknown, { name: string }]) => 99)
 
 vi.mock('@/utilities/spaceProvisioning', () => ({
   createSpaceFromTemplate: (...a: unknown[]) => createSpaceFromTemplate(...(a as [])),
   createPersonalSpace: (...a: unknown[]) => createPersonalSpace(...(a as [])),
-  addChannelToSpace: (...a: unknown[]) => addChannelToSpace(...(a as [])),
+  addChannelToSpace: (...a: Parameters<typeof addChannelToSpace>) => addChannelToSpace(...a),
   PERSONAL_CHANNELS: [
     { name: 'timeline', type: 'general', description: '', isDefault: true },
     { name: 'journal', type: 'general', description: '' },

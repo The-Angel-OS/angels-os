@@ -21,7 +21,7 @@ describe('Sprint F — Primary Platform Home Page & Creator Storefront Onboardin
     expect(data.layout.length).toBeGreaterThanOrEqual(8)
 
     const blockTypes = data.layout.map((b: { blockType: string }) => b.blockType)
-    const blockNames = data.layout.map((b: { blockName?: string }) => b.blockName).filter(Boolean)
+    const blockNames = data.layout.map(b => 'blockName' in b ? b.blockName : undefined).filter(Boolean)
 
     // TrustRow
     expect(blockTypes).toContain('trustRow')

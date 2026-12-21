@@ -44,12 +44,12 @@ describe('youtubeDescriptionFormatter', () => {
       reciprocal: {
         summary: 'A scenic drive north along US-41 with a stop in Dunnellon.',
         chapters: [
-          { seconds: 0, timestamp: '00:00', label: 'Intro' },
-          { seconds: 255, timestamp: '04:15', label: 'Dunnellon Stop' },
+          { startSec: 0, timestamp: '00:00', label: 'Intro' },
+          { startSec: 255, timestamp: '04:15', label: 'Dunnellon Stop' },
         ],
         keywords: ['US-41', 'Dunnellon', 'Road Trip'],
         youtubeDescription: '...',
-        usedAi: true,
+        generator: 'gemini',
       },
     })
 

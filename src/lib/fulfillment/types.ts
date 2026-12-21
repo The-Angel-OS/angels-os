@@ -103,6 +103,7 @@ export interface PODSyncVariant {
   name: string
   size?: string
   color?: string
+  costCents?: number
   retailPriceCents: number
   currency: string
   previewUrl?: string
@@ -130,6 +131,7 @@ export interface PODRecipientAddress {
 }
 
 export interface PODShippingRateRequestItem {
+  externalProductId?: string
   syncVariantId?: number | string
   externalVariantId?: string
   variantId?: number | string
@@ -186,6 +188,8 @@ export interface PODOrderSubmitResult {
 
 export interface PODNormalizedWebhookEvent {
   provider: PODProviderId
+  shopId?: string
+  skus?: string[]
   eventType: string
   externalOrderId?: string
   providerOrderId?: string

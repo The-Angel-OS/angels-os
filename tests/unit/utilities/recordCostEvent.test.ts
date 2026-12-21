@@ -8,7 +8,7 @@ import type { AiResponseTelemetry } from '@/utilities/aiUsage'
 
 describe('recordCostEvent', () => {
   it('creates a cost-events row with compacted data', async () => {
-    const create = vi.fn(async () => ({ id: 1 }))
+    const create = vi.fn(async (_args: {collection: string; overrideAccess: boolean; data: Record<string, unknown>}) => ({ id: 1 }))
     const payload = { create } as any
     await recordCostEvent(payload, {
       tenantId: 5,
@@ -39,7 +39,7 @@ describe('recordCostEvent', () => {
   })
 
   it('stringifies userId', async () => {
-    const create = vi.fn(async () => ({ id: 1 }))
+    const create = vi.fn(async (_args: {collection: string; overrideAccess: boolean; data: Record<string, unknown>}) => ({ id: 1 }))
     await recordCostEvent({ create } as any, { category: 'other', source: 's', userId: 42 })
     expect(create.mock.calls[0][0].data.userId).toBe('42')
   })
@@ -47,7 +47,7 @@ describe('recordCostEvent', () => {
 
 describe('recordAiUsage', () => {
   it('maps AI telemetry into an intelligence cost event', async () => {
-    const create = vi.fn(async () => ({ id: 1 }))
+    const create = vi.fn(async (_args: {collection: string; overrideAccess: boolean; data: Record<string, unknown>}) => ({ id: 1 }))
     const telemetry: AiResponseTelemetry = {
       model: 'anthropic/claude-sonnet-4-6',
       provider: 'anthropic',
@@ -83,7 +83,7 @@ describe('recordAiUsage', () => {
   })
 
   it('is fail-soft (free local model, no cost)', async () => {
-    const create = vi.fn(async () => ({ id: 1 }))
+    const create = vi.fn(async (_args: {collection: string; overrideAccess: boolean; data: Record<string, unknown>}) => ({ id: 1 }))
     await recordAiUsage({ create } as any, {
       telemetry: { model: 'ollama/qwen2.5:7b', provider: 'ollama', costCents: 0, totalTokens: 1000 },
       tenantId: 1,

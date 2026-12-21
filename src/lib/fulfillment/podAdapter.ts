@@ -1,3 +1,4 @@
+import { setJsonSetting } from '@/services/SettingService'
 /**
  * Print-on-Demand (POD) Vendor Fulfillment Adapter — Sprint D + Model A Live Dispatch
  *
@@ -398,6 +399,10 @@ export async function processOrderPODFulfillment(
     }
 
     // Attempt live creator-owned POD dispatch if connected & shipping address present
+    if (fulfillmentList.some(f => matchedItemIndices.includes(f.orderItemIndex) && f.selectedConfiguration?.providerOrderId)) {
+      throw Error('Supplier order already recorded. Review before retrying.')
+    }
+    let printShop: string | undefined
     let liveDispatch: PODOrderSubmitResult | undefined
     const orderTenantId =
       typeof order.tenant === 'object' ? order.tenant?.id : order.tenant
@@ -437,6 +442,7 @@ export async function processOrderPODFulfillment(
               packingSlip,
             })
           } else if (creds.provider === 'printify' && creds.shopId) {
+            printShop = String(creds.shopId)
             liveDispatch = await submitPrintifyOrder(
               creds.apiToken,
               creds.shopId,
@@ -468,10 +474,11 @@ export async function processOrderPODFulfillment(
     const vendorPackage = assembleVendorPackage(podOrder, 1, vendorLabel)
 
     const targetStatus =
-      liveDispatch && !liveDispatch.ok ? 'pending_match' : 'in_production'
+      liveDispatch?.ok && liveDispatch.status === 'in_production' ? 'in_production' : 'pending_match'
     const dispatchMeta = liveDispatch
       ? {
           podProvider: liveDispatch.provider,
+          ...(printShop ? {printShop} : {}),
           externalOrderId: liveDispatch.externalOrderId,
           providerOrderId: liveDispatch.providerOrderId ?? null,
           podStatus: liveDispatch.status,
@@ -487,10 +494,10 @@ export async function processOrderPODFulfillment(
         orderItemIndex: itemIdx,
         fulfillmentStatus: targetStatus,
         matchedAt: new Date().toISOString(),
-        ...(dispatchMeta ? { selectedConfiguration: dispatchMeta } : {}),
+        ...(dispatchMeta ? { selectedConfiguration: {...dispatchMeta, supplierSku: submitItems[matchedItemIndices.indexOf(itemIdx)]?.sku} } : {}),
       }))
     } else {
-      updatedFulfillment = updatedFulfillment.map((f: Record<string, any>) => ({
+      updatedFulfillment = updatedFulfillment.map((f: Record<string, any>) => !matchedItemIndices.includes(f.orderItemIndex) ? f : ({
         ...f,
         fulfillmentStatus:
           f.fulfillmentStatus === 'pending_match' ? targetStatus : f.fulfillmentStatus,
@@ -502,6 +509,7 @@ export async function processOrderPODFulfillment(
                   ? f.selectedConfiguration
                   : {}),
                 ...dispatchMeta,
+                supplierSku: submitItems[matchedItemIndices.indexOf(f.orderItemIndex)]?.sku,
               },
             }
           : {}),
@@ -516,7 +524,12 @@ export async function processOrderPODFulfillment(
         fulfillment: updatedFulfillment,
       },
       overrideAccess: true,
-    }).catch(() => {})
+    })
+    if (printShop && liveDispatch?.ok && liveDispatch.providerOrderId) {
+      await setJsonSetting(payload, {
+        entityName:'printify-order',entityId:printShop+'-'+liveDispatch.providerOrderId,tenantId:Number(orderTenantId),
+      },'order',String(orderId),{isPrivate:true})
+    }
 
     return {
       processed: true,

@@ -160,7 +160,7 @@ export function PODFulfillmentPanel({
     }
   }
 
-  type Row = {id:string;title:string;variants:{id:string;name:string;cents:number}[]}
+  type Row = {id:string;title:string;variants:{id:string;name:string;cents:number;costCents?:number}[]}
   const [preview,setPreview]=useState<{provider:string;account:string;products:Row[];page:number}>()
   const [product,setProduct]=useState('')
   const [variant,setVariant]=useState('')
@@ -293,6 +293,9 @@ export function PODFulfillmentPanel({
             <option value="">Select a variant</option>
             {item.variants.map(v=><option key={v.id} value={v.id}>{v.name} · ${(v.cents/100).toFixed(2)} USD</option>)}
           </select>}
+          {option && preview.provider==='printify' && <p role="status">{option.costCents
+            ? 'Print cost $'+(option.costCents/100).toFixed(2)+' · Gross before shipping, tax and fees $'+((option.cents-option.costCents)/100).toFixed(2)
+            : 'Supplier cost unknown. Check Printify before pricing.'}</p>}
           {preview.provider==='printify'&&<div className="flex gap-4"><button disabled={!!busy||preview.page===1} onClick={()=>void send('preview','printify',preview.page-1)}>← Previous</button><button disabled={!!busy||preview.products.length<40} onClick={()=>void send('preview','printify',preview.page+1)}>Next →</button></div>}
           <p>Confirm shipping, taxes and supplier costs before publishing. Published listings are protected.</p>
           <button className="rounded bg-primary text-primary-foreground px-4 py-2 disabled:opacity-50" disabled={!!busy||!option} onClick={()=>void send('import')}>Import as draft</button>
@@ -386,7 +389,7 @@ export function PODFulfillmentPanel({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-foreground">Printify (Secondary)</span>
+                  <span className="text-sm font-semibold text-foreground">Printify · catalog only</span>
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
                     API v1
                   </span>
@@ -394,7 +397,7 @@ export function PODFulfillmentPanel({
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {printifyConnected
                     ? `Shop: ${status?.printify.shopTitle || 'Printify Shop'}${status?.printify.shopId ? ` (#${status.printify.shopId})` : ''}`
-                    : 'Optional lower-cost multi-printer network via Printify Personal Access Token.'}
+                    : 'Use shops.read and products.read with an API store. Checkout and order submission stay off.'}
                 </p>
               </div>
               {printifyConnected && (
@@ -410,16 +413,16 @@ export function PODFulfillmentPanel({
             </div>
 
             {!printifyConnected && (
-              <details open={!compact && !printfulConnected} className="rounded-md border border-border/80 p-3">
-                <summary className="cursor-pointer select-none text-xs font-medium text-foreground">
+              <section aria-label="Connect Printify" className="rounded-md border border-border/80 p-3">
+                <h4 className=" text-xs font-medium text-foreground">
                   Connect Printify API Token
-                </summary>
+                </h4>
                 <form onSubmit={connectPrintify} className="mt-2.5 space-y-2">
                   <input
                     type="password"
                     value={printifyToken}
                     onChange={(e) => setPrintifyToken(e.target.value)}
-                    placeholder="Printify API Token..."
+                    aria-label="Printify API token" autoComplete="off" placeholder="Printify API Token..."
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                   />
                   <div className="flex gap-2">
@@ -427,7 +430,7 @@ export function PODFulfillmentPanel({
                       type="text"
                       value={printifyShopId}
                       onChange={(e) => setPrintifyShopId(e.target.value)}
-                      placeholder="Shop ID (required for multiple shops)"
+                      aria-label="Printify shop ID" placeholder="Shop ID (required for multiple shops)"
                       className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                     />
                     <button
@@ -439,7 +442,7 @@ export function PODFulfillmentPanel({
                     </button>
                   </div>
                 </form>
-              </details>
+              </section>
             )}
           </div>
         </div>
