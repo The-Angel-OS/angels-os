@@ -1,4 +1,6 @@
 'use client'
+import { dayIntent } from './photoDay'
+import { DayPanel } from './DayPanel'
 import { useEffect, useRef, useState } from 'react'
 import { decodeCard, preview, pricingPrompt, type Item } from './primerCard'
 
@@ -79,13 +81,17 @@ type Props = {
 }
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
-  if (
-    !user ||
-    channel !== 'dm-' + user + '-leo' ||
-    !/^\d+$/.test(space) ||
-    !pricingPrompt(question)
-  )
-    return null
+  if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
+  const intent = dayIntent(question)
+  if (intent)
+    return (
+      <DayPanel
+        key={JSON.stringify([origin, space, channel, question])}
+        {...props}
+        intent={intent}
+      />
+    )
+  if (!pricingPrompt(question)) return null
   return <Panel key={JSON.stringify([origin, space, channel, question])} {...props} />
 }
 function Panel({ origin, space, channel, token }: Props) {
