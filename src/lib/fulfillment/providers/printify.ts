@@ -105,6 +105,7 @@ export async function fetchPrintifyProducts(
         id?: number
         sku?: string
         title?: string
+        cost?: number
         price?: number
         is_enabled?: boolean
         is_available?: boolean
@@ -131,6 +132,7 @@ export async function fetchPrintifyProducts(
           externalVariantId: String(v.id || ''),
           sku: v.sku,
           name: v.title || 'Variant',
+          ...(Number.isSafeInteger(v.cost) && Number(v.cost)>0 ? { costCents: v.cost } : {}),
           retailPriceCents: Number(v.price || 0),
           currency: 'USD',
           inStock: v.is_available !== false,
@@ -146,13 +148,14 @@ export async function fetchPrintifyShippingRates(
   items: PODShippingRateRequestItem[],
   productIdMap?: Record<string, string>,
 ): Promise<PODShippingRateOption[]> {
-  const lineItems = items
-    .map((i) => ({
-      product_id: i.externalVariantId && productIdMap ? productIdMap[i.externalVariantId] : undefined,
-      variant_id: Number(i.variantId || i.externalVariantId),
-      quantity: Math.max(1, Number(i.quantity) || 1),
-    }))
-    .filter((i) => Number.isFinite(i.variant_id) && Boolean(i.product_id))
+  if (!items.length) return []
+  const lineItems = items.map(i => ({
+    product_id: i.externalProductId || (i.externalVariantId ? productIdMap?.[i.externalVariantId] : undefined),
+    variant_id: Number(i.variantId || i.externalVariantId),
+    quantity: i.quantity,
+  }))
+  if (lineItems.some(i => !i.product_id || !Number.isSafeInteger(i.variant_id) || i.variant_id <= 0 ||
+    !Number.isSafeInteger(i.quantity) || i.quantity <= 0)) throw Error('Incomplete Printify shipping line')
 
   if (lineItems.length === 0) return []
 
@@ -218,6 +221,9 @@ export async function submitPrintifyOrder(
   if(!req.items.length || req.items.some(item=>!(item.externalProductId || externalProductId) ||
     !Number.isSafeInteger(Number(item.variantId || item.externalVariantId)) || Number(item.variantId || item.externalVariantId)<=0))
     throw Error('Printify requires an exact product and variant on every line')
+  if (!shopId || process.env.PRINTIFY_ORDER_SHOP_ID !== String(shopId)) {
+    throw Error('Printify catalog only. Supplier orders are disabled.')
+  }
   const res = await printifyFetch<{ id?: string; status?: string }>(
     apiToken,
     `/shops/${encodeURIComponent(shopId)}/orders.json`,
@@ -249,13 +255,13 @@ export async function submitPrintifyOrder(
     },
   )
 
-  if (!res.ok) {
+  if (!res.ok || !res.data?.id) {
     return {
       ok: false,
       provider: 'printify',
       externalOrderId: req.externalOrderId,
       status: 'failed',
-      autoConfirmed: req.autoConfirm === true,
+      autoConfirmed: false,
       error: res.errorText || 'Printify order submission failed',
       raw: res.data,
     }
@@ -266,8 +272,8 @@ export async function submitPrintifyOrder(
     provider: 'printify',
     externalOrderId: req.externalOrderId,
     providerOrderId: res.data?.id,
-    status: 'in_production',
-    autoConfirmed: req.autoConfirm === true,
+    status: 'pending',
+    autoConfirmed: false,
     raw: res.data,
   }
 }
@@ -297,6 +303,8 @@ export function parsePrintifyWebhookEvent(rawBody: string): PODNormalizedWebhook
       resource?: {
         id?: string
         data?: {
+          shop_id?: number
+          skus?: string[]
           external_id?: string
           carrier?: { code?: string; tracking_number?: string; tracking_url?: string }
           shipped_at?: string
@@ -305,18 +313,18 @@ export function parsePrintifyWebhookEvent(rawBody: string): PODNormalizedWebhook
     }
     const eventType = String(body.type || '')
     const resData = body.resource?.data
-    let status: PODNormalizedWebhookEvent['status'] = 'in_production'
-    if (eventType.includes('shipped') || resData?.carrier?.tracking_number) {
-      status = 'shipped'
-    } else if (eventType.includes('delivered')) {
-      status = 'delivered'
-    } else if (eventType.includes('canceled')) {
-      status = 'cancelled'
-    }
+    let status: PODNormalizedWebhookEvent['status']
+    if (eventType === 'order:shipment:delivered' || eventType === 'order:delivered') status = 'delivered'
+    else if (eventType === 'order:shipment:created' || eventType === 'order:shipped') status = 'shipped'
+    else if (eventType === 'order:sent-to-production') status = 'in_production'
+    else if (eventType === 'order:canceled' || eventType === 'order:cancelled') status = 'cancelled'
+    else return null
 
     return {
       provider: 'printify',
       eventType,
+      shopId: String(resData?.shop_id ?? ''),
+      skus: Array.isArray(resData?.skus) ? resData.skus.map(String) : [],
       externalOrderId: resData?.external_id,
       providerOrderId: body.resource?.id,
       status,

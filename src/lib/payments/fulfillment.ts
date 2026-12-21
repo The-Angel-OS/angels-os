@@ -242,7 +242,9 @@ async function fulfillShopOrder(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rawItems = Array.isArray(cart.items) ? (cart.items as any[]) : []
-  const orderItems = rawItems.map((item) => {
+  const orderItems = intent.orderLines?.map(({ product, quantity, variant }) => ({
+    product, quantity, ...(variant != null ? { variant } : {}),
+  })) ?? rawItems.map((item) => {
     const productId = typeof item.product === 'object' ? item.product?.id : item.product
     const variantId = item.variant
       ? typeof item.variant === 'object'
@@ -333,7 +335,9 @@ async function fulfillShopOrder(
       })().catch(() => {})
     }
 
-    const emailItems = rawItems.map((item) => {
+    const emailItems = intent.orderLines?.map(({ title, quantity, priceInUSD }) => ({
+      title, quantity, priceInUSD: priceInUSD / 100,
+    })) ?? rawItems.map((item) => {
       const prod = typeof item.product === 'object' ? item.product : null
       const priceCents =
         (typeof item.variant === 'object' ? item.variant?.priceInUSD : null) ??

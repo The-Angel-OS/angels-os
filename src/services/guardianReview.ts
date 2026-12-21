@@ -57,7 +57,17 @@ export async function guardianReview(payload:Payload,input:Input,actor:Actor) {
     if(input.action==='captain'||(input.action==='briefing'&&!input.path)){
       const {briefing}=await import('./guardianBriefing')
       const research=await import('./researchWatch').then(m=>m.roundup(payload)).catch(()=>null)
-      return JSON.stringify({...await briefing(payload),research})
+      const shop = await (async () => {
+        const tenant = (await payload.find({collection:'tenants',where:{slug:{equals:'clearwater-cruisin'}},
+          limit:1,depth:0,overrideAccess:true})).docs[0]
+        if (!tenant) return null
+        const {getTenantPODSettings,sanitizePODSettingsForClient}=await import('@/lib/fulfillment/config')
+        const status=sanitizePODSettingsForClient(await getTenantPODSettings(payload,tenant.id))
+        const orders=await payload.count({collection:'orders',where:{tenant:{equals:tenant.id}},overrideAccess:true})
+        return {portal:tenant.slug,orders:orders.totalDocs,printifyConnected:status.printify.connected,
+          printifyCheckout:false,plannedCheckout:'Square',costs:'Review supplier variant costs in Products. Settlement unverified.'}
+      })().catch(()=>null)
+      return JSON.stringify({...await briefing(payload),research,shop})
     }
     if(input.action==='bundle'){
       const {recordProposal}=await import('./guardianLedger')

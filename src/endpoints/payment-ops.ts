@@ -209,6 +209,10 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
     if (!seller || cart.items.some((item: any) => spreadshopLink(item.product?.description))) {
       return Response.json({ error: 'Use one portal per cart. Spreadshop products must be ordered directly from the supplier.' }, { status: 409 })
     }
+    if (cart.items.some((line: any) => line.product?._status === 'draft' ||
+      line.product?.configuratorOptions?.pod?.provider === 'printify')) {
+      return Response.json({ error: 'Draft and catalog-only items cannot be purchased. Remove them before checkout.' }, { status: 409 })
+    }
     const independent = await getBillingMode(payload, seller) === 'connect'
     const inferredTenantId = seller
     const headerSlug = req.headers?.get?.('x-tenant-id') || ''
@@ -294,6 +298,11 @@ export const paymentCheckoutHandler: PayloadHandler = async (req) => {
       cancelUrl,
       intentData: {
         cartId: cart.id,
+        orderLines: cart.items.map(({ product, variant, quantity }: any) => ({
+          product: product.id, ...(variant ? { variant: variant.id } : {}),
+          quantity: Number(quantity), title: product.title,
+          priceInUSD: Number(variant?.priceInUSD ?? product.priceInUSD),
+        })),
         fulfillmentMethod,
         shippingAddress,
         billingAddress,

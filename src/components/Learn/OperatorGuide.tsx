@@ -34,7 +34,7 @@ const GUARDIAN: Task[] = [
   { q: 'Set up supporter tiers and verify the seller', steps: [
     <>Open Memberships. New portals start with five hidden tiers. Review the amount, billing interval and seller before using Activate. Existing menus are preserved.</>,
     <>Independent memberships require the connected Square location. A card payment and a bank deposit are separate events. Review unavailable payout details in Square.</>,
-    <>Spreadshop orders stay with the supplier. Build Printful or Printify products at the provider, import drafts, then check prices and shipping before publication.</>,
+    <>Spreadshop orders stay with the supplier. For Square checkout, choose a Printify API store with manual approval. Connect shops.read and products.read in Products. Preview each variant and import a draft. Printify checkout stays blocked during catalog verification. Check costs, shipping, taxes and Square settlement before launch.</>,
   ], href: {label:'Memberships',url:'/dashboard/memberships'} },
   { q: 'Find missing cover images', steps: [
     <>Open the private briefing and review the post IDs missing a share image. Look for a suitable existing photo before requesting new artwork.</>,

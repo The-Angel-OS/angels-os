@@ -64,6 +64,7 @@ export interface CheckoutIntentRecord {
   externalId?: string
   /** Optional kind-specific fields */
   cartId?: string | number
+  orderLines?: { product: number; variant?: number; quantity: number; title: string; priceInUSD: number }[]
   orderId?: string | number
   bookingId?: string | number
   eventId?: string | number

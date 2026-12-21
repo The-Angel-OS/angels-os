@@ -37,6 +37,7 @@ jobs:
           tests/unit/phaseTwelve.test.ts
           tests/unit/phaseThirteen.test.ts
           tests/unit/phaseFourteen.test.ts
+          tests/unit/phaseFifteen.test.ts
           tests/unit/payments/square.test.ts
           tests/unit/payments/fulfillment.test.ts
           tests/unit/fulfillment/printful-pod.test.ts
