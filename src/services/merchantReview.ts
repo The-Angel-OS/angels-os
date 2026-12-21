@@ -47,16 +47,9 @@ type Actor = {
   roles?: string[]
   merchantRequested?: boolean
 }
-export async function canCompare(payload: Payload, ctx: Actor) {
+export async function ownsLeoDM(payload: Payload, ctx: Actor) {
   const { tenantId, spaceId, userId, channelSlug } = ctx
-  if (
-    !ctx.merchantRequested ||
-    !tenantId ||
-    !spaceId ||
-    !userId ||
-    channelSlug !== 'dm-' + userId + '-leo'
-  )
-    return false
+  if (!tenantId || !spaceId || !userId || channelSlug !== 'dm-' + userId + '-leo') return false
   const db = pool(payload)
   const dm = await db.query(
     `select c.id from channels c join spaces s on s.id=c.space_id and s.tenant_id=c.tenant_id
@@ -65,7 +58,12 @@ export async function canCompare(payload: Payload, ctx: Actor) {
  and not exists(select 1 from channels_rels r where r.parent_id=c.id and r.path='members' and r.users_id<>$4)`,
     [tenantId, spaceId, channelSlug, userId],
   )
-  if (dm.rows.length !== 1) return false
+  return dm.rows.length === 1
+}
+export async function canCompare(payload: Payload, ctx: Actor) {
+  const { tenantId, userId } = ctx
+  if (!ctx.merchantRequested || !tenantId || !userId || !(await ownsLeoDM(payload, ctx)))
+    return false
   if (!ctx.roles?.includes('super_admin')) {
     const membership = await payload.find({
       collection: 'tenant-memberships',

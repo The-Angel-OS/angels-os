@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I turn yesterday into a photo draft?',steps:[
+    'In your sync portal, ask your private Leo conversation "Leo, show me yesterday." Check the date and select Show my photos.',
+    'Browse eight at a time. Select up to 20 photos across pages. Added marks a device import. Synced marks a server timestamp when device timing is missing.',
+    'Creators can select Create draft. Review the full photos in Posts before publishing. Close the viewer to clear unsaved selections.',
+  ]},
   {q:'How do I try a different price with Leo?',steps:[
     'In your own Leo direct message, ask "Compare Printify shipping and margins on my drafts." Portal managers can select Try a different price.',
     'Choose a draft and a US shipping rate. Enter a test price to see what remains before fees, taxes and returns.',
