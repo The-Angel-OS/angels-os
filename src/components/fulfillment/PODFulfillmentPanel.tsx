@@ -413,16 +413,16 @@ export function PODFulfillmentPanel({
             </div>
 
             {!printifyConnected && (
-              <details open={!compact && !printfulConnected} className="rounded-md border border-border/80 p-3">
-                <summary className="cursor-pointer select-none text-xs font-medium text-foreground">
+              <section aria-label="Connect Printify" className="rounded-md border border-border/80 p-3">
+                <h4 className=" text-xs font-medium text-foreground">
                   Connect Printify API Token
-                </summary>
+                </h4>
                 <form onSubmit={connectPrintify} className="mt-2.5 space-y-2">
                   <input
                     type="password"
                     value={printifyToken}
                     onChange={(e) => setPrintifyToken(e.target.value)}
-                    placeholder="Printify API Token..."
+                    aria-label="Printify API token" autoComplete="off" placeholder="Printify API Token..."
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                   />
                   <div className="flex gap-2">
@@ -430,7 +430,7 @@ export function PODFulfillmentPanel({
                       type="text"
                       value={printifyShopId}
                       onChange={(e) => setPrintifyShopId(e.target.value)}
-                      placeholder="Shop ID (required for multiple shops)"
+                      aria-label="Printify shop ID" placeholder="Shop ID (required for multiple shops)"
                       className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                     />
                     <button
@@ -442,7 +442,7 @@ export function PODFulfillmentPanel({
                     </button>
                   </div>
                 </form>
-              </details>
+              </section>
             )}
           </div>
         </div>
