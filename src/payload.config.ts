@@ -1,3 +1,4 @@
+import {engagement} from './services/engagement'
 import {fieldHandler,pulse} from './services/fieldNotes'
 import {missions} from './services/missions'
 import {research} from './services/researchDesk'
@@ -2642,6 +2643,8 @@ export default buildConfig({
       path:'/guardian/quests', method:'get', handler:missions,
     },{
       path:'/guardian/quests', method:'post', handler:missions,
+    },{
+      path:'/guardian/engagement', method:'post', handler:engagement,
     },{
       path:'/guardian/pulse', method:'get', handler:pulse,
     },{

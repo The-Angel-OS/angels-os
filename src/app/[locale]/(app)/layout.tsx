@@ -17,6 +17,7 @@ import { FloatingBubble } from '@/components/ChatControl/FloatingBubble'
 import { PageComments } from '@/components/ChatControl/PageComments'
 import { hasFeature } from '@/utilities/tenantFeatures'
 import { TenantCookieSync } from '@/components/TenantCookieSync'
+import {EngagementChoice} from '@/components/EngagementChoice'
 import {Walkthrough} from '@/components/Walkthrough'
 import { GoogleAnalytics } from '@/components/GoogleAnalytics'
 import { fetchTenantByDomain, fetchTenantByExactDomain } from '@/utilities/fetchTenantByDomain'
@@ -253,6 +254,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             {children}
           </main>
           <Footer tenant={tenant} />
+          <EngagementChoice />
           <FloatingBubble spaceId={defaultSpaceId} />
           {hasFeature(tenant, 'pageComments') && <PageComments spaceId={defaultSpaceId} />}
           {tenant?.id && <TenantCookieSync tenantId={String(tenant.id)} />}

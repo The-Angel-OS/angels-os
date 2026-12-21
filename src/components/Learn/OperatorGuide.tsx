@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Check the path from story to checkout',steps:[
+    <>On a public page, expand Optional site feedback below the footer to share aggregate measurements for this tab. Stop sharing there. This control applies only to the new feedback feature.</>,
+    <>Managers can compare traffic and order records on Overview. Site Log shows visible seconds, scroll milestones, exits, cart additions and handoffs. A recent Street Sign click marks activity for 30 minutes. A handoff is not a sale.</>,
+    <>Under Products → Creator commerce, expand the offline rehearsal. Seven simulated checks exercise payment and shipment events. Provider settlement still needs separate verification.</>,
+  ],href:{label:'Operator overview',url:'/dashboard'}},
   {q:'Replay a journey and check Cloudflare',steps:[
     <>Managers can expand Cloudflare &amp; journey playback in Site Log. Security reports cover the last 24 hours. The sync timestamp covers the whole network.</>,
     <>Play public requests in order. Gaps can include idle time. For visible time, start a walkthrough in your tab, browse, return and clear it. No screen recording is involved.</>,

@@ -1,5 +1,6 @@
 import { pool } from '@/services/guardianTurn'
 import { journeys } from '@/services/journeys'
+import {CommerceBrief} from '@/components/CommerceBrief'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { Replay } from './Replay'
@@ -52,6 +53,7 @@ export async function SiteInsights({ site }: { site: number }) {
           windows generate reports. Rate limits can overlap blocks.
         </p>
         {!hits && <p>Visit history unavailable.</p>}
+        <CommerceBrief payload={await getPayload({config})} site={site} full/>
         <Replay key={site} trails={journeys(hits || [])} />
       </div>
     </details>

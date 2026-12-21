@@ -1,5 +1,6 @@
 'use client'
 
+import {markCommerce} from '@/components/EngagementChoice'
 import { Button } from '@/components/ui/button'
 import type { Product, Variant } from '@/payload-types'
 
@@ -47,6 +48,7 @@ export function AddToCart({ product }: Props) {
         variant: selectedVariant?.id ?? undefined,
       })
         .then(() => {
+          markCommerce('basket')
           toast.success('Item added to cart.')
           // add_to_cart is the mid-funnel event ad platforms can actually
           // optimize toward at a considered-purchase price point — purchases are

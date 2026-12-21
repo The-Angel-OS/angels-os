@@ -1,4 +1,5 @@
 'use client'
+import {markCommerce} from '@/components/EngagementChoice'
 import React, { useEffect, useRef } from 'react'
 import type { SignData } from '../../utilities/streetSignBlock'
 import styles from './StreetSign.module.css'
@@ -99,7 +100,7 @@ export function Shown({sign:s,placement,token}:{sign:SignData;placement:string;t
       </div>
       <a href={s.url} target={external?'_blank':undefined}
         rel={paid?'sponsored nofollow noopener noreferrer':external?'noopener noreferrer':undefined}
-        onClick={()=>count('click')}>{s.label}<span aria-hidden="true">{external?'↗':'→'}</span></a>
+        onClick={()=>{markCommerce('sign');count('click')}}>{s.label}<span aria-hidden="true">{external?'↗':'→'}</span></a>
     </div>
   </aside>
 }
