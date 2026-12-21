@@ -42,6 +42,7 @@ export const sendSmsSchema = z.object({
 })
 
 export const createProductSchema = z.object({
+  campaignCopy: z.string().min(5).max(160).optional(),
   title: z.string().min(1, 'Product title is required'),
   price: z.number().positive('Price must be greater than 0'),
   description: z.string().optional(),

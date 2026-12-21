@@ -1,3 +1,4 @@
+import {nextCheck} from '@/services/nextCheck'
 import { summary } from '@/services/engagement'
 import type { Payload } from 'payload'
 import Link from 'next/link'
@@ -11,17 +12,7 @@ export async function CommerceBrief({
   full?: boolean
 }) {
   const { traffic: t, orders, edge, metrics } = await summary(payload, site)
-  const total = (kind: string) =>
-    metrics?.filter((r) => r.kind === kind).reduce((n, r) => n + Number(r.hits), 0) ?? 0
-  const action = !metrics?.length
-    ? 'Walk through a public story with optional feedback enabled.'
-    : total('handoff')
-      ? 'Check payment and order reconciliation.'
-      : total('basket')
-        ? 'Test the route from cart to checkout.'
-        : total('product')
-          ? 'Review delivery costs and the cart button.'
-          : 'Check your story’s product destination.'
+  const action=nextCheck(metrics)
   return (
     <div className="my-4 space-y-2 rounded-xl border p-4 text-sm">
       <h3 className="font-semibold">This portal · last seven days</h3>

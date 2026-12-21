@@ -1,6 +1,7 @@
 'use client'
 import React,{useState,useEffect,useRef} from 'react'
 import styles from './desk.module.css'
+import {variation,type Offer} from '@/services/offerDrafts'
 import type {Campaign} from '@/services/campaigns'
 type Ad=Campaign['variants'][number]
 type Row={tenant:number;portal:string;placement:string;revision:number;config:Campaign;views:number;clicks:number;state:string;metrics:{creative:string;title:string;views:number;clicks:number}[]}
@@ -13,7 +14,7 @@ async function api(data:object){
  if(!r.ok)throw Error(out.error||'Request failed')
  return out
 }
-export default function CampaignDesk({products}:{products:import('@/services/storeShelf').Listing[]}){
+export default function CampaignDesk({products,drafts}:{drafts:Offer[];products:import('@/services/storeShelf').Listing[]}){
  const [report,setReport]=useState<Report>()
  const [all,setAll]=useState(false),[days,setDays]=useState(30),[message,setMessage]=useState('')
  const [busy,setBusy]=useState(false),[edit,setEdit]=useState<Edit>()
@@ -72,6 +73,10 @@ export default function CampaignDesk({products}:{products:import('@/services/sto
  <label><input type="checkbox" checked={config.paused} onChange={e=>change({paused:e.target.checked})}/> Pause campaign</label></div>
  <p>Weight sets relative frequency. With weights 2 and 1, the first variation gets two of every three loads. Outside the schedule this placement stays hidden.</p>
  {config.variants.map((v,i)=><fieldset key={i}><legend>Variation {i+1}</legend>
+ {drafts.map(d=>{
+ const offer=variation(d,products.map(p=>p.slug))
+ return offer?<button type="button" key={d.id} onClick={()=>change({paused:true,variants:config.variants.map((row,j)=>i===j?{...row,...offer}:row)})}>Preview paused · {d.headline}</button>:null
+ })}
  {products.length?<label>Shop this portal<select value="" onChange={e=>{
  const item=products.find(p=>p.slug===e.target.value)
  if(item)update(i,{title:item.title.slice(0,90),description:'See details and availability in our shop.',label:'View product',url:'/products/'+item.slug,kind:'house'})
