@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Read or share a Community notice', steps: [
+    <>Visitors can read the public board without an account. Sign in to open Community / main.</>,
+    <>Start a new message with <code>[public]</code> and a space to share up to 1,200 characters with everyone. Remove the prefix to withdraw it. Keep personal details out of public text.</>,
+    <><Link href="/dashboard/learn">App map</Link> · <Link href="/dashboard/docs">Documentation</Link> · <Link href="https://www.spacesangels.com/posts/captains-log-the-open-door">Captain’s Log</Link></>,
+  ], href:{label:'Visit Community',url:'/community'} },
   { q: 'Open a partner shop', steps: [
     <>In Products, paste your public Printify Pop-Up or Spreadshop homepage and publish the link. Check /shop on your own domain. The provider hosts checkout.</>,
     <>For an API shop, connect the supplier separately. Preview a design and select one in-stock USD variant. Import as a draft, review shipping costs and the image, then decide whether to publish.</>,
