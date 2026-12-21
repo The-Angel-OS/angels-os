@@ -797,6 +797,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
+        campaignCopy: {type:'string',description:'Only when a creator explicitly requests a paired product and campaign draft. Short plain copy, 5–160 characters, no links. Use status draft. Never activates a placement.'},
         title: {
           type: 'string',
           description: 'Product title (e.g., "Lavender Massage Oil", "Custom Phone Case")',
@@ -6189,6 +6190,9 @@ async function createProduct(
   }
 
   try {
+    const {campaignForReview}=await import('@/services/offerDrafts')
+    const proposal=campaignForReview(input)
+    if(proposal && (!ctx.tenantId||!ctx.userId))return 'Error: Open the intended portal as a signed-in creator first.'
     // Build the product data
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const productData: Record<string, any> = {
@@ -6203,6 +6207,7 @@ async function createProduct(
     if (!productTenant) {
       return 'Error: I couldn\'t determine which Endeavor to add the product to. Open a specific Endeavor\'s workspace (or tell me which Endeavor) and I\'ll add it there.'
     }
+    if(proposal && String(productTenant)!==String(ctx.tenantId))return 'Error: The selected portal changed. Review the destination.'
     productData.tenant = productTenant
 
     // Add inventory if specified
@@ -6280,9 +6285,20 @@ async function createProduct(
       `- Product ID: ${productId}`,
     ]
 
-    if (slug) {
-      parts.push(`- URL: /products/${slug}`)
+    if(proposal){
+      try{
+        const {pool}=await import('@/services/guardianTurn')
+        const saved=await pool(payload).query(`insert into guardian_offer_drafts(product_id,tenant_id,headline,copy)
+          select id,tenant_id,$3,$4 from products where id=$1 and tenant_id=$2 and _status='draft' and deleted_at is null returning product_id`,
+          [productId,productTenant,proposal.headline,proposal.copy])
+        if(!saved.rows.length)throw Error('Draft unavailable')
+        parts.push('- Campaign proposal saved for review. No placement is active.')
+      }catch{
+        parts.push('- Campaign copy could not be saved. Keep this product and retry the copy manually. Do not create another product.')
+      }
     }
+    if(status==='draft')parts.push('- Review: /dashboard/products#launch')
+    else if(slug)parts.push(`- URL: /products/${slug}`)
     if (inventory !== undefined) {
       parts.push(`- Inventory: ${Math.floor(inventory)} units`)
     }

@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Prepare your first listing and a campaign draft',steps:[
+    <>In Products → First sale, check the payment account and supplier. Missing costs need a quote. Printify imports remain catalog-only.</>,
+    <>For an original item, confirm a title, price and short campaign copy with Leo. Request a paired draft. Review it in Products. For an eligible published product, preview that message in Campaigns. The editor pauses the working copy.</>,
+    <>On Nimue, guests can browse public portals from the portal ribbon. Joining, private channels and photo sync require separate access.</>,
+  ],href:{label:'First sale',url:'/dashboard/products#launch'}},
   {q:'Check the path from story to checkout',steps:[
     <>On a public page, expand Optional site feedback below the footer to share aggregate measurements for this tab. Stop sharing there. This control applies only to the new feedback feature.</>,
     <>Managers can compare traffic and order records on Overview. Site Log shows visible seconds, scroll milestones, exits, cart additions and handoffs. A recent Street Sign click marks activity for 30 minutes. A handoff is not a sale.</>,
