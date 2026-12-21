@@ -127,3 +127,7 @@ Start in Dashboard → Products. Publish a hosted shop URL for external checkout
 The creator desk lists missing post covers per portal and estimated monthly AI costs. At 80% of a positive budget, medium text requests can use the low tier. Images, high-complexity work and platform administrators retain their routing. This does not impose a billing cap. Nimue 210 adds public discovery and a manager-only shop summary.
 
 Review a signed-off lab export with `node tools/review-guardian.mjs review.json --verify` in a clean checkout. This checks paths, source revision, digest, whitespace and TypeScript syntax in a temporary Git index. Inspect behavior and run Guardian tests before applying or publishing. For the database upgrade gate see tools/payload4-trial.
+
+### Guardian dashboard navigation
+
+Studio includes Field notes for signed-in readers, Guardian quests for active members, and Research desk on UAP. Super admins can open Captain’s briefing, Engineering queue and patch reviews under Platform Ops. Use Overview to return. Changes to platform tools still require the flagship.

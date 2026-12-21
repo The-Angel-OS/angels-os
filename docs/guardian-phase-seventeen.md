@@ -13,3 +13,7 @@ The authenticated POST /api/nimue/home accepts tenantId and action preview or pr
 The dashboard inventories up to 5,000 distinct auto-routed originals using the current account, space and portal. A missing creator is marked for review. The downloadable JSON omits messages, binary content, GPS and URLs. This is a manifest only. A cross-portal move requires a selected destination, ownership reconciliation, reference checks and verified copies before cutover. Do not delete source assets.
 
 Historical reconciliation changes only matching message space and channel references. Preserve the message ID, original media ID, creator, content, timestamps and public links. Keep mixed-author and manual messages in place. Recheck totals, privacy, duplicate preparation, wrong-account and stale-target behavior before release.
+
+### Guardian dashboard navigation
+
+Studio includes Field notes for signed-in readers, Guardian quests for active members, and Research desk on UAP. Super admins can open Captain’s briefing, Engineering queue and patch reviews under Platform Ops. Use Overview to return. Changes to platform tools still require the flagship.

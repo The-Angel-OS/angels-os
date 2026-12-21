@@ -45,6 +45,7 @@ interface DashboardSidebarProps {
   isSuperAdmin?: boolean
   isPortalManager?: boolean
   isBusinessOwner: boolean
+  portalHost?: string
   isAuthenticated?: boolean
   userName: string
   userEmail: string
@@ -65,6 +66,7 @@ export function DashboardSidebar({
   isSuperAdmin: isSuperAdminProp = false,
   isPortalManager: isPortalManagerProp = false,
   isBusinessOwner: isBusinessOwnerProp,
+  portalHost,
   isAuthenticated = true,
   userName,
   userEmail,
@@ -91,6 +93,7 @@ export function DashboardSidebar({
   // Build visibility context for nav items
   const visCtx: NavVisibilityContext = useMemo(
     () => ({
+      portalHost,
       isAuthenticated,
       isAdmin,
       isSuperAdmin,
@@ -102,6 +105,7 @@ export function DashboardSidebar({
       features,
     }),
     [
+      portalHost,
       isAuthenticated,
       isAdmin,
       isSuperAdmin,
@@ -331,11 +335,6 @@ export function DashboardSidebar({
         </button>
       </div>
 
-      <a href="https://www.spacesangels.com/api/guardian/field-notes" title="Field notes" className="shrink-0 px-4 py-2 text-sm font-medium text-primary hover:bg-muted">{isCollapsed?'✧':'✧ Field notes'}</a>
-      <a href="/api/guardian/quests" title="Guardian quests" className="shrink-0 px-4 py-2 text-sm font-medium text-primary hover:bg-muted">{isCollapsed?'◇':'◇ Guardian quests'}</a>
-      {Number(currentTenantId)===46 && <a href="https://uap.spacesangels.com/api/guardian/research" title="Research desk" className="shrink-0 px-4 py-2 text-sm font-medium text-primary hover:bg-muted">{isCollapsed?'◎':'◎ Research desk'}</a>}
-      {isSuperAdmin && <a href="https://www.spacesangels.com/api/guardian/bridge" title="Captain’s briefing" className="shrink-0 px-4 py-2 text-sm font-medium text-primary hover:bg-muted">{isCollapsed?'⚓':'⚓ Captain’s briefing'}</a>}
-      {isSuperAdmin && <a href="https://www.spacesangels.com/api/guardian/bridge#engineering" title="Engineering queue" className="shrink-0 px-4 py-2 text-sm font-medium hover:bg-muted">{isCollapsed?'⚙':'⚙ Engineering queue'}</a>}
       {/* Theme — the dashboard renders no site footer, which is where the only
           theme control used to live, so there was no way to change it from here
           at all. Sits directly above the account row (bottom-left). */}

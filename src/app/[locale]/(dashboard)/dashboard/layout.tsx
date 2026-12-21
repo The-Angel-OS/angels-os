@@ -320,6 +320,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <div className="flex h-screen bg-background overflow-hidden">
           {/* ─── Sidebar Navigation (left) ─── */}
           <DashboardSidebar
+            portalHost={headersList.get("host")?.split(":")[0]}
             prefix={prefix}
             isAdmin={isAdmin}
             isSuperAdmin={isSuperAdmin}

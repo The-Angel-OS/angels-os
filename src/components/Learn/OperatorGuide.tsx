@@ -48,17 +48,17 @@ const GUARDIAN: Task[] = [
   ], href: {label:'Memberships',url:'/dashboard/memberships'} },
   { q: 'Find missing cover images', steps: [
     <>Open the private briefing and review the post IDs missing a share image. Look for a suitable existing photo before requesting new artwork.</>,
-  ], href: {label:'Cover review',url:'https://www.spacesangels.com/api/guardian/bridge#covers'} },
+  ], href: {label:'Cover review',url:'/dashboard/guardian/bridge#covers'} },
   { q: 'Draft a pull request from a Core issue', steps: [
     <>Open the engineering queue, expand Core issue intake and select an issue. Leo ranks priority labels first and shows the oldest update in each group first.</>,
     <>Download the proposed text. A reviewed patch is optional. Export an approved patch for a local dry run. Check its relevance and rerun tests before opening a GitHub pull request.</>,
-  ], href: {label:'Engineering queue',url:'https://www.spacesangels.com/api/guardian/bridge#engineering'} },
+  ], href: {label:'Engineering queue',url:'/dashboard/guardian/engineering'} },
   { q: 'Tune research novelty', steps: [
     <>The UAP desk compares each eligible clip with the closest match in another video. A higher novelty score means less overlap. Check the original evidence separately.</>,
     <>In the flagship briefing choose Useful to boost a video or Already covered to hide it. Undo editorial choices restores either one. These decisions affect the shared shortlist.</>,
-  ], href: {label:'Editorial choices',url:'https://www.spacesangels.com/api/guardian/bridge#editorial'} },
+  ], href: {label:'Editorial choices',url:'/dashboard/guardian/bridge#editorial'} },
   { q: 'Review Leo’s engineering queue', steps: [
-    <>Open the private <a href="/api/guardian/bridge#engineering">Captain’s briefing</a> as a platform administrator. Expand a proposal and inspect its tests and diff.</>,
+    <>Open the private <a href="/dashboard/guardian/engineering">Engineering queue</a> as a platform administrator. Expand a proposal and inspect its tests and diff.</>,
     <>Reject unsafe edits or approve a passing patch for manual application. Review, merge and deployment are separate steps.</>,
   ]},
   { q: 'Choose tabs for one channel', steps: [
@@ -87,16 +87,16 @@ const GUARDIAN: Task[] = [
     <>Play the linked clip at the marked time. Look for a dated source that could challenge the claim.</>,
     <>Flagship operators can choose <b>Follow</b> in the Captain’s briefing. Save a finding and an HTTPS link. Close the investigation to remove it from future Leo context.</>,
     <>Only a personal Leo DM receives recent open and waiting notes. Keep sensitive material out of evidence links.</>,
-  ], href: { label: 'Read field notes', url: '/api/guardian/field-notes' } },
+  ], href: { label: 'Read field notes', url: '/dashboard/guardian/field-notes' } },
   { q: 'Recover a missing Haunted Moon draft', steps: [
     <>If a scheduled slot still offers a form after ten minutes, check the source and Haunted Moon Posts first. Use the form only when no draft exists.</>,
     <>Review the draft in Haunted Moon Posts. Publication requires a separate editorial decision.</>,
-  ], href: {label: 'Captain’s briefing', url: 'https://www.spacesangels.com/api/guardian/bridge'} },
+  ], href: {label: 'Captain’s briefing', url: '/dashboard/guardian/bridge'} },
   { q: 'Join a shared investigation', steps: [
     <>Sign in on the sponsoring portal. In Nimue 208, open Guardian quests from Home or Circle. Check the reward and closing date.</>,
     <>Join, then send your own report with evidence. The crew sees the report count. A reviewer decides each submission independently.</>,
     <>Look for “AT held in escrow” after joining. Escrow locks the award until approval, rejection or withdrawal. Ordinary board reservations only count against new offers.</>,
-  ], href: { label: 'Guardian quests', url: '/api/guardian/quests' } },
+  ], href: { label: 'Guardian quests', url: '/dashboard/guardian/quests' } },
 ]
 const BOOKINGS: Task[] = [
   {

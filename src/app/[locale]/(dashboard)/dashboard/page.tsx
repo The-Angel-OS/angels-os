@@ -481,8 +481,8 @@ export default async function DashboardPage({
               <LCARSQuickAction
                 href={`${prefix}/dashboard/products`}
                 icon={<CubeIcon />}
-                label="Shop & Orders"
-                description="Products & storefront sales"
+                label="Products"
+                description="Catalog & storefront"
                 accentColor="var(--lcars-lavender)"
               />
               <LCARSQuickAction
