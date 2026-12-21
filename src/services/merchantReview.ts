@@ -47,10 +47,8 @@ type Actor = {
   roles?: string[]
   merchantRequested?: boolean
 }
-export async function privateComparison(payload: Payload, ctx: Actor) {
+export async function canCompare(payload: Payload, ctx: Actor) {
   const { tenantId, spaceId, userId, channelSlug } = ctx
-  const denied =
-    'Private costs require an explicit pricing question in your own Leo DM and manager access on this portal.'
   if (
     !ctx.merchantRequested ||
     !tenantId ||
@@ -58,7 +56,7 @@ export async function privateComparison(payload: Payload, ctx: Actor) {
     !userId ||
     channelSlug !== 'dm-' + userId + '-leo'
   )
-    return denied
+    return false
   const db = pool(payload)
   const dm = await db.query(
     `select c.id from channels c join spaces s on s.id=c.space_id and s.tenant_id=c.tenant_id
@@ -67,7 +65,7 @@ export async function privateComparison(payload: Payload, ctx: Actor) {
  and not exists(select 1 from channels_rels r where r.parent_id=c.id and r.path='members' and r.users_id<>$4)`,
     [tenantId, spaceId, channelSlug, userId],
   )
-  if (dm.rows.length !== 1) return denied
+  if (dm.rows.length !== 1) return false
   if (!ctx.roles?.includes('super_admin')) {
     const membership = await payload.find({
       collection: 'tenant-memberships',
@@ -83,8 +81,16 @@ export async function privateComparison(payload: Payload, ctx: Actor) {
         ],
       },
     })
-    if (!membership.docs.length) return denied
+    if (!membership.docs.length) return false
   }
+  return true
+}
+
+export async function privateComparison(payload: Payload, ctx: Actor) {
+  const { tenantId } = ctx
+  const denied =
+    'Private costs require an explicit pricing question in your own Leo DM and manager access on this portal.'
+  if (!tenantId || !(await canCompare(payload, ctx))) return denied
   const data = await merchantCards(payload, tenantId)
   if (!data) return 'No connected Printify shop.'
   return JSON.stringify({

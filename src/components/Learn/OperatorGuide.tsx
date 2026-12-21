@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I try a different price with Leo?',steps:[
+    'In your own Leo direct message, ask "Compare Printify shipping and margins on my drafts." Portal managers can select Try a different price.',
+    'Choose a draft and a US shipping rate. Enter a test price to see what remains before fees, taxes and returns.',
+    'Close the preview to discard it. Prices and orders stay untouched. For a fuller estimate open Products and select Check supplier.',
+  ]},
   {q:'Can we cover US shipping?',steps:[
     <>Ask Leo in your private direct message to compare Printify shipping and margins. Managers can also use the delivery question in Nimue’s Creator desk.</>,
     <>Open Products → Printify and check the supplier. Select a first-item rate to fill the worksheet. Check the difference after processing, returns and ads. A missing rate requires a quote.</>,

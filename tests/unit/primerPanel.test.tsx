@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, fireEvent, screen } from '@testing-library/react'
+import { PrimerCard } from '../../src/components/PrimerPanel'
+
+const props = {
+  space: '10',
+  channel: 'dm-9-leo',
+  user: '9',
+  question: 'Compare my Printify shipping',
+  origin: '',
+}
+const card = {
+  kind: 'delivery-price',
+  version: 1,
+  items: [{ title: 'Example', price: 1411, cost: 1129, rates: [399, 495] }],
+}
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+it('does not render a control for unrelated channels or prompts', () => {
+  const view = render(<PrimerCard {...props} channel="general" />)
+  expect(view.container.childElementCount).toBe(0)
+  view.rerender(<PrimerCard {...props} question="Hello" />)
+  expect(view.container.childElementCount).toBe(0)
+})
+it('loads on request, recalculates locally, and clears on portal change', async () => {
+  const fetcher = vi.fn(async () => ({ ok: true, json: async () => card }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<PrimerCard {...props} />)
+  expect(fetcher).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Try a different price'))
+  await screen.findByText('$1.17 short', {}, { timeout: 10000 })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '15.28' } })
+  expect(screen.getByText('Break-even')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('US shipping'), { target: { value: '495' } })
+  expect(screen.getByText('$0.96 short')).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent(window, new Event('nimue:portal'))
+  expect(screen.queryByText('$0.96 short')).toBeNull()
+})
+it('blocks credentials on unsupported origins', async () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  render(<PrimerCard {...props} origin="https://example.org" token={() => 'fixture'} />)
+  fireEvent.click(screen.getByText('Try a different price'))
+  expect(fetcher).not.toHaveBeenCalled()
+  expect(screen.getByRole('status').textContent).toContain('manager access')
+})

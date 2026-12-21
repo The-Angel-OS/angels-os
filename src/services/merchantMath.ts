@@ -44,11 +44,16 @@ export function readiness(cards: DeliveryCard[]) {
   const losses = seen.filter((c) => compareDelivery(c).every((v) => v.remainder <= 0)).length
   return { checked: seen.length, unresolved: cards.length - seen.length, losses }
 }
-export function asksForCosts(text: string) {
-  return (
-    /\b(printify|supplier|merchant|shirt|drafts?)\b/i.test(text) &&
-    /\b(costs?|profit\w*|margins?|shipping|freight|delivery|pricing|compare|break[- ]?even)\b/i.test(
-      text,
-    )
-  )
+export { pricingPrompt as asksForCosts } from '../components/primerCard'
+
+export function deliveryPreview(quotes: DeliveryCard[]) {
+  return {
+    kind: 'delivery-price',
+    version: 1,
+    items: quotes.flatMap((q) =>
+      q.issue || q.cost === null || q.price === null || !q.usRates.length
+        ? []
+        : [{ title: q.title.slice(0, 120), price: q.price, cost: q.cost, rates: q.usRates }],
+    ),
+  }
 }

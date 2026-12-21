@@ -358,7 +358,7 @@ export const podStatusHandler: PayloadHandler = async (req) => {
   const studio=new URL(req.url||'', 'https://localhost').searchParams.get('view')==='studio'
   const host=req.headers.get('host')
   const view=new URL(req.url||'', 'https://localhost').searchParams.get('view')
-  const costs=view==='costs'||view==='merchant-summary'
+  const costs=view==='costs'||view==='merchant-summary'||view==='primer'
   const tenantId=studio || costs ? (await req.payload.find({
     collection:'tenants',depth:0,limit:1,overrideAccess:true,select:{name:true},
     where:{domain:{equals:host==='spacesangels.com'?'www.spacesangels.com':host||'invalid.invalid'}}
@@ -377,9 +377,22 @@ export const podStatusHandler: PayloadHandler = async (req) => {
     const page=Number(new URL(req.url||'', 'https://localhost').searchParams.get('page')||1)
     if(!Number.isInteger(page)||page<1||page>100)return Response.json({error:'Invalid page'},{status:400,headers})
     try{
-      const {merchantCards}=await import('@/services/merchantReview')
+      const {merchantCards,canCompare}=await import('@/services/merchantReview')
+      if(view==='primer'){
+        const params=new URL(req.url||'', 'https://localhost').searchParams
+        const spaceId=Number(params.get('space'))
+        if(!Number.isSafeInteger(spaceId)||spaceId<=0||!await canCompare(req.payload,{
+          tenantId:Number(tenantId),spaceId,userId:Number(req.user.id),
+          channelSlug:params.get('channel')||'',roles:(req.user as {roles?:string[]}).roles,
+          merchantRequested:true
+        }))return Response.json({error:'Private Leo conversation required'},{status:403,headers})
+      }
       const data=await merchantCards(req.payload,Number(tenantId),page)
       if(!data)return Response.json({error:'Connect Printify first.'},{status:409,headers})
+      if(view==='primer'){
+        const {deliveryPreview}=await import('@/services/merchantMath')
+        return Response.json(deliveryPreview(data.quotes),{headers})
+      }
       if(view==='merchant-summary')return Response.json({version:data.version,summary:data.summary,checked:data.checked},{headers})
       const sandbox=(req.user as {roles?:string[]}).roles?.includes('super_admin')?await import('@/services/sandboxStatus').then(m=>m.sandboxStatus()):undefined
       return Response.json({...data,sandbox},{headers})
