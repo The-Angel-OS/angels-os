@@ -1,3 +1,4 @@
+vi.mock('@payload-config', () => ({ default: {} }))
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@/services/SettingService', () => ({
@@ -46,14 +47,19 @@ describe('leoOqtaneTools', () => {
     vi.clearAllMocks()
   })
 
-  it('exports all 5 consolidated Oqtane & outreach tools with valid schemas', () => {
+  it('exports all 10 consolidated Oqtane & outreach tools with valid schemas', () => {
     const names = OQTANE_TOOLS.map((t) => t.name)
     expect(names).toEqual([
       'manage_scheduled_jobs',
+      'manage_revisions',
       'manage_recycle_bin',
       'manage_portal_ops',
       'manage_youtube_thumbnails',
       'broadcast_to_members',
+      'compile_photoblog',
+      'manage_video_harvester',
+      'emit_client_directive',
+      'trace_clip_origin',
     ])
   })
 
@@ -76,7 +82,7 @@ describe('leoOqtaneTools', () => {
   })
 
   it('toggles a scheduled job enabled state', async () => {
-    vi.mocked(getSetting).mockResolvedValueOnce(null)
+    vi.mocked(getSetting).mockResolvedValueOnce(undefined)
     const out = await executeOqtaneTool(
       'manage_scheduled_jobs',
       createMockPayload(),
@@ -90,6 +96,7 @@ describe('leoOqtaneTools', () => {
 
   it('lists and restores a Recycle Bin item', async () => {
     const sampleEntry = {
+      tenantId: 1,
       trashId: 'pages:12:100',
       collection: 'pages' as const,
       originalId: '12',

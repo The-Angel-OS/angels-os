@@ -89,7 +89,7 @@ describe('fulfillVerifiedPayment', () => {
   })
 
   it('records 5% Justice Fund allocation on direct-split endeavor donation', async () => {
-    const createMock = vi.fn(async () => ({ id: 10 }))
+    const createMock = vi.fn(async (_args: { collection: string; data: unknown }) => ({ id: 10 }))
     const payload = {
       find: vi.fn(async ({ collection }: { collection: string }) => {
         if (collection === 'tenants') return { docs: [{ id: 1, type: 'platform' }] }

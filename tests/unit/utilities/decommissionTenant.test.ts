@@ -38,7 +38,7 @@ function fakePayload(opts: { bulkDeleteFails?: boolean; rawFails?: boolean }) {
   return { payload, rawQueries }
 }
 
-const tenantStep = (r: { steps: { collection: string }[] }) =>
+const tenantStep = <T extends { collection: string }>(r: { steps: T[] }) =>
   r.steps.find((s) => s.collection === 'tenants')
 
 describe('decommissionTenant — the tenant row', () => {

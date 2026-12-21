@@ -9,7 +9,7 @@ function fakePayload(opts: {
   existing?: Array<{ work: string }>
   throwOnUpdate?: boolean
 }) {
-  const update = vi.fn(async () => {
+  const update = vi.fn(async (_args: {data: unknown}) => {
     if (opts.throwOnUpdate) throw new Error('db down')
     return {}
   })

@@ -12,7 +12,6 @@ vi.mock('@/utilities/pushNotify', () => ({
 import {
   policyAdmits,
   dispatchEscalation,
-  dispatchEscalation,
   __resetEscalationState,
 } from '@/utilities/escalation'
 import { pushNotify } from '@/utilities/pushNotify'

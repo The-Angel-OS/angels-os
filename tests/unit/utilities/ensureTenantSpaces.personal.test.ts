@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const createSpaceFromTemplate = vi.fn(async () => ({ spaceId: 10, channelIds: [] }))
 const createPersonalSpace = vi.fn(async () => ({ spaceId: 20, channelIds: [] }))
-const addChannelToSpace = vi.fn(async () => 99)
+const addChannelToSpace = vi.fn(async (..._args: [unknown, unknown, unknown, { name: string }]) => 99)
 
 vi.mock('@/utilities/spaceProvisioning', () => ({
   createSpaceFromTemplate: (...a: unknown[]) => createSpaceFromTemplate(...(a as [])),

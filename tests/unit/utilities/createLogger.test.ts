@@ -22,7 +22,7 @@ describe('createLogger', () => {
   })
 
   it('merges bound defaults under per-call extra (extra wins)', async () => {
-    const sink = vi.fn<[LogErrorOptions], Promise<void>>(async () => {})
+    const sink = vi.fn<(options: LogErrorOptions) => Promise<void>>(async () => {})
     const log = createLogger('engine', { tenantId: 7, statusCode: 500 }, sink)
 
     await log.error('x', { statusCode: 409, details: 'd' })
@@ -33,7 +33,7 @@ describe('createLogger', () => {
   })
 
   it('caught() extracts message + stack from an Error', async () => {
-    const sink = vi.fn<[LogErrorOptions], Promise<void>>(async () => {})
+    const sink = vi.fn<(options: LogErrorOptions) => Promise<void>>(async () => {})
     const log = createLogger('engine', {}, sink)
     const err = new Error('kaboom')
 
@@ -46,7 +46,7 @@ describe('createLogger', () => {
   })
 
   it('child() binds additional defaults without mutating the parent', async () => {
-    const sink = vi.fn<[LogErrorOptions], Promise<void>>(async () => {})
+    const sink = vi.fn<(options: LogErrorOptions) => Promise<void>>(async () => {})
     const parent = createLogger('engine', { tenantId: 1 }, sink)
     const child = parent.child({ url: '/x' })
 

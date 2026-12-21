@@ -130,7 +130,7 @@ describe('federation domain persistence', () => {
     })
 
     it('returns undefined when federation is null', () => {
-      const peerFederation = null
+      const peerFederation = null as {domain?:string} | null
 
       const peerDomain = (peerFederation?.domain as string) || undefined
       expect(peerDomain).toBeUndefined()
@@ -140,7 +140,7 @@ describe('federation domain persistence', () => {
   describe('discover page URL construction', () => {
     it('uses tenant domain when available and not .local', () => {
       const tenantDomain = 'hays-cactus.spacesangels.com'
-      const federationDomain = null
+      const federationDomain = null as string | null
 
       let storefrontUrl: string | null = null
       if (tenantDomain && !tenantDomain.endsWith('.local')) {
@@ -153,7 +153,7 @@ describe('federation domain persistence', () => {
     it('falls back to federation domain when tenant domain is .local', () => {
       const tenantDomain = 'hays-cactus.angelos.local'
       const federationDomain = 'hays-cactus.spacesangels.com'
-      const tenantSlug = 'hays-cactus'
+      const tenantSlug: string = 'hays-cactus'
       const serverHost = 'localhost:3000'
 
       let storefrontUrl: string | null = null
@@ -170,8 +170,8 @@ describe('federation domain persistence', () => {
 
     it('falls back to slug construction when no real domain available', () => {
       const tenantDomain = 'hays-cactus.angelos.local'
-      const federationDomain = null
-      const tenantSlug = 'hays-cactus'
+      const federationDomain = null as string | null
+      const tenantSlug: string = 'hays-cactus'
       const serverHost = 'spacesangels.com'
 
       let storefrontUrl: string | null = null
@@ -187,9 +187,9 @@ describe('federation domain persistence', () => {
     })
 
     it('returns null for default tenant', () => {
-      const tenantDomain = null
-      const federationDomain = null
-      const tenantSlug = 'default'
+      const tenantDomain = null as string | null
+      const federationDomain = null as string | null
+      const tenantSlug: string = 'default'
       const serverHost = 'spacesangels.com'
 
       let storefrontUrl: string | null = null
@@ -205,9 +205,9 @@ describe('federation domain persistence', () => {
     })
 
     it('rejects federation domain containing localhost', () => {
-      const tenantDomain = null
+      const tenantDomain = null as string | null
       const federationDomain = 'localhost:3000'
-      const tenantSlug = 'hays-cactus'
+      const tenantSlug: string = 'hays-cactus'
       const serverHost = 'spacesangels.com'
 
       let storefrontUrl: string | null = null
