@@ -45,6 +45,7 @@ jobs:
           tests/unit/phaseTwenty.test.ts
           tests/unit/phaseTwentyOne.test.ts
           tests/unit/phaseTwentyTwo.test.ts
+          tests/unit/phaseTwentyThree.test.ts
           tests/unit/supplierAccess.test.ts
           tests/unit/dashboard/navConfig.test.ts
           tests/unit/dashboard/guardianPanel.test.tsx

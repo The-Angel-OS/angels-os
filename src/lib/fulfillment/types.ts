@@ -111,6 +111,8 @@ export interface PODSyncVariant {
 }
 
 export interface PODSyncProduct {
+  blueprintId?: number
+  printProviderId?: number
   provider: PODProviderId
   externalProductId: string
   title: string

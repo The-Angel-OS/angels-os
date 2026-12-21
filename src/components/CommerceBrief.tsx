@@ -38,6 +38,7 @@ export async function CommerceBrief({
         · last 24 hours
       </p>
       <p>{metrics ? action : 'Optional feedback unavailable.'}</p>
+      {!full&&<p><Link className="underline" href="/dashboard/products#supplier-check">Can we cover shipping? Check delivered costs</Link></p>}
       {!full ? (
         <Link className="underline" href="/dashboard/admin/site-log">
           Inspect journeys and feedback

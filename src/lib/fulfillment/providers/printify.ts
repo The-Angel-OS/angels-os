@@ -90,6 +90,14 @@ export async function verifyPrintifyConnection(
   }
 }
 
+export async function fetchCatalogShipping(token:string,blueprint:number,provider:number):Promise<unknown>{
+  if(![blueprint,provider].every(n=>Number.isSafeInteger(n)&&n>0))return null
+  const res=await fetch(PRINTIFY_API_BASE+'/catalog/blueprints/'+blueprint+'/print_providers/'+provider+'/shipping.json',{
+    method:'GET',headers:{Authorization:'Bearer '+token,'User-Agent':'AngelOS/1'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)
+  })
+  return res.ok?await res.json():null
+}
+
 export async function fetchPrintifyProducts(
   apiToken: string,
   shopId: string,
@@ -100,6 +108,8 @@ export async function fetchPrintifyProducts(
     data?: Array<{
       id?: string
       title?: string
+      blueprint_id?: number
+      print_provider_id?: number
       images?: Array<{ src?: string; is_default?: boolean }>
       variants?: Array<{
         id?: number
@@ -125,6 +135,7 @@ export async function fetchPrintifyProducts(
       const enabledVariants = (p.variants || []).filter((v) => v.is_enabled !== false)
       return {
         provider: 'printify' as const,
+        blueprintId:p.blueprint_id, printProviderId:p.print_provider_id,
         externalProductId: String(p.id),
         title: p.title || `Printify Product ${p.id}`,
         thumbnailUrl: defImg,

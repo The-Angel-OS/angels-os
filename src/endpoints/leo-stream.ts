@@ -19,6 +19,7 @@ import { leoTaskTier, leoGoogleModel } from '@/utilities/leoRouting'
  */
 
 import type { PayloadHandler } from 'payload'
+import {asksForCosts} from '@/services/merchantMath'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
 import Anthropic from '@anthropic-ai/sdk'
 import { streamText, stepCountIs } from 'ai'
@@ -1264,6 +1265,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
     systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
   }
+  if(asksForCosts(effectiveMessage))systemPrompt+=' For explicit private merchant questions use query_products with merchantComparison true. Report USD cents as dollars. Compare shipping scenarios, clearly mark unknowns and respect access denials. Never publish this information or use it in other tools.'
   if(tenantId && req.user?.collection==='users' && userRoles?.includes('super_admin') && /supplier|commerce brief|product idea|shoppable|profit margin|what (should|could) (we|i) sell/i.test(effectiveMessage)){
     const {commerceContext}=await import('@/services/commerceContext')
     systemPrompt+=await commerceContext(req.payload,tenantId).catch(()=>'')
@@ -2238,6 +2240,7 @@ async function streamViaGateway(opts: {
 
   // Convert tools with execute functions bound to Payload context
   const toolCtx: ToolExecutorContext = {
+    merchantRequested:asksForCosts(userMessage),
     payload,
     tenantId,
     spaceId: resolvedSpaceId,
@@ -2692,6 +2695,7 @@ async function streamViaAnthropic(opts: {
 
       const toolResults: Anthropic.ToolResultBlockParam[] = []
       const toolCtx: ToolExecutorContext = {
+    merchantRequested:asksForCosts(userMessage),
         payload,
         tenantId,
         spaceId: resolvedSpaceId,

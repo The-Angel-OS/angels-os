@@ -357,7 +357,8 @@ export const podStatusHandler: PayloadHandler = async (req) => {
   }
   const studio=new URL(req.url||'', 'https://localhost').searchParams.get('view')==='studio'
   const host=req.headers.get('host')
-  const costs=new URL(req.url||'', 'https://localhost').searchParams.get('view')==='costs'
+  const view=new URL(req.url||'', 'https://localhost').searchParams.get('view')
+  const costs=view==='costs'||view==='merchant-summary'
   const tenantId=studio || costs ? (await req.payload.find({
     collection:'tenants',depth:0,limit:1,overrideAccess:true,select:{name:true},
     where:{domain:{equals:host==='spacesangels.com'?'www.spacesangels.com':host||'invalid.invalid'}}
@@ -376,16 +377,12 @@ export const podStatusHandler: PayloadHandler = async (req) => {
     const page=Number(new URL(req.url||'', 'https://localhost').searchParams.get('page')||1)
     if(!Number.isInteger(page)||page<1||page>100)return Response.json({error:'Invalid page'},{status:400,headers})
     try{
-      const account=await getConnectedPODCredentials(req.payload,tenantId,'printify')
-      if(account?.provider!=='printify'||!account.shopId||!account.apiToken)return Response.json({error:'Connect Printify first.'},{status:409,headers})
-      const {pool}=await import('@/services/guardianTurn')
-      const {compareDraft}=await import('@/services/supplierQuotes')
-      const rows=await pool(req.payload).query(`select title,price_in_u_s_d cents,configurator_options->'pod' pod from products
-      where tenant_id=$1 and deleted_at is null and _status='draft' and configurator_options->'pod'->>'provider'='printify'
-      order by updated_at desc,id desc limit 20`,[tenantId])
-      const shop=String(account.shopId)
-      const items=rows.rows.length?await fetchPrintifyProducts(account.apiToken,shop,50,page):[]
-      return Response.json({quotes:rows.rows.map(r=>compareDraft(r,shop,items)),page,checked:new Date().toISOString()},{headers})
+      const {merchantCards}=await import('@/services/merchantReview')
+      const data=await merchantCards(req.payload,Number(tenantId),page)
+      if(!data)return Response.json({error:'Connect Printify first.'},{status:409,headers})
+      if(view==='merchant-summary')return Response.json({version:data.version,summary:data.summary,checked:data.checked},{headers})
+      const sandbox=(req.user as {roles?:string[]}).roles?.includes('super_admin')?await import('@/services/sandboxStatus').then(m=>m.sandboxStatus()):undefined
+      return Response.json({...data,sandbox},{headers})
     }catch{return Response.json({error:'Cannot verify supplier costs. Retry later.'},{status:503,headers})}
   }
   const settings = await getTenantPODSettings(req.payload, tenantId)

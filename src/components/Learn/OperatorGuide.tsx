@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Can we cover US shipping?',steps:[
+    <>Ask Leo in your private direct message to compare Printify shipping and margins. Managers can also use the delivery question in Nimue’s Creator desk.</>,
+    <>Open Products → Printify and check the supplier. Select a first-item rate to fill the worksheet. Check the difference after processing, returns and ads. A missing rate requires a quote.</>,
+    <>The sandbox location check requires separate test credentials. This review never places an order or changes pricing.</>,
+  ],href:{label:'Compare delivered costs',url:'/dashboard/products#supplier-check'}},
   {q:'Check Printify costs and estimate a price',steps:[
     <>Open Products → Printify and choose Check supplier. The private review compares saved drafts with the connected shop. Try another catalog page if an item is missing.</>,
     <>Enter shipping, processing fees, returns, ads and target profit. The worksheet estimates a minimum price for one unit. It never changes the listing or submits an order.</>,

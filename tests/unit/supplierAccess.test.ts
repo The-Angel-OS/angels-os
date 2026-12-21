@@ -58,6 +58,30 @@ it('binds authorized quotes to the request host and omits provider identifiers',
   expect(credentials).toHaveBeenCalledWith(r.payload, 5, 'printify')
   expect(query.mock.calls[0][1]).toEqual([5])
   expect((await res.json()).quotes).toEqual([
-    { title: 'Design', price: 1411, cost: 1129, available: 282, issue: null },
+    { title: 'Design', price: 1411, cost: 1129, available: 282, issue: null, usRates: [] },
   ])
+})
+
+it('limits the mobile delivery response to a versioned manager summary', async () => {
+  const r = request(true)
+  r.url = r.url.replace('view=costs', 'view=merchant-summary')
+  credentials.mockResolvedValue({ provider: 'printify', shopId: 'shop', apiToken: 'fixture' })
+  query.mockResolvedValue({
+    rows: [
+      {
+        title: 'Private title',
+        cents: 1411,
+        pod: { account: 'shop', externalProductId: 'p', variants: [] },
+      },
+    ],
+  })
+  catalog.mockResolvedValue([])
+  expect((await podStatusHandler({ ...r, user: null } as never)).status).toBe(401)
+  const res = await podStatusHandler(r as never)
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({
+    version: 1,
+    checked: expect.any(String),
+    summary: { checked: 0, losses: 0, unresolved: 1 },
+  })
 })
