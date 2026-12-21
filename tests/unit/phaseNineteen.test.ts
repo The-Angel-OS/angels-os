@@ -1,3 +1,5 @@
+import { availableCart } from '../../src/services/cartAvailability'
+import { readFileSync } from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
 import { estimate, money } from '../../src/services/quoteMath'
 import { journeys, publicRoute, readTest } from '../../src/services/journeys'
@@ -96,4 +98,35 @@ describe('Creator commerce', () => {
     ])
       expect(query.mock.calls[0][0]).toContain(clause)
   })
+})
+
+it('filters expired and sold out simple products before shop pagination', () => {
+  const page = readFileSync('src/app/[locale]/(app)/shop/page.tsx', 'utf8')
+  expect(page).toContain('availableUntil: { greater_than: new Date().toISOString() }')
+  expect(page).toContain('inventory: { greater_than: 0 }')
+  expect(page).toContain('enableVariants: { equals: true }')
+  expect(page).toContain('tenantFilter,')
+  expect(page).not.toContain('href="/dashboard/products"')
+})
+
+it('checks expiry and combined quantities before checkout', () => {
+  const product = { id: 2, availableUntil: '2026-07-31T23:59:59Z', inventory: 1 }
+  const now = Date.parse(product.availableUntil)
+  const one = { product, quantity: 1 }
+  expect(availableCart([one], now)).toBe(false)
+  expect(availableCart([one], now - 1)).toBe(true)
+  expect(availableCart([one, one], now - 1)).toBe(false)
+  expect(availableCart([{ product: { id: 1, enableVariants: true }, quantity: 1 }])).toBe(false)
+  expect(
+    availableCart([
+      { product: { id: 1, enableVariants: true }, variant: { id: 3, inventory: 0 }, quantity: 1 },
+    ]),
+  ).toBe(false)
+  expect(availableCart([{ product: { id: 1 }, quantity: 1 }])).toBe(true)
+})
+
+it('respects expiry on product details, navigation and search discovery', () => {
+  for (const file of ['src/components/Header/index.tsx','src/app/sitemap.ts','src/app/[locale]/(app)/products/[slug]/page.tsx']) {
+    expect(readFileSync(file,'utf8')).toContain('availableUntil: { greater_than: new Date().toISOString() }')
+  }
 })

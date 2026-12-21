@@ -125,6 +125,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       and: [
         { _status: { equals: 'published' } },
         tenantFilter,
+        { or: [
+          { availableUntil: { exists: false } },
+          { availableUntil: { greater_than: new Date().toISOString() } },
+        ] },
       ],
     },
     limit: 500,

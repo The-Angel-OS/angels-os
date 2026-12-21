@@ -16,6 +16,8 @@ To measure a test visit, start a walkthrough and navigate public pages in the sa
 4. Add a Street Sign block to a page or post, including a video post. In Campaigns find the placement and fill a variation from this portal’s latest 60 eligible listings. Check inventory, destination, copy and disclosure. Activation remains manual. Pause placements if availability changes. Share the story link in a channel. Views and clicks do not establish sales.
 5. Rehearse payment, retry, supplier matching, cancellation, refund and reconciliation in a controlled test environment. The checklist records your own checks for this session. Never use a live order to test the workflow.
 
+Web shop listings and previews skip expired offers and simple products with zero inventory. Check individual variants on the product page. Expired offers also drop out of public product detail pages, automatic menus and sitemaps. The hosted cart checks offer expiry and combined stock quantities before requesting payment. This check does not reserve inventory across simultaneous carts.
+
 ## Nimue
 
 Home links to the active portal shop and previews up to four products from /api/guardian/pulse?view=shop. Details and checkout use the web. Managers also have a Site Log shortcut in the studio section. Device verification and closed Alpha distribution remain pending. No change to payment credentials, fulfillment permissions or product publication.

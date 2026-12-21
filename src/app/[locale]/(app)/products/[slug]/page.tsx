@@ -244,7 +244,13 @@ const queryProductBySlug = async ({ slug }: { slug: string }) => {
       where: {
         and: [
           { slug: { equals: slug } },
-          ...(useDraft ? [] : [{ _status: { equals: 'published' } }]),
+          ...(useDraft ? [] : [
+            { _status: { equals: 'published' } },
+            { or: [
+              { availableUntil: { exists: false } },
+              { availableUntil: { greater_than: new Date().toISOString() } },
+            ] },
+          ]),
           tenantFilter,
         ],
       },

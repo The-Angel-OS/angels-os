@@ -66,6 +66,15 @@ export default async function ShopPage({ searchParams }: Props) {
       and: [
         { _status: { equals: 'published' } } as any, // eslint-disable-line @typescript-eslint/no-explicit-any
         tenantFilter,
+        { or: [
+          { availableUntil: { exists: false } },
+          { availableUntil: { greater_than: new Date().toISOString() } },
+        ] },
+        { or: [
+          { inventory: { exists: false } },
+          { inventory: { greater_than: 0 } },
+          { enableVariants: { equals: true } },
+        ] },
         ...(searchValue ? [{ title: { like: searchValue } }] : []),
         ...(category ? [{ categories: { contains: category } }] : []),
       ],
@@ -115,13 +124,13 @@ export default async function ShopPage({ searchParams }: Props) {
           <p className="mb-4 text-4xl">🛍️</p>
           <p className="text-lg font-medium text-foreground">Shop coming soon</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Products are being prepared — check back soon or visit the dashboard to add your first listing.
+            Check back soon or visit the community for updates.
           </p>
           <Link
-            href="/dashboard/products"
+            href="/community"
             className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
-            Go to Dashboard
+            Visit Community
           </Link>
         </div>
       )}
