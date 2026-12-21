@@ -64,6 +64,7 @@ export default async function DashboardPage({
   let orderData: Awaited<ReturnType<typeof getOrderVolume>> = []
   let earnReadiness: EarnReadiness | null = null
   let recentActivity: Array<{ action: string; detail?: string; createdAt: string; allowed?: boolean }> = []
+  let commerceBrief: React.ReactNode = null
   let cards: ReturnType<typeof overviewCards> = []
   let draftCount = 0
   let visitCount7d = 0
@@ -264,6 +265,10 @@ export default async function DashboardPage({
         isPortalManager?getTenantPODSettings(payload,id).catch(()=>null):null,
         isPortalManager?getConnectedSquareCredentials(payload,id).catch(()=>null):null,
       ])
+      if(local && isPortalManager){
+        const {CommerceBrief}=await import('@/components/CommerceBrief')
+        commerceBrief=<CommerceBrief payload={payload} site={id}/>
+      }
       cards=overviewCards({personal,manager:isPortalManager,admin:isSuperAdmin,ops,drafts:draftCount,plans:earnReadiness?.checks.planCount??null,
         commerce:(pod?.printify?.connected?'Printify linked':pod?.printful?.connected?'Printful linked':'Review supplier')+' · '+(earnReadiness?.billingMode==='platform-direct'&&isSquareConfigured()&&getPlatformSquareEnv().environment==='production'&&getPlatformSquareEnv().locationId?'Platform Square configured':square?.locationId&&square.environment==='production'?'Square location saved':'Review Square setup')})
     }
@@ -361,6 +366,7 @@ export default async function DashboardPage({
           </Link>)}</div>
       </section>}
 
+      {commerceBrief}
       {/* Stat Cards — tenant-scoped */}
       <div className={`grid grid-cols-2 gap-4 ${isSuperAdmin && isPlatformView ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         {isSuperAdmin && isPlatformView && (

@@ -1,3 +1,4 @@
+import * as engagement from './20261221_180000_engagement'
 import * as watch from './20261220_200000_watch'
 import * as continuity from './20261220_180000_continuity'
 import * as places from './20261220_080000_places'
@@ -645,4 +646,5 @@ export const migrations = [
   { up: places.up, down: places.down, name: '20261220_080000_places' },
   { up: continuity.up, down: continuity.down, name: '20261220_180000_continuity' },
   { up: watch.up, down: watch.down, name: '20261220_200000_watch' },
+  { up: engagement.up, down: engagement.down, name: '20261221_180000_engagement' },
 ];

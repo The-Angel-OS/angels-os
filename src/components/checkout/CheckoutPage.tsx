@@ -1,5 +1,6 @@
 'use client'
 
+import {markCommerce} from '@/components/EngagementChoice'
 import { Media } from '@/components/Media'
 import { Message } from '@/components/Message'
 import { Price } from '@/components/Price'
@@ -150,6 +151,7 @@ export const CheckoutPage: React.FC<{ publishableKey?: string }> = () => {
         throw new Error(data.error || 'Could not start secure checkout.')
       }
 
+      markCommerce('handoff')
       window.location.href = data.checkoutUrl
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'An error occurred while initiating payment.'

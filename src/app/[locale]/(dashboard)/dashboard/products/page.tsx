@@ -8,6 +8,7 @@ import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { ProductManager } from './ProductManager'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolvePageSize } from '@/utilities/pageSize'
+import {rehearsal} from '@/services/commerceRehearsal'
 import {Bench} from './Bench'
 import {pool} from '@/services/guardianTurn'
 import { WorkspaceSubNav } from '../_components/WorkspaceSubNav'
@@ -91,6 +92,9 @@ export default async function DashboardProductsPage({
       {tenantId && <details id="bench" className="mb-4 rounded-lg border p-4">
         <summary className="cursor-pointer font-semibold">Creator commerce · audience, suppliers and margins</summary>
         {!signals&&<p>Story counts unavailable.</p>}
+        <details className="my-4 rounded-md bg-muted p-3"><summary className="cursor-pointer font-semibold">Square and Printify · offline rehearsal</summary>
+        <p className="my-2 text-sm">Synthetic events with the real parsers and a simulated ledger. This does not verify provider credentials, production callbacks or a live order.</p>
+        {rehearsal().map(c=><p key={c.label}>{c.pass?'✓ Pass':'Review'} · {c.label}</p>)}</details>
         <Bench key={tenantId} stories={signals?.rows||[]}/>
       </details>}
       {tenantId != null && (

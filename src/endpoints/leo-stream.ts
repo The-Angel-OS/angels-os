@@ -1264,6 +1264,10 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
     systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
   }
+  if(tenantId && req.user?.collection==='users' && userRoles?.includes('super_admin') && /supplier|commerce brief|product idea|shoppable|profit margin|what (should|could) (we|i) sell/i.test(effectiveMessage)){
+    const {commerceContext}=await import('@/services/commerceContext')
+    systemPrompt+=await commerceContext(req.payload,tenantId).catch(()=>'')
+  }
   if(tenantId && [1,45,46,50].includes(tenantId) && /field notes|my lunch break|mlb archive|haunted moon|research recap/i.test(effectiveMessage)){
     systemPrompt+=' For archive comparisons call query_knowledge with query "daily field notes". Cite original timestamps. Archive claims are unverified. Keep fictional prompts distinct.'
   }
