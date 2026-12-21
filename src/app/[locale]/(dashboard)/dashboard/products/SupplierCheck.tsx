@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { money } from '@/services/quoteMath'
-import { requiredPrice, type Quote } from '@/services/supplierQuotes'
+import {compareDelivery,type DeliveryCard as Quote} from '@/services/merchantMath'
+import { requiredPrice } from '@/services/supplierQuotes'
 const usd = (n: number) => (n / 100).toLocaleString('en-US', { currency: 'USD', style: 'currency' })
 const labels = [
   'Shipping you cover',
@@ -21,6 +22,15 @@ function Pricing({ quote: q }: { quote: Quote }) {
   const price = valid ? requiredPrice(expense + target, bps) : null
   return (
     <div className="space-y-3">
+<div className="mt-3 rounded-lg bg-muted/60 p-3">
+ <h4 className="font-semibold">If you cover US delivery</h4>
+ {compareDelivery(q).length?<><p>One item · catalog rates before fees, taxes and returns. Choose a rate to fill the worksheet.</p>
+ <div className="mt-2 grid gap-2 sm:grid-cols-3">{compareDelivery(q).map(({shipping,delivered,remainder})=>
+ <button className="space-y-1 rounded border bg-background p-3 text-left hover:border-primary" key={shipping} type="button"
+ aria-pressed={data[0]===(shipping/100).toFixed(2)} onClick={()=>set(current=>[(shipping/100).toFixed(2),...current.slice(1)])}>
+ <span className="block">Shipping {usd(shipping)}</span><span className="block">Delivered {usd(delivered)}</span>
+ <strong className={remainder<=0?'block text-destructive':'block'}>{remainder<0?usd(-remainder)+' short':usd(remainder)+' left'}</strong></button>)}</div></>:<p>Rate unverified. Enter a confirmed shipping quote below.</p>}
+ </div>
       <p>
         Enter USD per order except the percentage. Enter zero only for a cost you know is zero.
         Include any other per-order costs in your estimates.
@@ -60,6 +70,7 @@ function Pricing({ quote: q }: { quote: Quote }) {
   )
 }
 export function SupplierCheck() {
+  const [brief,show]=useState('')
   const [rows, setRows] = useState<Quote[]>([]),
     [message, note] = useState(''),
     [busy, wait] = useState(false),
@@ -70,7 +81,7 @@ export function SupplierCheck() {
   }, [])
   async function check() {
     wait(true)
-    setRows([])
+    setRows([]);show('')
     note('Checking the connected catalog…')
     try {
       const r = await fetch('/api/fulfillment-ops/pod/status?view=costs&page=' + page, {
@@ -90,7 +101,10 @@ export function SupplierCheck() {
       }
       const data = await r.json()
       if (!Array.isArray(data.quotes)) throw Error()
+      if(data.version!==1||!data.summary)throw Error()
       setRows(data.quotes)
+      const {checked,losses,unresolved}=data.summary
+      show([checked+' drafts with US rates',losses+' at or below break-even on every rate before fees',unresolved+' unresolved',data.sandbox].filter(Boolean).join(' · '))
       note(
         data.quotes.length
           ? 'Checked ' + new Date(data.checked).toLocaleString() + ' · page ' + page
@@ -108,7 +122,7 @@ export function SupplierCheck() {
       <p>
         Compare the 20 latest drafts with one page of 50 supplier products. Try the next page for
         missing items. Only managers can request this check. Results stay on this page. No orders,
-        price edits or publications.
+        price edits or publications. Rates cover the first six distinct supplier and product combinations on a page.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <label>
@@ -121,7 +135,7 @@ export function SupplierCheck() {
             className="w-20 rounded border bg-background p-2"
             value={page}
             onChange={(e) => {
-              setRows([])
+              setRows([]);show('')
               note('')
               select(Number(e.target.value))
             }}
@@ -137,6 +151,7 @@ export function SupplierCheck() {
         </button>
       </div>
       <p role="status">{message}</p>
+      {brief&&<p className="rounded border p-3">{brief}</p>}
       {rows.map((q, i) => (
         <article key={i} className="space-y-2 rounded-lg border p-3">
           <strong>{q.title}</strong>
@@ -148,8 +163,8 @@ export function SupplierCheck() {
                 Price {usd(q.price!)} · Unit cost {usd(q.cost!)} · Difference {usd(q.available!)}{' '}
                 before other costs
               </p>
-              <details>
-                <summary className="cursor-pointer underline">Calculate a target price</summary>
+              <details open={rows.length<=2}>
+                <summary className="cursor-pointer underline">{q.usRates.length?'US shipping and target price':'Enter a shipping quote and calculate'}</summary>
                 <Pricing quote={q} />
               </details>
             </>

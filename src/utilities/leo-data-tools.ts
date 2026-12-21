@@ -212,6 +212,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {
+        merchantComparison: {type:'boolean',description:'Only for an explicit request to compare private Printify draft margins, shipping or delivered costs in your own Leo DM. Read only. Never guess shipping.'},
         search: {
           type: 'string',
           description: 'Optional text to search product titles/descriptions',
@@ -4352,6 +4353,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
 // ---------------------------------------------------------------------------
 
 export type ToolExecutorContext = {
+  merchantRequested?: boolean
   payload: Payload
   tenantId?: number
   spaceId?: number
@@ -4503,6 +4505,17 @@ export async function executeToolCall(
   const step = ctx.trace?.begin(toolName, { input: toolName === 'guardian_review' ? { redacted: true } : redactToolInput(toolInput) })
 
   try {
+    if(toolName==='query_products' && toolInput.merchantComparison===true){
+      try{
+        const {privateComparison}=await import('@/services/merchantReview')
+        const result=await privateComparison(payload,ctx)
+        if(step)ctx.trace?.end(step,'ok')
+        return result
+      }catch{
+        if(step)ctx.trace?.end(step,'fail',{error:'Supplier check unavailable'})
+        return 'Supplier comparison unavailable. Do not estimate missing costs.'
+      }
+    }
     if ((toolName==='update_page'||toolName==='update_post') && toolInput.campaignAction!==undefined) {
       const {manageCampaign,CampaignError}=await import('../services/campaigns')
       try {
