@@ -14,6 +14,7 @@ import type { NavIconKey } from './nav-icons'
 // ─── Visibility Context ─────────────────────────────────────────
 
 export interface NavVisibilityContext {
+  portalHost?: string
   isAuthenticated: boolean
   isAdmin: boolean
   isSuperAdmin?: boolean
@@ -99,6 +100,38 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         href: (p) => `${p}/dashboard/spaces`,
         isActive: active('/dashboard/spaces'),
         visible: authenticated,
+      },
+      {
+        key: 'my-nimue',
+        label: 'My Nimue',
+        icon: 'file',
+        href: (p) => `${p}/dashboard/my-nimue`,
+        isActive: active('/dashboard/my-nimue'),
+        visible: authenticated,
+      },
+      {
+        key: 'field-notes',
+        label: 'Field notes',
+        icon: 'book-open',
+        href: (p) => `${p}/dashboard/guardian/field-notes`,
+        isActive: active('/dashboard/guardian/field-notes'),
+        visible: authenticated,
+      },
+      {
+        key: 'quests',
+        label: 'Guardian quests',
+        icon: 'clipboard',
+        href: (p) => `${p}/dashboard/guardian/quests`,
+        isActive: active('/dashboard/guardian/quests'),
+        visible: (ctx) => authenticated(ctx) && Boolean(ctx.tenantRole),
+      },
+      {
+        key: 'research',
+        label: 'Research desk',
+        icon: 'radar',
+        href: (p) => `${p}/dashboard/guardian/research`,
+        isActive: active('/dashboard/guardian/research'),
+        visible: (ctx) => authenticated(ctx) && ctx.portalHost === 'uap.spacesangels.com',
       },
       {
         key: 'home',
@@ -218,11 +251,19 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: always,
       },
       {
-        key: 'shop-orders',
-        label: 'Shop & Orders',
+        key: 'products',
+        label: 'Products',
         icon: 'shopping-bag',
         href: (p) => `${p}/dashboard/products`,
-        isActive: (pn) => pn.includes('/dashboard/products') || pn.includes('/dashboard/orders'),
+        isActive: active('/dashboard/products'),
+        visible: always,
+      },
+      {
+        key: 'orders',
+        label: 'Orders',
+        icon: 'shopping-bag',
+        href: (p) => `${p}/dashboard/orders`,
+        isActive: active('/dashboard/orders'),
         visible: always,
       },
       {
@@ -417,6 +458,22 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     defaultCollapsed: true,
     visible: superAdminOnly,
     items: [
+      {
+        key: 'guardian-bridge',
+        label: 'Captain’s briefing',
+        icon: 'anchor',
+        href: (p) => `${p}/dashboard/guardian/bridge`,
+        isActive: active('/dashboard/guardian/bridge'),
+        visible: superAdminOnly,
+      },
+      {
+        key: 'engineering',
+        label: 'Engineering queue',
+        icon: 'gear',
+        href: (p) => `${p}/dashboard/guardian/engineering`,
+        isActive: (pn) => /\/dashboard\/guardian\/(engineering|reviews)/.test(pn),
+        visible: superAdminOnly,
+      },
       {
         key: 'tenant-admin',
         label: 'Tenant Admin',

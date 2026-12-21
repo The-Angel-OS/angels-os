@@ -8,6 +8,7 @@ import { reviewPage } from './services/guardianLedger'
 import { guardianHealth } from './services/guardianReview'
 import { seoReport } from './services/guardianSeo'
 import { portalDirectory } from './services/portalDirectory'
+import { personalSync } from './services/myNimue'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { loadEnv } from 'payload/node'
@@ -2672,6 +2673,11 @@ export default buildConfig({
       path: '/nimue/portals',
       method: 'get',
       handler: portalDirectory,
+    },
+    {
+      path: '/nimue/home',
+      method: 'post',
+      handler: personalSync,
     },
     {
       path: '/media-ops/r2-upload-url',

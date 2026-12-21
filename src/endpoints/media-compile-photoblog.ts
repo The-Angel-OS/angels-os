@@ -1,3 +1,4 @@
+import { lookupHome, syncDestination } from '../services/myNimue'
 import { verifyTarget } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/compile-photoblog
@@ -51,7 +52,13 @@ export const mediaCompilePhotoblogHandler: PayloadHandler = async (req) => {
   }
 
   try {
+    const syncSpace = body.cameraSync !== true ? undefined : body.syncSpaceId == null
+      ? await lookupHome(payload,Number(tenantId),Number(user.id))
+      : await syncDestination(payload,Number(tenantId),Number(user.id),Number(body.syncSpaceId))
+    if (body.cameraSync === true && body.syncSpaceId != null && !syncSpace)
+      return Response.json({error:'Review My Nimue before drafting.'},{status:409})
     const result = await compilePhotoblog(payload, {
+      syncSpace:syncSpace ?? undefined,
       tenantId,
       userId: user.id,
       channelSlug: typeof body.channelSlug === 'string' ? body.channelSlug : 'photos',

@@ -2,7 +2,7 @@
 
 # The Angel OS (`angels-os`)
 
-[Guardian Phase Sixteen](docs/guardian-phase-sixteen.md) · [Guardian Phase Fifteen](docs/guardian-phase-fifteen.md) · [Guardian Phase Thirteen](docs/guardian-phase-thirteen.md) · [Guardian Phase Twelve](docs/guardian-phase-twelve.md) · [Guardian Phase Eleven](docs/guardian-phase-eleven.md) · [Guardian Phase Ten](docs/guardian-phase-ten.md) · [Issue review](docs/issue-review.md) · [Guardian Phase Nine](docs/guardian-phase-nine.md) · [Guardian Phase Eight](docs/guardian-phase-eight.md) · [Operator guide](https://www.spacesangels.com/learn) · [Guardian Phase Seven](docs/guardian-phase-seven.md) · [Guardian Phase Six](docs/guardian-phase-six.md) · [Channels as Places](docs/channels-as-places.md) · [Guardian Phase Four](docs/guardian-phase-four.md) · [Captain’s briefing](https://www.spacesangels.com/api/guardian/bridge) · [Captain’s Log — The Elegant Part](https://www.spacesangels.com/posts/captains-log-the-elegant-part)
+[Guardian Phase Seventeen](docs/guardian-phase-seventeen.md) · [Guardian Phase Sixteen](docs/guardian-phase-sixteen.md) · [Guardian Phase Fifteen](docs/guardian-phase-fifteen.md) · [Guardian Phase Thirteen](docs/guardian-phase-thirteen.md) · [Guardian Phase Twelve](docs/guardian-phase-twelve.md) · [Guardian Phase Eleven](docs/guardian-phase-eleven.md) · [Guardian Phase Ten](docs/guardian-phase-ten.md) · [Issue review](docs/issue-review.md) · [Guardian Phase Nine](docs/guardian-phase-nine.md) · [Guardian Phase Eight](docs/guardian-phase-eight.md) · [Operator guide](https://www.spacesangels.com/learn) · [Guardian Phase Seven](docs/guardian-phase-seven.md) · [Guardian Phase Six](docs/guardian-phase-six.md) · [Channels as Places](docs/channels-as-places.md) · [Guardian Phase Four](docs/guardian-phase-four.md) · [Captain’s briefing](https://www.spacesangels.com/api/guardian/bridge) · [Captain’s Log — The Elegant Part](https://www.spacesangels.com/posts/captains-log-the-elegant-part)
 
 **Build Your Universe. Own Your Community. Monetize Your Work.**
 
@@ -127,3 +127,7 @@ Start in Dashboard → Products. Publish a hosted shop URL for external checkout
 The creator desk lists missing post covers per portal and estimated monthly AI costs. At 80% of a positive budget, medium text requests can use the low tier. Images, high-complexity work and platform administrators retain their routing. This does not impose a billing cap. Nimue 210 adds public discovery and a manager-only shop summary.
 
 Review a signed-off lab export with `node tools/review-guardian.mjs review.json --verify` in a clean checkout. This checks paths, source revision, digest, whitespace and TypeScript syntax in a temporary Git index. Inspect behavior and run Guardian tests before applying or publishing. For the database upgrade gate see tools/payload4-trial.
+
+### Guardian dashboard navigation
+
+Studio includes Field notes for signed-in readers, Guardian quests for active members, and Research desk on UAP. Super admins can open Captain’s briefing, Engineering queue and patch reviews under Platform Ops. Use Overview to return. Changes to platform tools still require the flagship.

@@ -87,7 +87,7 @@ export function ChannelPlace({channel,space,back,jump}:{channel:string;space:str
           <h3 className="font-semibold">First expedition · {Math.min(goal,view.collected||0)} / {goal}</h3>
           <p className="text-sm text-muted-foreground">{!goal?'Share a file in chat to begin.':(view.collected||0)>=goal?'Collection complete. Your saved references are private to you.':'Save up to three finds from this channel. Collecting adds a private reference and leaves the original in place.'}</p>
           {goal>0&&<progress className="mt-3 w-full" value={Math.min(goal,view.collected||0)} max={goal}/>}
-          {view.quests?.map(t=><a className="block text-sm underline" href={`/api/guardian/quests#q${t.id}`} key={t.id}>{t.title} ↗</a>)}
+          {view.quests?.map(t=><a className="block text-sm underline" href={`/dashboard/guardian/quests#q${t.id}`} key={t.id}>{t.title} ↗</a>)}
         </div>}
         <p className="text-xs text-muted-foreground" aria-live="polite">{published?
           (catalog?'Public portal catalog · Link an item to make it visible here.':'Linked items and public references from recent channel conversations.')+' Up to 48 results.':
