@@ -23,6 +23,7 @@ export async function personalContext(payload:Payload,user:number,space:number|u
     join space_memberships sm on sm.space_id=s.id and sm.user_id=$1 and sm.status='active' and sm.role='space_admin'
     left join messages m on m.space_id=s.id and m.channel_ref_id=c.id and m.author_id=$1 and m.tenant_id=s.tenant_id and m.status='active'
     where s.slug=concat('my-nimue-',s.tenant_id,'-',sm.user_id) and s.visibility='private'
+      and exists(select 1 from tenant_memberships tm where tm.tenant_id=s.tenant_id and tm.user_id=$1 and tm.status='active')
       and c.slug in ('photos','receipts','screenshots') and c.type='general'
       and not exists(select 1 from space_memberships x where x.space_id=s.id and x.user_id<>sm.user_id)
     group by s.id,c.id order by s.id,c.id limit 30`,[user]).catch(()=>null)

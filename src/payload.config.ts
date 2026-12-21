@@ -8,6 +8,8 @@ import { reviewPage } from './services/guardianLedger'
 import { guardianHealth } from './services/guardianReview'
 import { seoReport } from './services/guardianSeo'
 import { portalDirectory } from './services/portalDirectory'
+import {suitcase} from './services/suitcase'
+import { pulseHandler } from './services/connectedPulse'
 import { personalSync } from './services/myNimue'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -2675,6 +2677,10 @@ export default buildConfig({
       handler: portalDirectory,
     },
     {
+      path: '/nimue/suitcase',method:'post',handler:suitcase,
+    },{
+      path: '/nimue/pulse', method:'get',handler:pulseHandler,
+    },{
       path: '/nimue/home',
       method: 'post',
       handler: personalSync,

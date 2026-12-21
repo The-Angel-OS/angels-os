@@ -3,6 +3,9 @@ import { getPayload } from 'payload'
 import type { Where } from 'payload'
 import config from '@payload-config'
 import Link from 'next/link'
+import {overviewCards,operatingPulse,personalPulse} from '@/services/connectedPulse'
+import {getTenantPODSettings} from '@/lib/fulfillment/config'
+import {getConnectedSquareCredentials,getPlatformSquareEnv,isSquareConfigured} from '@/lib/payments/config'
 import { redirect } from 'next/navigation'
 import { setRequestLocale } from 'next-intl/server'
 import { WelcomeBanner, type UserRole } from '@/components/WelcomeBanner'
@@ -61,6 +64,7 @@ export default async function DashboardPage({
   let orderData: Awaited<ReturnType<typeof getOrderVolume>> = []
   let earnReadiness: EarnReadiness | null = null
   let recentActivity: Array<{ action: string; detail?: string; createdAt: string; allowed?: boolean }> = []
+  let cards: ReturnType<typeof overviewCards> = []
   let draftCount = 0
   let visitCount7d = 0
   let nodeHasData = false
@@ -250,6 +254,19 @@ export default async function DashboardPage({
       allowed: d.allowed,
     }))
     draftCount = draftPagesResult.totalDocs + draftPostsResult.totalDocs
+    if(user?.collection==='users' && currentTenant?.id){
+      const id=Number(currentTenant.id)
+      const host=headersList.get('host')?.split(':')[0]
+      const local=currentTenant.domain===(host==='spacesangels.com'?'www.spacesangels.com':host)
+      const [personal,ops,pod,square]=await Promise.all([
+        local?personalPulse(payload,id,user.id).catch(()=>null):null,
+        isSuperAdmin?operatingPulse(payload).catch(()=>null):null,
+        isPortalManager?getTenantPODSettings(payload,id).catch(()=>null):null,
+        isPortalManager?getConnectedSquareCredentials(payload,id).catch(()=>null):null,
+      ])
+      cards=overviewCards({personal,manager:isPortalManager,admin:isSuperAdmin,ops,drafts:draftCount,plans:earnReadiness?.checks.planCount??null,
+        commerce:(pod?.printify?.connected?'Printify linked':pod?.printful?.connected?'Printful linked':'Review supplier')+' · '+(earnReadiness?.billingMode==='platform-direct'&&isSquareConfigured()&&getPlatformSquareEnv().environment==='production'&&getPlatformSquareEnv().locationId?'Platform Square configured':square?.locationId&&square.environment==='production'?'Square location saved':'Review Square setup')})
+    }
 
     if (currentTenant?.id) {
       const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
@@ -334,6 +351,15 @@ export default async function DashboardPage({
           </div>
         </div>
       </div>
+
+      {cards.length>0 && <section aria-label="Daily briefing" className="space-y-3">
+        <h2 className="text-lg font-semibold">Daily briefing · {tenantName}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map(card=>
+          <Link key={card.path} href={prefix+'/dashboard/'+card.path} className="rounded-xl border bg-card p-4 hover:border-primary focus-visible:ring-2">
+            <span className="flex justify-between font-semibold">{card.title}<span aria-hidden>→</span></span>
+            <span className="mt-1 block text-sm text-muted-foreground">{card.detail}</span>
+          </Link>)}</div>
+      </section>}
 
       {/* Stat Cards — tenant-scoped */}
       <div className={`grid grid-cols-2 gap-4 ${isSuperAdmin && isPlatformView ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>

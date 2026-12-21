@@ -55,7 +55,7 @@ export function MediaPicker({
   defaultSource?: 'library' | 'channel' | 'mine'
 }) {
   const hasChannel = !!(spaceId && channelSlug)
-  type PickerSource = 'mine' | 'library' | 'channel' | 'photos' | 'receipts' | 'screenshots'
+  type PickerSource = 'week' | 'mine' | 'library' | 'channel' | 'photos' | 'receipts' | 'screenshots'
   const [source, setSource] = useState<PickerSource>(
     defaultSource === 'channel' && !hasChannel ? 'mine' : defaultSource || 'library',
   )
@@ -158,7 +158,7 @@ export function MediaPicker({
   const tab = (key: PickerSource, label: string) => (
     <button
       type="button"
-      onClick={() => setSource(key)}
+      onClick={() => {setDay('');setPage(1);setSource(key)}}
       className={`rounded px-2.5 py-1 text-xs font-medium ${source === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
     >
       {label}
@@ -171,6 +171,7 @@ export function MediaPicker({
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <h3 className="text-sm font-semibold">Select existing media</h3>
           <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-0.5">
+            {tab('week','Last 7 days')}
             {tab('mine','My recent')}
             {hasChannel && tab('channel', 'This channel')}
             {tab('photos', '#photos')}
@@ -178,7 +179,7 @@ export function MediaPicker({
             {tab('screenshots', '#screenshots')}
             {tab('library', 'Library')}
           </div>
-          {source!=='library' && source!=='channel' && <label className="text-xs">Uploaded · ET <input type="date" value={day} className="rounded bg-muted px-1" onChange={ev=>{setDay(ev.target.value);setPage(1)}} /></label>}
+          {source!=='library' && source!=='channel' && source!=='week' && <label className="text-xs">Uploaded · ET <input type="date" value={day} className="rounded bg-muted px-1" onChange={ev=>{setDay(ev.target.value);setPage(1)}} /></label>}
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}

@@ -177,7 +177,7 @@ export function MediaLibraryClient({
   }, [fetchPage, page, totalPages, debouncedQuery, typeFilter, loadingMore, loadingInitial])
 
   const items = useMemo(() => docs.map(toBrowserItem), [docs])
-  const hasFilter = Boolean(debouncedQuery || typeFilter !== 'all')
+  const hasFilter = Boolean(folder || debouncedQuery || typeFilter !== 'all')
 
   return (
     <div>
@@ -198,11 +198,11 @@ export function MediaLibraryClient({
       </div>
 
       <nav aria-label="Media folders" className="mb-4 rounded-lg border border-border p-4">
-        <p className="mb-3 text-sm font-medium">Portal library {folder && ' / My recent'} {folder && folder!=='mine' && ' / '+folder} {folder && day && ' / '+day}</p>
+        <p className="mb-3 text-sm font-medium"><button onClick={()=>{setFolder('');setDay('')}}>Portal library</button> {folder && <><span> / </span><button onClick={()=>{setFolder('mine');setDay('')}}>My recent</button></>} {folder && folder!=='mine' && <button onClick={()=>setDay('')}> / {folder==='week'?'Last 7 days':folder}</button>} {folder && day && ' / '+day}</p>
         <div className="flex flex-wrap items-center gap-2">
-        {Object.entries({'':'All files',mine:'My recent',photos:'Photos',screenshots:'Screenshots',receipts:'Receipts',uploads:'My uploads'}).map(([key,label])=>
-          <button type="button" key={key} aria-pressed={key===folder} onClick={()=>{setFolder(key);if(!key)setDay('')}} className={'rounded-md border px-3 py-1.5 text-sm '+(folder===key?'bg-primary text-primary-foreground':'hover:bg-muted')}>{label}</button>)}
-        {folder&&<label className="text-sm">Uploaded · ET <input type="date" className="rounded bg-muted px-2" value={day} onChange={ev=>setDay(ev.target.value)}/></label>}
+        {Object.entries({'':'All files',mine:'My recent',week:'Last 7 days',photos:'Photos',screenshots:'Screenshots',receipts:'Receipts',uploads:'My uploads'}).map(([key,label])=>
+          <button type="button" key={key} aria-pressed={key===folder} onClick={()=>{setFolder(key);setDay('')}} className={'rounded-md border px-3 py-1.5 text-sm '+(folder===key?'bg-primary text-primary-foreground':'hover:bg-muted')}>{label}</button>)}
+        {folder&&folder!=='week'&&<label className="text-sm">Uploaded · ET <input type="date" className="rounded bg-muted px-2" value={day} onChange={ev=>setDay(ev.target.value)}/></label>}
         </div>
         <p className="mt-2 text-xs text-muted-foreground">My recent includes your uploads and channel attachments. Categories use channels and filename hints. Files stay in place.</p>
         {loadError&&<p role="alert">Could not load this folder. Try another filter or reload.</p>}

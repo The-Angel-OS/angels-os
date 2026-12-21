@@ -1,6 +1,6 @@
 import type {Payload} from 'payload'
 import {pool} from './guardianTurn'
-export const folders=['mine','photos','receipts','screenshots','uploads']
+export const folders=['mine','photos','receipts','screenshots','uploads','week']
 type Query={tenant:number;user:number;folder:string;day:string;q:string;type:string;page:number;limit:number}
 export async function folderPage(payload:Payload,x:Query){
   if(!folders.includes(x.folder)||!x.tenant||!x.user)throw Error('Missing media scope')
@@ -10,11 +10,12 @@ export async function folderPage(payload:Payload,x:Query){
     WITH linked AS (
       SELECT a.media_id,bool_or(m.channel=$3) category
       FROM messages m JOIN messages_attachments a ON a._parent_id=m.id
-      WHERE m.tenant_id=$1 AND m.author_id=$2 AND a.media_id IS NOT NULL
+      WHERE m.tenant_id=$1 AND m.author_id=$2 AND m.status='active' AND a.media_id IS NOT NULL
       GROUP BY a.media_id
     ), selection AS (
       SELECT f.id,f.created_at FROM media f LEFT JOIN linked l ON l.media_id=f.id
       WHERE f.tenant_id=$1 AND CASE
+        WHEN $3='week' THEN (f.created_by_id=$2 OR l.media_id IS NOT NULL) AND f.created_at>=now()-interval '7 days'
         WHEN $3='mine' THEN f.created_by_id=$2 OR l.media_id IS NOT NULL
         WHEN $3='uploads' THEN f.created_by_id=$2
         ELSE l.category OR (f.created_by_id=$2 AND (

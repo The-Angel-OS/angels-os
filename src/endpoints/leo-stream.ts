@@ -1257,6 +1257,10 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     systemPrompt = baseSystemPrompt
   }
 
+  if(req.user?.collection==='users' && tenantId && persistTenantId===tenantId){
+    const {placeContext}=await import('@/services/placeContext')
+    systemPrompt+=await placeContext(req.payload,req.user.id,tenantId,resolvedSpaceId,resolvedChannel,userImages).catch(()=>'')
+  }
   if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
     systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
   }
