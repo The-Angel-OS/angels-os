@@ -15,7 +15,7 @@ const addChannelToSpace = vi.fn(async (..._args: [unknown, unknown, unknown, { n
 vi.mock('@/utilities/spaceProvisioning', () => ({
   createSpaceFromTemplate: (...a: unknown[]) => createSpaceFromTemplate(...(a as [])),
   createPersonalSpace: (...a: unknown[]) => createPersonalSpace(...(a as [])),
-  addChannelToSpace: (...a: unknown[]) => addChannelToSpace(...(a as [])),
+  addChannelToSpace: (...a: Parameters<typeof addChannelToSpace>) => addChannelToSpace(...a),
   PERSONAL_CHANNELS: [
     { name: 'timeline', type: 'general', description: '', isDefault: true },
     { name: 'journal', type: 'general', description: '' },

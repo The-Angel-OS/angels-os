@@ -49,7 +49,7 @@ describe('youtubeDescriptionFormatter', () => {
         ],
         keywords: ['US-41', 'Dunnellon', 'Road Trip'],
         youtubeDescription: '...',
-        usedAi: true,
+        generator: 'gemini',
       },
     })
 
