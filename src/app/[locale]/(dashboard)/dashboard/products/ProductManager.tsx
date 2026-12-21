@@ -11,6 +11,7 @@ export interface SerializedProduct {
   slug: string
   priceInUSD: number | null
   inventory: number | null
+  supplierAvailability?: string
   status: 'draft' | 'published'
   categories: string[]
   galleryCount: number
@@ -166,6 +167,7 @@ function ProductCard({ product }: { product: SerializedProduct }) {
         </h3>
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium">{priceStr}</span>
+          {product.supplierAvailability && <span className="text-xs text-muted-foreground">{product.supplierAvailability}</span>}
           {product.inventory != null && (
             <span className={`text-xs ${product.inventory === 0 ? 'text-red-500' : 'text-muted-foreground'}`}>
               {product.inventory === 0 ? 'Out of stock' : `${product.inventory} in stock`}

@@ -67,7 +67,11 @@ export async function guardianReview(payload:Payload,input:Input,actor:Actor) {
         return {portal:tenant.slug,orders:orders.totalDocs,printifyConnected:status.printify.connected,
           printifyCheckout:false,plannedCheckout:'Square',costs:'Review supplier variant costs in Products. Settlement unverified.'}
       })().catch(()=>null)
-      return JSON.stringify({...await briefing(payload),research,shop})
+      return JSON.stringify({...await briefing(payload),research,shop,community:{
+        path:'/community',channel:'Community / main',audience:'Anyone can read notices. Sign in to contribute.',
+        share:'Start a new message with [public] and a space. Only post with explicit approval.',
+        guide:'/learn',docs:'/dashboard/docs'
+      }})
     }
     if(input.action==='bundle'){
       const {recordProposal}=await import('./guardianLedger')

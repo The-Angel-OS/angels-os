@@ -308,7 +308,7 @@ async function syncPODProductsIntoCatalog(
       fulfillmentMode: 'self',
       priceInUSDEnabled: true,
       priceInUSD: basePriceCents,
-      inventory: 999,
+      inventory: podProd.provider === 'printify' ? null : 999,
       configuratorOptions,
       ...(gallery && gallery.length > 0 ? { gallery } : {}),
     }

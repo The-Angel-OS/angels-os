@@ -55,7 +55,9 @@ export default async function DashboardProductsPage({
     title: p.title || 'Untitled',
     slug: p.slug || '',
     priceInUSD: p.priceInUSD ?? null,
-    inventory: p.inventory ?? null,
+    inventory: p.configuratorOptions?.pod?.provider === 'printify' ? null : p.inventory ?? null,
+    supplierAvailability: p.configuratorOptions?.pod?.provider === 'printify'
+      ? (p.configuratorOptions.pod.variants?.[0]?.inStock === true ? 'Available at import' : 'Check supplier') : undefined,
     status: p._status || 'draft',
     categories: Array.isArray(p.categories)
       ? p.categories.map((c: any) =>

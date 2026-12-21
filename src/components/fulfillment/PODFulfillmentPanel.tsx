@@ -9,6 +9,24 @@ interface PODFulfillmentPanelProps {
   compact?: boolean
 }
 
+function MarginPreview({cost,retail}:{cost:number;retail:number}) {
+  const [price,setPrice]=useState((retail/100).toFixed(2))
+  const [extras,setExtras]=useState('')
+  const money=(s:string)=>/^\d{1,6}(\.\d{1,2})?$/.test(s)?Math.round(Number(s)*100):null
+  const cents=money(price)
+  const outlay=money(extras)
+  const result=cents!==null&&outlay!==null?cents-cost-outlay:null
+  return <details className="rounded-lg border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">Test a price in USD</summary>
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <label>Proposed price<input inputMode="decimal" className="block w-full rounded border bg-background p-2" value={price} onChange={e=>setPrice(e.target.value)}/></label>
+      <label>Other costs per shirt<input inputMode="decimal" placeholder="Enter your estimate" className="block w-full rounded border bg-background p-2" value={extras} onChange={e=>setExtras(e.target.value)}/></label>
+    </div>
+    <p className="my-2">Include seller-paid shipping, fees and any taxes you absorb. This estimate never changes the supplier price.</p>
+    <output>{result===null?'Enter both amounts to estimate earnings.':'Estimated remainder $'+(result/100).toFixed(2)+' per shirt'}</output>
+  </details>
+}
+
 export function PODFulfillmentPanel({
   tenantId,
   tenantName = 'your storefront',
@@ -296,6 +314,7 @@ export function PODFulfillmentPanel({
           {option && preview.provider==='printify' && <p role="status">{option.costCents
             ? 'Print cost $'+(option.costCents/100).toFixed(2)+' · Gross before shipping, tax and fees $'+((option.cents-option.costCents)/100).toFixed(2)
             : 'Supplier cost unknown. Check Printify before pricing.'}</p>}
+          {preview.provider==='printify' && option?.costCents ? <MarginPreview key={product+'-'+variant} cost={option.costCents} retail={option.cents}/> : null}
           {preview.provider==='printify'&&<div className="flex gap-4"><button disabled={!!busy||preview.page===1} onClick={()=>void send('preview','printify',preview.page-1)}>← Previous</button><button disabled={!!busy||preview.products.length<40} onClick={()=>void send('preview','printify',preview.page+1)}>Next →</button></div>}
           <p>Confirm shipping, taxes and supplier costs before publishing. Published listings are protected.</p>
           <button className="rounded bg-primary text-primary-foreground px-4 py-2 disabled:opacity-50" disabled={!!busy||!option} onClick={()=>void send('import')}>Import as draft</button>

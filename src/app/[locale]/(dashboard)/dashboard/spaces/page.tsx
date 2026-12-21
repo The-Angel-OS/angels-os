@@ -1,3 +1,7 @@
+import { headers } from 'next/headers'
+import config from '@payload-config'
+import { getPayload } from 'payload'
+import { PublicCommunity } from '@/components/PublicCommunity'
 import { setRequestLocale } from 'next-intl/server'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { ensureSystemSpace } from '@/utilities/ensureSystemSpace'
@@ -16,6 +20,10 @@ export default async function SpacesPage({
 }) {
   const { locale } = await params
   setRequestLocale(locale)
+
+  const payload = await getPayload({config})
+  const {user} = await payload.auth({headers: await headers()})
+  if (!user) return <PublicCommunity />
 
   // Resolve tenant (cached, React.cache deduped)
   const { tenant } = await resolveTenantFromHeaders()
