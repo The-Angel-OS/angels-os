@@ -19,6 +19,7 @@ export const engagement: PayloadHandler = async (req) => {
     return new Response(null, { status: 400 })
   const item = measure(await req.json?.().catch(() => null))
   if (!item) return new Response(null, { status: 400 })
+  if(new URL(req.url||'', 'https://localhost').searchParams.get('preview')==='1')return new Response(null,{status:204})
   const domain = host === 'spacesangels.com' ? 'www.spacesangels.com' : host
   const result = await pool(req.payload).query(
     `insert into guardian_engagement as e(tenant,day,kind,source,hits,seconds,depth,exits)

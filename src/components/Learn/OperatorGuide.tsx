@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Check Printify costs and estimate a price',steps:[
+    <>Open Products → Printify and choose Check supplier. The private review compares saved drafts with the connected shop. Try another catalog page if an item is missing.</>,
+    <>Enter shipping, processing fees, returns, ads and target profit. The worksheet estimates a minimum price for one unit. It never changes the listing or submits an order.</>,
+    <>In Site Log, Test feedback validation checks sample consent and category rules without recording events.</>,
+  ],href:{label:'Check supplier costs',url:'/dashboard/products#supplier-check'}},
   {q:'Prepare your first listing and a campaign draft',steps:[
     <>In Products → First sale, check the payment account and supplier. Missing costs need a quote. Printify imports remain catalog-only.</>,
     <>For an original item, confirm a title, price and short campaign copy with Leo. Request a paired draft. Review it in Products. For an eligible published product, preview that message in Campaigns. The editor pauses the working copy.</>,

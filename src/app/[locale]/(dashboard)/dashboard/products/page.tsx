@@ -9,6 +9,7 @@ import { ProductManager } from './ProductManager'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolvePageSize } from '@/utilities/pageSize'
 import {rehearsal} from '@/services/commerceRehearsal'
+import {SupplierCheck} from './SupplierCheck'
 import {Launch} from './Launch'
 import {Bench} from './Bench'
 import {pool} from '@/services/guardianTurn'
@@ -91,6 +92,7 @@ export default async function DashboardProductsPage({
         ]}
       />
       {tenantId && <Launch payload={payload} site={tenantId}/>}
+      {tenantId && <SupplierCheck key={tenantId}/>}
       {tenantId && <details id="bench" className="mb-4 rounded-lg border p-4">
         <summary className="cursor-pointer font-semibold">Creator commerce · audience, suppliers and margins</summary>
         {!signals&&<p>Story counts unavailable.</p>}
