@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  { q: 'Organize Camera Sync in My Nimue', steps: [
+    <>In a compatible Nimue build choose one portal you own in Camera Sync. Use My Nimue, review Photos, Receipts and Screenshots, and enable sync. A new destination starts with new photos. Updating the same portal keeps your checkpoint.</>,
+    <>Open My Nimue in the dashboard for feed links and a suitcase inventory. Legacy uploads may require ownership review. Downloading the inventory never moves files. Use the existing Leo chat to review counts.</>,
+    <>Find Products and Orders separately under Monetize if you manage the portal.</>,
+  ], href: {label:'My Nimue',url:'/dashboard/my-nimue'} },
   { q: 'Read or share a Community notice', steps: [
     <>Visitors can read the public board without an account. Sign in to open Community / main.</>,
     <>Start a new message with <code>[public]</code> and a space to share up to 1,200 characters with everyone. Remove the prefix to withdraw it. Keep personal details out of public text.</>,

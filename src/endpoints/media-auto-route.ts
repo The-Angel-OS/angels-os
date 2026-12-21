@@ -1,3 +1,4 @@
+import { syncDestination } from '../services/myNimue'
 import { verifyTarget, isSyncChannel, sourceEvidence } from '../services/portalDirectory'
 /**
  * POST /api/media-ops/auto-route
@@ -298,22 +299,14 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
   if (Number(mediaDoc?.tenant) !== Number(tenantId) || body.spaceId != null)
     return Response.json({ error: 'Photo destination mismatch' }, { status: 403 })
 
-  // Resolve target Space (explicit spaceId or portal's main space)
-  let spaceId = body.spaceId as number | string | undefined
-  if (!spaceId) {
-    const spacesRes = await payload.find({
-      collection: 'spaces' as any,
-      where: { tenant: { equals: Number(tenantId) } },
-      sort: '-isMain,createdAt',
-      limit: 1,
-      depth: 0,
-      overrideAccess: true,
-    })
-    spaceId = spacesRes.docs?.[0]?.id
-  }
-  if (!spaceId) {
-    return Response.json({ ok: false, error: 'No space found for target portal' }, { status: 404 })
-  }
+  const site = Number(tenantId)
+  if (body.cameraSync === true && Number(mediaDoc.createdBy) !== Number(user.id))
+    return Response.json({error:'This upload does not belong to your account.'},{status:403})
+  const target = body.cameraSync === true
+    ? await syncDestination(payload,site,Number(user.id),Number(body.syncSpaceId)).catch(()=>null)
+    : null
+  if (body.cameraSync === true && !target)
+    return Response.json({error:'Review My Nimue before syncing.'},{status:409})
 
   const mediaChannelSlug = String(body.mediaChannelSlug || 'photos').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'photos'
   const receiptsChannelSlug = String(body.receiptsChannelSlug || 'receipts').trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'receipts'
@@ -355,12 +348,13 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
       : mediaChannelSlug
 
   // Never resolve a private upload by slug across spaces, even on older clients.
-  const buses = await payload.find({ collection:'spaces', depth:0, limit:2, overrideAccess:true,
-    where:{and:[{tenant:{equals:Number(tenantId)}},{slug:{equals:'ai-bus'}},{visibility:{equals:'private'}}]} })
-  const preferredFallbackSpaceId = buses.docs[0]?.id
-  if (!preferredFallbackSpaceId || buses.docs.length !== 1 ||
-    (body.cameraSync === true && Number(body.syncSpaceId) !== preferredFallbackSpaceId))
-    return Response.json({ error:'Select a private AI Bus destination' },{status:409})
+  let preferredFallbackSpaceId = target
+  if (!preferredFallbackSpaceId) {
+    const buses = await payload.find({ collection:'spaces', depth:0, limit:2, overrideAccess:true,
+      where:{and:[{tenant:{equals:site}},{slug:{equals:'ai-bus'}},{visibility:{equals:'private'}}]} })
+    if (buses.docs.length !== 1) return Response.json({error:'Missing private destination'},{status:409})
+    preferredFallbackSpaceId = buses.docs[0].id
+  }
   const resolved = await ensureTargetChannel(payload, {
     tenantId,
     fallbackSpaceId: preferredFallbackSpaceId,
@@ -369,7 +363,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
     description: isReceiptLike
       ? 'Private vault for auto-routed receipts, fuel pumps, odometer logs, and documents.'
       : isScreenshot
-        ? 'Auto-synced device screenshots routed to AI Bus for quick review and LEO reference.'
+        ? 'Auto-synced device screenshots for quick review and LEO reference.'
         : 'Auto-synced camera photos ready for sharing and photoblog drafts.',
   })
   const targetSpaceId = resolved.spaceId
@@ -401,6 +395,7 @@ export const mediaAutoRouteHandler: PayloadHandler = async (req) => {
         text,
         metadata: {
           autoRouted: true,
+          ...(body.cameraSync === true ? { syncOwner: user.id, syncSpace: targetSpaceId } : {}),
           ...sourceEvidence(deviceLabel || ""),
           kind: triage.kind,
           extracted: triage.extracted ?? null,

@@ -101,6 +101,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: authenticated,
       },
       {
+        key: 'my-nimue',
+        label: 'My Nimue',
+        icon: 'file',
+        href: (p) => `${p}/dashboard/my-nimue`,
+        isActive: active('/dashboard/my-nimue'),
+        visible: authenticated,
+      },
+      {
         key: 'home',
         label: 'View Site ↗',
         icon: 'home',
@@ -218,11 +226,19 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         visible: always,
       },
       {
-        key: 'shop-orders',
-        label: 'Shop & Orders',
+        key: 'products',
+        label: 'Products',
         icon: 'shopping-bag',
         href: (p) => `${p}/dashboard/products`,
-        isActive: (pn) => pn.includes('/dashboard/products') || pn.includes('/dashboard/orders'),
+        isActive: active('/dashboard/products'),
+        visible: always,
+      },
+      {
+        key: 'orders',
+        label: 'Orders',
+        icon: 'shopping-bag',
+        href: (p) => `${p}/dashboard/orders`,
+        isActive: active('/dashboard/orders'),
         visible: always,
       },
       {

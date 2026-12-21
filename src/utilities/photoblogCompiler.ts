@@ -20,6 +20,7 @@ export interface PhotoblogPhoto {
 export interface CompilePhotoblogInput {
   tenantId: number | string
   userId?: number | string
+  syncSpace?: number
   channelSlug?: string
   startIso?: string
   endIso?: string
@@ -133,6 +134,8 @@ async function queryChannelPhotos(
   endIso: string,
   limit: number,
   dailyAuthor?: number,
+  syncSpace?: number,
+  viewer?: number,
 ): Promise<PhotoblogPhoto[]> {
   // Daily drafts allow a week for late camera sync. Keep the normal gallery window unchanged.
   const until = dailyAuthor ? new Date(Date.parse(endIso) + 7 * 86400000).toISOString() : endIso
@@ -144,6 +147,7 @@ async function queryChannelPhotos(
         and: [
           { tenant: { equals: Number(tenantId) } },
           { channel: { equals: channelSlug } },
+          ...(syncSpace ? [{space:{equals:syncSpace}}] : []),
           { createdAt: { greater_than_equal: startIso } },
           { createdAt: { less_than_equal: until } },
           ...(dailyAuthor ? [{ author: { equals: dailyAuthor } }] : []),
@@ -165,6 +169,7 @@ async function queryChannelPhotos(
 
   for (const doc of rows) {
     const meta = doc?.content?.metadata || {}
+    if ((syncSpace || meta.syncOwner || meta.autoRouted) && (!viewer || Number(doc.author)!==viewer)) continue
     if (meta.sourceKind === 'screenshot' || EXCLUDED_KINDS.has(String(meta.kind))) continue
     if (dailyAuthor && (!meta.autoRouted || meta.kind !== 'photo' || meta.sourceKind !== 'photo')) continue
     const timestamp = dailyAuthor ? meta.sourceTime : doc.createdAt
@@ -245,11 +250,11 @@ export async function compilePhotoblog(
   const dailyAuthor = video ? Number(input.userId) : undefined
   const preferredChannel = (input.channelSlug || 'photos').trim().toLowerCase()
   let channelUsed = preferredChannel
-  let photos = await queryChannelPhotos(payload, input.tenantId, preferredChannel, startIso, endIso, maxPhotos, dailyAuthor)
+  let photos = await queryChannelPhotos(payload, input.tenantId, preferredChannel, startIso, endIso, maxPhotos, dailyAuthor, input.syncSpace, Number(input.userId))
 
   // Graceful fallback to #media if #photos has 0 items in the requested window
-  if (photos.length === 0 && preferredChannel === 'photos') {
-    const fallback = await queryChannelPhotos(payload, input.tenantId, 'media', startIso, endIso, maxPhotos, dailyAuthor)
+  if (!input.syncSpace && photos.length === 0 && preferredChannel === 'photos') {
+    const fallback = await queryChannelPhotos(payload, input.tenantId, 'media', startIso, endIso, maxPhotos, dailyAuthor, undefined, Number(input.userId))
     if (fallback.length > 0) {
       photos = fallback
       channelUsed = 'media'
