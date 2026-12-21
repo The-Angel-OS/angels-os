@@ -13,7 +13,7 @@ async function api(data:object){
  if(!r.ok)throw Error(out.error||'Request failed')
  return out
 }
-export default function CampaignDesk(){
+export default function CampaignDesk({products}:{products:import('@/services/storeShelf').Listing[]}){
  const [report,setReport]=useState<Report>()
  const [all,setAll]=useState(false),[days,setDays]=useState(30),[message,setMessage]=useState('')
  const [busy,setBusy]=useState(false),[edit,setEdit]=useState<Edit>()
@@ -72,6 +72,10 @@ export default function CampaignDesk(){
  <label><input type="checkbox" checked={config.paused} onChange={e=>change({paused:e.target.checked})}/> Pause campaign</label></div>
  <p>Weight sets relative frequency. With weights 2 and 1, the first variation gets two of every three loads. Outside the schedule this placement stays hidden.</p>
  {config.variants.map((v,i)=><fieldset key={i}><legend>Variation {i+1}</legend>
+ {products.length?<label>Shop this portal<select value="" onChange={e=>{
+ const item=products.find(p=>p.slug===e.target.value)
+ if(item)update(i,{title:item.title.slice(0,90),description:'See details and availability in our shop.',label:'View product',url:'/products/'+item.slug,kind:'house'})
+ }}><option value="">Fill from a published product…</option>{products.map(p=><option key={p.slug} value={p.slug}>{p.title}</option>)}</select></label>:<p>No eligible products to feature.</p>}
  {(['title','description','label','url'] as const).map(k=><label key={k}>{({title:'Headline',description:'Copy',label:'Button',url:'Destination'})[k]}<input required value={v[k]} onChange={e=>update(i,{[k]:e.target.value})}/></label>)}
  <div className={styles.bar}>
  <label>Disclosure<select value={v.kind} onChange={e=>update(i,{kind:e.target.value as Ad['kind']})}>{['house','affiliate','sponsored'].map(x=><option key={x}>{x}</option>)}</select></label>

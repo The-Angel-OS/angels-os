@@ -1,4 +1,5 @@
 import { setRequestLocale } from 'next-intl/server'
+import {SiteInsights} from './SiteInsights'
 import { SiteLogViewer } from './SiteLogViewer'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
@@ -32,6 +33,7 @@ export default async function SiteLogPage({
   }
 
   return (
-    <SiteLogViewer tenantName={tenant?.name || 'this portal'} canSeeWholeNode={canSeeWholeNode} />
+    <>{tenant?.id && <SiteInsights site={tenant.id}/>}
+    <SiteLogViewer tenantName={tenant?.name || 'this portal'} canSeeWholeNode={canSeeWholeNode} /></>
   )
 }

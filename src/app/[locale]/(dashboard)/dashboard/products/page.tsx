@@ -8,6 +8,8 @@ import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { ProductManager } from './ProductManager'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { resolvePageSize } from '@/utilities/pageSize'
+import {Bench} from './Bench'
+import {pool} from '@/services/guardianTurn'
 import { WorkspaceSubNav } from '../_components/WorkspaceSubNav'
 import { PODFulfillmentPanel } from '@/components/fulfillment/PODFulfillmentPanel'
 
@@ -27,6 +29,7 @@ export default async function DashboardProductsPage({
 
   const payload = await getPayload({ config: configPromise })
   const { tenant, tenantId, tenantFilter } = await resolveTenantFromHeaders()
+  const signals=tenantId?await pool(payload).query(`select p.title,p.slug,count(*)::int hits from site_visits v join posts p on p.tenant_id=v.tenant_id and v.path='/posts/'||p.slug where v.tenant_id=$1 and v.created_at>now()-interval '7 days' and not v.is_bot and p.access='public' and p._status='published' and p.published_on<=now() group by p.title,p.slug order by hits desc,p.slug limit 5`,[tenantId]).catch(()=>null):null
   const budget = tenantId ? await getTenantAiBudgetStatusCached(payload,tenantId).catch(()=>null) : null
   const missing = tenantId ? await payload.find({collection:'posts',depth:0,limit:6,select:{title:true},
     where:{and:[{tenant:{equals:tenantId}},{_status:{equals:'published'}},{'meta.image':{exists:false}}]}}).catch(()=>null) : null
@@ -85,6 +88,11 @@ export default async function DashboardProductsPage({
           { label: 'Orders', href: `${prefix}/dashboard/orders` },
         ]}
       />
+      {tenantId && <details id="bench" className="mb-4 rounded-lg border p-4">
+        <summary className="cursor-pointer font-semibold">Creator commerce · audience, suppliers and margins</summary>
+        {!signals&&<p>Story counts unavailable.</p>}
+        <Bench key={tenantId} stories={signals?.rows||[]}/>
+      </details>}
       {tenantId != null && (
         <details open className="mb-6 rounded-lg border border-border bg-card/60 px-4 py-3">
           <summary className="cursor-pointer select-none text-sm font-medium text-foreground">
