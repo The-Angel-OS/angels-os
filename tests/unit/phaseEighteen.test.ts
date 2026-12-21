@@ -61,9 +61,9 @@ it('rejects unsigned, oversized, mismatched and non-photo transfers', () => {
   expect(eligible(f, 3, 1)).toBe(false)
 })
 it('checks actual bytes and exact length', () => {
-  const a = Buffer.from('photo')
+  const a = new TextEncoder().encode('photo')
   expect(matchesCopy(a, a, 5)).toBe(true)
-  expect(matchesCopy(a, Buffer.from('other'), 5)).toBe(false)
+  expect(matchesCopy(a, new TextEncoder().encode('other'), 5)).toBe(false)
   expect(matchesCopy(a, a, 4)).toBe(false)
 })
 it('refuses guests and cross-origin writes before storage access', async () => {
@@ -142,7 +142,7 @@ it.each(['preview', 'copy', 'damaged', 'repeat', 'undo'])(
         ContentLength: 3,
         Body: {
           transformToByteArray: async () =>
-            Buffer.from(mode === 'damaged' && key !== original ? 'bad' : 'abc'),
+            new TextEncoder().encode(mode === 'damaged' && key !== original ? 'bad' : 'abc'),
         },
       }
     })
