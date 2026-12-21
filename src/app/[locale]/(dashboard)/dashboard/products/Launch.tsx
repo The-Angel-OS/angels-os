@@ -87,7 +87,7 @@ export async function Launch({ payload, site }: { payload: Payload; site: number
               {r.title} · {mapped ? 'Variant and price match saved data' : 'Recheck mapping'} ·{' '}
               {v?.costCents
                 ? 'Saved unit cost $' + (v.costCents / 100).toFixed(2)
-                : 'Cost missing · hold for quote'}
+                : 'Check private supplier cost'}
             </p>
           )
         })

@@ -1,3 +1,4 @@
+import {FeedbackCheck} from './FeedbackCheck'
 import {nextCheck} from '@/services/nextCheck'
 import { summary } from '@/services/engagement'
 import type { Payload } from 'payload'
@@ -43,6 +44,7 @@ export async function CommerceBrief({
         </Link>
       ) : (
         <>
+          <FeedbackCheck/>
           <h4 className="font-semibold">Optional feedback · seven UTC dates</h4>
           <p>
             Events after a Street Sign click in the same tab for 30 minutes are grouped under Sign.
