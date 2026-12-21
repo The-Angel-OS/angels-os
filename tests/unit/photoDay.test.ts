@@ -188,3 +188,33 @@ it('requires independent media access to legacy attachments without a creator', 
   expect(decodeDay(await (await call({}, extra)).json()).total).toBe(1)
   expect(create).not.toHaveBeenCalled()
 })
+
+it('revalidates submitted order and forces a separate draft', async () => {
+  const story = { title: 'Our walk', intro: 'A morning out', video: '', stops: [] }
+  const save = (order: number[], text = story) =>
+    call({
+      action: 'draft',
+      ids: [2, 3],
+      journal: { story: text, order },
+      existingPostId: 7,
+      _status: 'published',
+    })
+  for (const ids of [[2, 1], [3, 3], [3], [2, 3, 5]]) expect((await save(ids)).status).toBe(409)
+  expect((await save([2, 3], { ...story, video: 'https://example.com' })).status).toBe(400)
+  expect(create).not.toHaveBeenCalled()
+  expect((await save([3, 2])).status).toBe(201)
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      draft: true,
+      data: expect.objectContaining({
+        title: 'Our walk',
+        _status: 'draft',
+        layout: [
+          expect.objectContaining({ blockType: 'content' }),
+          { blockType: 'mediaBlock', media: 3 },
+          { blockType: 'mediaBlock', media: 2 },
+        ],
+      }),
+    }),
+  )
+})

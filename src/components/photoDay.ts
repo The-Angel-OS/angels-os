@@ -15,7 +15,7 @@ export function dayIntent(question: string) {
   const m = question
     .trim()
     .match(
-      /^(?:hey\s+)?(?:leo[,\s]+)?(?:please\s+)?(?:show me|show|review|recap|open)\s+(?:(?:my |the )?(?:photos?|pictures?|day|timeline)(?: from| for)? )?(today|yesterday|\d{4}-\d\d-\d\d)(?:['’]s)?(?: photos?| pictures?| timeline)?[.?!]*$/i,
+      /^(?:hey\s+)?(?:leo[,\s]+)?(?:please\s+)?(?:show me|show|review|recap|open)\s+(?:(?:my |the )?(?:photos?|pictures?|day|timeline|(?:daily )?journal)(?: from| for)? )?(today|yesterday|\d{4}-\d\d-\d\d)(?:['’]s)?(?: photos?| pictures?| timeline| (?:daily )?journal)?[.?!]*$/i,
     )
   return m?.[1]?.toLowerCase()
 }
