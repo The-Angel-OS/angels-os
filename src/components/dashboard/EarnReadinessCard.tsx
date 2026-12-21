@@ -40,12 +40,12 @@ export function EarnReadinessCard({ readiness }: { readiness: EarnReadiness }) {
           </span>
           <div>
             <div className="text-sm font-semibold" style={{ color: accent }}>
-              {ready ? 'Ready to earn' : 'One step from earning'}
+              {ready ? 'Payment settings present' : 'Payment setup needs review'}
             </div>
             <div className="text-xs text-muted-foreground">
               {ready
-                ? `Your site is ready to accept recurring payments (${billingMode} mode).`
-                : 'Your monetization setup is almost ready.'}
+                ? `Verify checkout and settlement before accepting recurring payments (${billingMode} mode).`
+                : 'Check the remaining requirements below.'}
             </div>
           </div>
         </div>

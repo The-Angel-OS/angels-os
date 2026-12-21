@@ -47,9 +47,7 @@ export async function getEarnReadiness(
   }
 
   const where: Where =
-    ref.tenantId != null
-      ? { id: { equals: ref.tenantId } }
-      : { slug: { equals: ref.slug || '' } }
+    ref.tenantId != null ? { id: { equals: ref.tenantId } } : { slug: { equals: ref.slug || '' } }
 
   const tenants = await payload.find({
     collection: 'tenants',
@@ -77,38 +75,44 @@ export async function getEarnReadiness(
   const billingMode = await getBillingMode(payload, tenant.id)
   const sqCreds = await getConnectedSquareCredentials(payload, tenant.id).catch(() => null)
   const connectOnboarded = Boolean(sqCreds?.merchantId)
-  const chargesEnabled = Boolean(sqCreds?.merchantId && sqCreds?.locationId)
+  const chargesEnabled = Boolean(
+    sqCreds?.merchantId &&
+    sqCreds?.locationId &&
+    sqCreds.environment === 'production' &&
+    (!sqCreds.expiresAt || Date.parse(sqCreds.expiresAt) > Date.now()),
+  )
   const needsConnect = billingMode === 'connect'
   const connectReady = !needsConnect || (connectOnboarded && chargesEnabled)
 
   const plans = await getMembershipPlans(payload, tenant.id)
   const activePlans = plans.filter((p) => p.active !== false)
 
-  const squareReady = isSquareConfigured()
-  const paypalReady = isPayPalConfigured()
-  const providersConfigured = squareReady || paypalReady || chargesEnabled
+  const square = getPlatformSquareEnv()
+  const paypal = getPlatformPayPalEnv()
+  const squareReady = needsConnect
+    ? chargesEnabled
+    : Boolean(isSquareConfigured() && square.locationId && square.environment === 'production')
+  const paypalReady = !needsConnect && isPayPalConfigured() && paypal.environment === 'production'
+  const providersConfigured = squareReady || paypalReady
   const webhookConfigured = Boolean(
-    (squareReady && getPlatformSquareEnv().webhookSignatureKey) ||
-      (paypalReady && getPlatformPayPalEnv().webhookId),
+    (squareReady && square.webhookSignatureKey) || (paypalReady && paypal.webhookId),
   )
 
   let nextAction: string
-  if (!providersConfigured) {
+  if (needsConnect && !connectReady) {
     nextAction =
-      'Configure Square or PayPal credentials on the platform (run node scripts/setup-payments.mjs) so online checkout is enabled.'
-  } else if (needsConnect && !connectOnboarded) {
-    nextAction = `Connect ${tenantName}'s Square account via Payments Settings — this endeavor is in connect mode (third-party payouts).`
-  } else if (activePlans.length === 0) {
-    nextAction =
-      'Create a membership plan — ask LEO "create a $1/month plan called Founding Dollar" or POST /api/membership-ops/plans.'
+      'Connect a production Square payout account with a location and valid credentials in Payments.'
+  } else if (!providersConfigured) {
+    nextAction = 'Check the production payment credentials and location before accepting payments.'
+  } else if (!activePlans.length) {
+    nextAction = 'Configure an active membership tier.'
   } else if (!webhookConfigured) {
     nextAction =
-      'Register Square / PayPal webhooks via /api/payment-ops/setup (or scripts/setup-payments.mjs) so renewals sync automatically.'
+      'Configure the matching payment webhook to receive renewal and cancellation events.'
   } else {
-    nextAction = `Ready to earn (${billingMode}). Start a checkout: POST /api/membership-ops/checkout { planId: "${activePlans[0].id}" } with x-tenant-id: ${tenantSlug}.`
+    nextAction = 'Verify a complete payment and settlement before opening sales.'
   }
-
-  const ready = providersConfigured && connectReady && activePlans.length > 0
+  const ready = providersConfigured && connectReady && activePlans.length > 0 && webhookConfigured
 
   return {
     ok: true,

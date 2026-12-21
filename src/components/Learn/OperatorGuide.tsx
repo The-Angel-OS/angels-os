@@ -25,6 +25,14 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Read the daily briefing',steps:[
+    <>Open Overview for your personal activity. Managers can review drafts, supplier settings and tiers. Platform administrators also see decisions, errors, usage and health checks.</>,
+    <>Use Last 7 days in the attachment picker or media library. Open My recent to filter by channel and Eastern upload date.</>,
+  ],href:{label:'Overview',url:'/dashboard'}},
+  {q:'Copy one signed image to another portal',steps:[
+    <>In My Nimue choose a signed JPEG, PNG or WebP up to 12 MiB and a second portal you control. Review the destination before copying. Older files with no verified creator remain in review.</>,
+    <>A copy may expose location metadata by direct link. The original stays in place. Check transfer again to archive an unchanged feed entry. Both library files remain. Camera Sync keeps its destination.</>,
+  ],href:{label:'My Nimue',url:'/dashboard/my-nimue'}},
   { q: 'Organize Camera Sync in My Nimue', steps: [
     <>In a compatible Nimue build choose one portal you own in Camera Sync. Use My Nimue, review Photos, Receipts and Screenshots, and enable sync. A new destination starts with new photos. Updating the same portal keeps your checkpoint.</>,
     <>Open My Nimue in the dashboard for feed links and a suitcase inventory. Legacy uploads may require ownership review. Downloading the inventory never moves files. Use the existing Leo chat to review counts.</>,
