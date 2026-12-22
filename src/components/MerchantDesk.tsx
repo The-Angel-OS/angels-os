@@ -1,6 +1,6 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { validPolicy, type Policy } from './merchantPlan'
+import { previewFreight, validPolicy, type Policy } from './merchantPlan'
 const usd = (n: number) => (n < 0 ? '−$' : '$') + (Math.abs(n) / 100).toFixed(2)
 const input = {
   background: '#15303a',
@@ -341,34 +341,11 @@ export function MerchantDesk({
                       One shirt at {usd(b.amount)} ·{' '}
                       {new Date(data.delivery.checked).toLocaleTimeString()}
                     </p>
-                    <table style={{ width: '100%', fontSize: 14, textAlign: 'right' }}>
-                      <thead>
-                        <tr>
-                          <th style={{ textAlign: 'left' }}>Service</th>
-                          <th>Shipping</th>
-                          <th>Left before tax</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.delivery.options.map((rate) => {
-                          const left = b.left + b.shipping - rate.cents
-                          return (
-                            <tr key={rate.id}>
-                              <th style={{ textAlign: 'left' }}>{rate.label}</th>
-                              <td>{usd(rate.cents)}</td>
-                              <td>
-                                {usd(left)}
-                                {left < b.terms.target ? ' · below target' : ''}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                    <p>
-                      Sample rates only. The proposal still budgets {usd(b.shipping)} for shipping.
-                      No delivery selected.
-                    </p>
+                    <FreightPreview
+                      key={[b.id, b.proposal, data.delivery.code, data.delivery.checked].join(':')}
+                      basket={b}
+                      delivery={data.delivery}
+                    />
                   </section>
                 )}
             </details>
@@ -417,5 +394,96 @@ export function MerchantDesk({
         </>
       )}
     </section>
+  )
+}
+
+const journey = [
+  ['Awaiting approval', 'Check the variant and delivery address before release.'],
+  ['In production', 'The printer is preparing the shirt. Tracking is still pending.'],
+  ['Shipped', 'Sample tracking reference DEMO-001. Check for a carrier scan.'],
+  ['Delivered', 'Confirm receipt or investigate a missing delivery.'],
+] as const
+
+function FreightPreview({
+  basket,
+  delivery,
+}: {
+  basket: Basket
+  delivery: NonNullable<Result['delivery']>
+}) {
+  const [mode, change] = useState('included')
+  const [limit, update] = useState('5.00')
+  const [step, move] = useState(0)
+  const valid = /^\d{1,5}(?:\.\d{1,2})?$/.test(limit)
+  const cap = mode === 'included' ? null : mode === 'buyer' ? 0 : Math.round(Number(limit) * 100)
+  return (
+    <>
+      <label>
+        Shipping policy · preview only
+        <select
+          style={{ ...input, display: 'block', width: '100%' }}
+          value={mode}
+          onChange={(e) => change(e.target.value)}
+        >
+          <option value="included">Shop pays all shipping</option>
+          <option value="buyer">Buyer pays all shipping</option>
+          <option value="split">Shop pays up to a limit</option>
+        </select>
+      </label>
+      {mode === 'split' && (
+        <label>
+          Shop limit in USD
+          <input
+            style={input}
+            inputMode="decimal"
+            value={limit}
+            onChange={(e) => update(e.target.value)}
+            aria-invalid={!valid}
+          />
+        </label>
+      )}
+      {mode === 'split' && !valid ? (
+        <p role="alert">Enter a dollar amount from 0 to 99999.99.</p>
+      ) : (
+        <div aria-live="polite">
+          {delivery.options.map((rate) => {
+            const plan = previewFreight(basket.terms, basket.cost, basket.amount, rate.cents, cap)
+            if (!plan) return <p key={rate.id}>Check the price and shipping amounts.</p>
+            return (
+              <div key={rate.id} style={{ borderBottom: '1px solid #557d85', padding: '10px 0' }}>
+                <strong>
+                  {rate.label} · {usd(rate.cents)}
+                </strong>
+                <div>
+                  Shop covers {usd(plan.seller)} · Buyer adds {usd(plan.buyer)}
+                </div>
+                <div>
+                  Buyer total {usd(plan.total)} · Shop keeps {usd(plan.left)}
+                  {plan.meets ? '' : ' · below target'}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <p>
+        Before tax, including estimated fees. Nothing is saved or charged. The draft still budgets{' '}
+        {usd(basket.shipping)} for shipping.
+      </p>
+      <details>
+        <summary>Rehearse tracking · simulated order</summary>
+        <p aria-live="polite">
+          <strong>
+            {step + 1} / {journey.length} · {journey[step]![0]}
+          </strong>
+          <br />
+          {journey[step]![1]}
+        </p>
+        <button type="button" style={input} onClick={() => move((step + 1) % journey.length)}>
+          {step === journey.length - 1 ? 'Restart simulation' : 'Next simulated event'}
+        </button>
+        <p>Example events only. No supplier or carrier is contacted.</p>
+      </details>
+    </>
   )
 }

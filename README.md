@@ -137,3 +137,5 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 [Guardian 36 — Price approval, buyer preview and commerce activity](docs/guardian-phase-thirty-six.md)
 
 [Guardian 37 — Compare shipping without placing an order](docs/guardian-phase-thirty-seven.md)
+
+[Phase 38 — compare shipping policies and rehearse tracking](docs/guardian-phase-thirty-eight.md)

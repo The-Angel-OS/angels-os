@@ -100,11 +100,12 @@ describe('sequence tick — the things that must not happen', () => {
     expect(updateArg(req).data).toMatchObject({ status: 'stopped', stoppedReason: 'unsubscribed' })
   })
 
-  it('stops when the sequence has been switched off mid-flight', async () => {
+  it('leaves a paused enrollment intact for resumption', async () => {
     const req = makeReq([enrolment({ sequence: { ...SEQUENCE, isActive: false } })])
-    await sequenceTickHandler(req)
+    const response = await sequenceTickHandler(req)
+    await expect(response.json()).resolves.toMatchObject({ skippedPaused: 1 })
     expect(mockSendEmail).not.toHaveBeenCalled()
-    expect(updateArg(req).data.status).toBe('completed')
+    expect((req as { payload: { update: unknown } }).payload.update).not.toHaveBeenCalled()
   })
 
   it('backs off an hour on a transient failure rather than hammering the provider', async () => {
