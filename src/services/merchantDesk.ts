@@ -1,3 +1,4 @@
+import { compareRemote, quoteDestination, destination, reconcileSQL } from './checkoutReview'
 import { draftBasket, basketKey } from './draftRehearsal'
 import { sandboxCycle } from './sandboxCycle'
 import type { PayloadHandler } from 'payload'
@@ -33,7 +34,9 @@ export const merchantDesk: PayloadHandler = async (req) => {
     const body: any = req.data ?? (await (req as Request).json().catch(() => null))
     if (
       !body ||
-      !['load', 'save', 'confirm', 'rehearse'].includes(body.action) ||
+      !['load', 'save', 'confirm', 'rehearse', 'approve', 'quote', 'reconcile'].includes(
+        body.action,
+      ) ||
       typeof body.question !== 'string' ||
       body.question.length > 120
     )
@@ -77,7 +80,8 @@ export const merchantDesk: PayloadHandler = async (req) => {
       body.space === undefined &&
       body.channel === undefined &&
       intent.kind === 'view'
-    if (body.action === 'rehearse' && !sandboxAllowed) return fail(403)
+    if ((body.action === 'rehearse' || body.action === 'reconcile') && !sandboxAllowed)
+      return fail(403)
     const read = async () =>
       (
         await conn.query(
@@ -161,8 +165,33 @@ export const merchantDesk: PayloadHandler = async (req) => {
       confirm = undefined
     }
     const baskets = []
+    const approvals =
+      intent.kind === 'view'
+        ? (
+            await conn.query(
+              'select product_id,proposal from angel_journal.price_reviews where tenant_id=$1',
+              [site],
+            )
+          ).rows
+        : []
+    if (intent.kind === 'view') {
+      const audit = (await conn.query(reconcileSQL, [site]).catch(() => null))?.rows[0]
+      lines.push(
+        audit
+          ? 'Printify · 90 days · ' +
+              audit.total +
+              ' local lines · ' +
+              audit.unlinked +
+              ' missing links · ' +
+              audit.untracked +
+              ' shipped without tracking · ' +
+              audit.conflicts +
+              ' duplicate supplier references. Dispatch disabled.'
+          : 'Local order reconciliation unavailable.',
+      )
+    }
     if (!confirm) {
-      const catalog = await merchantCards(req.payload, site).catch(() => null)
+      const catalog = await merchantCards(req.payload, site, 1, true).catch(() => null)
       if (!catalog) lines.push('Supplier checks unavailable. Connect Printify or retry.')
       for (const [index, q] of (catalog?.quotes ?? []).entries()) {
         const productId = catalog?.productIds[index]
@@ -173,8 +202,19 @@ export const merchantDesk: PayloadHandler = async (req) => {
           continue
         }
         const basket = draftBasket(Number(productId), q, policy)
-        if (basket && intent.kind === 'view')
-          baskets.push({ ...basket, key: sandboxAllowed ? basketKey(site, basket) : undefined })
+        if (basket && intent.kind === 'view') {
+          const proposal = basketKey(
+            site,
+            basket,
+            'review-' + revision + ':' + (catalog?.draftBindings?.[index] ?? ''),
+          )
+          baskets.push({
+            ...basket,
+            proposal,
+            approved: approvals.some((r) => r.product_id === basket.id && r.proposal === proposal),
+            key: sandboxAllowed ? basketKey(site, basket) : undefined,
+          })
+        }
         const price = intent.amount ?? q.price,
           ship = Math.max(...q.usRates)
         const calc = policy ? priceCheck(policy, q.cost, ship, price) : null
@@ -206,6 +246,43 @@ export const merchantDesk: PayloadHandler = async (req) => {
           ),
       )
     }
+    if (body.action === 'approve' || body.action === 'quote') {
+      const item = baskets.find((b) => b.id === body.product && b.proposal === body.proposal)
+      if (!item) return fail(409)
+      if (body.action === 'approve') {
+        if (body.reviewed !== true) return fail(400)
+        const result = await conn.query(
+          `insert into angel_journal.price_reviews(tenant_id,product_id,proposal,cents,reviewer)
+        select tenant_id,id,$3,$4,$5 from products where tenant_id=$1 and id=$2 and deleted_at is null and _status='draft' and price_in_u_s_d=$6
+        on conflict(tenant_id,product_id) do update set proposal=excluded.proposal,cents=excluded.cents,reviewer=excluded.reviewer,reviewed_at=now() returning product_id`,
+          [site, item.id, item.proposal, item.amount, owner, item.current],
+        )
+        if (!result.rows.length) return fail(409)
+        item.approved = true
+        message = 'Reviewed ' + usd(item.amount) + ' for #' + item.id + '. Draft price unchanged.'
+      } else {
+        const code = destination(body.destination)
+        if (!code) return fail(400)
+        const cents = await quoteDestination(req.payload, site, item.id, code).catch(() => null)
+        message =
+          '#' +
+          item.id +
+          ' · ' +
+          (code === 'dc' ? 'Washington DC 20500' : 'New York NY 10018') +
+          ' · ' +
+          (cents === null
+            ? 'Destination quote unavailable. Catalog estimate only.'
+            : 'Standard shipping ' +
+              usd(cents) +
+              ' · ' +
+              usd(item.left + item.shipping - cents) +
+              ' left before taxes at trial price.')
+      }
+    }
+    if (body.action === 'reconcile')
+      message = await compareRemote(req.payload, site).catch(
+        () => 'Order review unavailable. Check Printify orders.read access.',
+      )
     if (body.action === 'rehearse') {
       const item = baskets.find((b) => b.id === body.product && b.key && b.key === body.key)
       if (!item?.key) return fail(409)

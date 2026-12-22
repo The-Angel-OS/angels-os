@@ -29,6 +29,7 @@ export function priceCheck(p: Policy, cost: number, shipping: number, price: num
 }
 export function merchantIntent(raw: string) {
   const text = raw.trim().replace(/[?!.]$/, '')
+  if (/^propose (?:draft )?prices$/i.test(text)) return { kind: 'view' }
   if (/^show (?:my )?(?:merchant desk|pricing policy|product drafts|media categories)$/i.test(text))
     return { kind: 'view' }
   const cat = /^set category #?([1-9]\d{0,8}) to (posts|products|media|shared)$/i.exec(text)

@@ -611,6 +611,15 @@ export const podPrintifyConnectHandler: PayloadHandler = async (req) => {
     )
   }
 
+  if(body.replace===true){
+    const current=await getConnectedPODCredentials(req.payload,tenantId,'printify')
+    if(current?.provider!=='printify'||!current.shopId||String(current.shopId)!==check.shopId||preferredShopId!==check.shopId)
+      return Response.json({error:'Reload and check the connected shop.'},{status:409})
+    try{
+      const {readOrderRefs,fetchPrintifyProducts:catalog}=await import('@/lib/fulfillment/providers/printify')
+      await Promise.all([readOrderRefs(apiToken,check.shopId),catalog(apiToken,check.shopId,10,1)])
+    }catch{return Response.json({error:'Replacement requires product and order reads. Original token retained.'},{status:400})}
+  }
   await saveConnectedPrintifyAccount(req.payload, tenantId, {
     apiToken,
     shopId: check.shopId,

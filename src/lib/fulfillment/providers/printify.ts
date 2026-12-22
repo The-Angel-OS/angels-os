@@ -220,6 +220,12 @@ export async function fetchPrintifyShippingRates(
   return options
 }
 
+// Read only one page, return references and status only. Never log the supplier response.
+export async function readOrderRefs(token:string,shop:string){
+ const result=await printifyFetch<{data?:{id?:string;status?:string}[],last_page?:number,total?:number}>(token,'/shops/'+encodeURIComponent(shop)+'/orders.json?limit=50&page=1')
+ if(!result.ok||!Array.isArray(result.data?.data))throw Error('Order reading unavailable')
+ return {refs:result.data.data.map(o=>({id:String(o.id||''),status:String(o.status||'')})),partial:Number(result.data.last_page)>1||Number(result.data.total)>result.data.data.length}
+}
 export async function submitPrintifyOrder(
   apiToken: string,
   shopId: string,
