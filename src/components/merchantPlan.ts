@@ -42,3 +42,20 @@ export function merchantIntent(raw: string) {
     return { kind: 'preview', id: Number(quote[1]), amount: Math.round(Number(quote[2]) * 100) }
   return null
 }
+
+// Local rehearsal only. Apply the percentage fee to the full buyer total once.
+export function previewFreight(
+  policy: Policy,
+  cost: number,
+  price: number,
+  freight: number,
+  cap: number | null,
+) {
+  if (![price, freight, cap ?? 0].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 99999999))
+    return null
+  const seller = cap === null ? freight : Math.min(cap, freight)
+  const buyer = freight - seller
+  const total = price + buyer
+  const check = priceCheck(policy, cost, freight, total)
+  return check && { seller, buyer, total, left: check.left, meets: check.meets }
+}

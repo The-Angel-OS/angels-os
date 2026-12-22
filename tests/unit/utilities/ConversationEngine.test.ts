@@ -9,6 +9,12 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// A developer's configured gateway must never turn this unit test into a live AI call.
+vi.mock('@/utilities/ai-gateway', async (original) => ({
+  ...(await original<typeof import('@/utilities/ai-gateway')>()),
+  isGatewayAvailable: () => false,
+}))
+
 // Mock Anthropic SDK to prevent import-time initialization
 vi.mock('@anthropic-ai/sdk', () => ({
   default: vi.fn().mockImplementation(() => ({

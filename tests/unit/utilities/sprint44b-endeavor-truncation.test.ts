@@ -9,6 +9,10 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 
+// Tool metadata does not require booting Payload or registering the MCP plugin.
+vi.mock('@/payload.config', () => ({ default: {} }))
+vi.mock('@payload-config', () => ({ default: {} }))
+
 // Mock heavy dependencies that pull in Stripe/Payload config
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),

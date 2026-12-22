@@ -50,6 +50,7 @@ jobs:
           tests/unit/phaseThirtyFive.test.ts
           tests/unit/phaseThirtySix.test.ts
           tests/unit/phaseThirtySeven.test.ts
+          tests/unit/phaseThirtyEight.test.ts
           tests/unit/primerPanel.test.tsx
           tests/unit/photoDay.test.ts
           tests/unit/dailyJournal.test.ts
@@ -96,6 +97,15 @@ jobs:
           tests/unit/endpoints/youtubeTitlePreservation.test.ts
           tests/unit/publicCredit.test.ts
           tests/unit/leoRouting.test.ts
+      - name: Check publishing, scheduling and Leo with the standard test environment
+        run: >-
+          pnpm exec vitest run --config vitest.config.mts --maxWorkers=2 --minWorkers=1 --testTimeout=150000
+          tests/unit/endpoints/youtube-poll.test.ts
+          tests/unit/endpoints/sequence-tick.test.ts
+          tests/unit/scripts/pageLayoutStatus.test.ts
+          tests/unit/utilities/ConversationEngine.test.ts
+          tests/unit/utilities/sprint6-commerce.test.ts
+          tests/unit/utilities/sprint44b-endeavor-truncation.test.ts
       - name: Build Core without production secrets or migrations
         env:
           PAYLOAD_SECRET: ci_only_disposable_build_secret_00000000000000

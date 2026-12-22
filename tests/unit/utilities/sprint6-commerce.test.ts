@@ -14,6 +14,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Tool metadata does not require booting Payload or registering the MCP plugin.
+vi.mock('@/payload.config', () => ({ default: {} }))
+vi.mock('@payload-config', () => ({ default: {} }))
+
 // ---------------------------------------------------------------------------
 // 1. Stripe Connect Fee Calculation
 // ---------------------------------------------------------------------------

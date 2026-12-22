@@ -39,7 +39,9 @@ if (ep200Post.docs[0]) {
   await payload.update({
     collection: 'posts',
     id: ep200Post.docs[0].id,
+    draft: ep200Post.docs[0]._status !== 'published',
     data: {
+      _status: ep200Post.docs[0]._status ?? 'draft',
       title: 'EP 200 — J200: Welcome to the Old World',
       layout: [
         {
@@ -100,7 +102,9 @@ if (ep199Post.docs[0]) {
   await payload.update({
     collection: 'posts',
     id: ep199Post.docs[0].id,
+    draft: ep199Post.docs[0]._status !== 'published',
     data: {
+      _status: ep199Post.docs[0]._status ?? 'draft',
       title: 'EP 199 — The GREAT RESET Already Happened (Paris 1900)',
       layout: [
         {

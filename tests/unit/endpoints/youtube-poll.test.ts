@@ -16,7 +16,7 @@ const mockFeed = [
     thumbnailUrl: 'https://img.youtube.com/vi/abc123/maxresdefault.jpg',
     description: 'First episode of our Soul Quest series.',
     channelName: 'Clearwater Cruisin',
-    channelId: 'UCtest123',
+    channelId: 'UCtest123000000000000000',
   },
   {
     videoId: 'def456',
@@ -26,13 +26,13 @@ const mockFeed = [
     thumbnailUrl: 'https://img.youtube.com/vi/def456/maxresdefault.jpg',
     description: 'At the dog park sharing love.',
     channelName: 'Clearwater Cruisin',
-    channelId: 'UCtest123',
+    channelId: 'UCtest123000000000000000',
   },
 ]
 
-vi.mock('@/utilities/youtubeMetadata', () => ({
-  fetchYouTubeChannelFeed: vi.fn().mockResolvedValue([]),
-}))
+vi.mock('@/lib/youtube/publicUploads', () => ({ publicUploads: vi.fn() }))
+vi.mock('@/lib/youtube/thumbnailEnhancer', () => ({ enhanceSingleVideoThumbnail: vi.fn().mockResolvedValue({}) }))
+vi.mock('@/services/SettingService', () => ({ getJsonSetting: vi.fn().mockResolvedValue(null) }))
 
 vi.mock('@/utilities/resolveConnector', () => ({
   findAllConnectors: vi.fn().mockResolvedValue([]),
@@ -47,13 +47,10 @@ vi.mock('@/utilities/logError', () => ({
   logCaughtError: vi.fn(),
 }))
 
-vi.mock('@/utilities/lexicalHelpers', () => ({
-  createLexicalContent: vi.fn((nodes: any[]) => ({ root: { children: nodes } })),
-  createHeadingNode: vi.fn((text: string, tag: string) => ({ type: 'heading', tag, children: [{ text }] })),
-  createParagraphNode: vi.fn((text: string) => ({ type: 'paragraph', children: [{ text }] })),
-}))
+vi.mock('@/utilities/youtubeTranscripts', () => ({ fetchYouTubeTranscript: vi.fn().mockResolvedValue(null) }))
+vi.mock('@/lib/youtube/youtubeOAuth', () => ({ pushYouTubeVideoDescription: vi.fn() }))
 
-import { fetchYouTubeChannelFeed } from '@/utilities/youtubeMetadata'
+import { publicUploads } from '@/lib/youtube/publicUploads'
 import { findAllConnectors } from '@/utilities/resolveConnector'
 import { markConnectorActive, markConnectorError } from '@/utilities/bridgeHelpers'
 
@@ -120,10 +117,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-1',
           tenantId: '1',
-          config: { channelId: 'UCtest123', limit: 10, status: 'published' },
+          config: { channelId: 'UCtest123000000000000000', limit: 10, status: 'published' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue(mockFeed)
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: mockFeed })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -133,7 +130,7 @@ describe('YouTube Poll Endpoint', () => {
       expect(body.connectors).toBe(1)
       expect(body.totalCreated).toBe(2)
       expect(body.totalSkipped).toBe(0)
-      expect(fetchYouTubeChannelFeed).toHaveBeenCalledWith('UCtest123', 10)
+      expect(publicUploads).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'UCtest123000000000000000', 10)
       expect(markConnectorActive).toHaveBeenCalledWith(expect.anything(), 'conn-1')
     })
 
@@ -142,16 +139,16 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-1',
           tenantId: '1',
-          config: { channelId: 'UCtest123', limit: 10 },
+          config: { channelId: 'UCtest123000000000000000', limit: 10 },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue(mockFeed)
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: mockFeed })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
       // Make the first video "already exist"
       req.payload.find.mockImplementation(async (args: any) => {
-        if (args.collection === 'posts' && args.where?.sourceUrl?.equals === mockFeed[0].sourceUrl) {
+        if (args.collection === 'posts' && args.where?.and?.[0]?.tenant?.equals === 1 && args.where?.and?.[1]?.or?.[0]?.sourceUrl?.equals === mockFeed[0].sourceUrl) {
           return { docs: [{ id: 99 }] }
         }
         return { docs: [] }
@@ -186,41 +183,41 @@ describe('YouTube Poll Endpoint', () => {
       )
     })
 
-    it('marks connector as error when RSS feed returns empty', async () => {
+    it('marks connector as error when public uploads are empty', async () => {
       vi.mocked(findAllConnectors).mockResolvedValue([
         {
           id: 'conn-empty',
           tenantId: '1',
-          config: { channelId: 'UCnonexistent' },
+          config: { channelId: 'UCnonexistent00000000000' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
       const res = await youtubePollHandler(req)
       const body = await res.json()
 
-      expect(body.results[0].error).toContain('No videos in RSS feed')
+      expect(body.results[0].error).toContain('No public uploads returned')
       expect(markConnectorError).toHaveBeenCalled()
     })
 
-    it('clamps limit to 1-15 range', async () => {
+    it('clamps limit to 1-50 range', async () => {
       vi.mocked(findAllConnectors).mockResolvedValue([
         {
           id: 'conn-limit',
           tenantId: '1',
-          config: { channelId: 'UCtest123', limit: 50 },
+          config: { channelId: 'UCtest123000000000000000', limit: 99 },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
       await youtubePollHandler(req)
 
       // Should be clamped to 15
-      expect(fetchYouTubeChannelFeed).toHaveBeenCalledWith('UCtest123', 15)
+      expect(publicUploads).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'UCtest123000000000000000', 50)
     })
 
     it('defaults status to "published" when not set', async () => {
@@ -228,10 +225,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-1',
           tenantId: '1',
-          config: { channelId: 'UCtest123' },
+          config: { channelId: 'UCtest123000000000000000' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([mockFeed[0]])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [mockFeed[0]] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -253,10 +250,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-draft',
           tenantId: '1',
-          config: { channelId: 'UCtest123', status: 'draft' },
+          config: { channelId: 'UCtest123000000000000000', status: 'draft' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([mockFeed[0]])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [mockFeed[0]] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -274,10 +271,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-1',
           tenantId: '42',
-          config: { channelId: 'UCtest123' },
+          config: { channelId: 'UCtest123000000000000000' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([mockFeed[0]])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [mockFeed[0]] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -295,10 +292,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-1',
           tenantId: '1',
-          config: { channelId: 'UCtest123' },
+          config: { channelId: 'UCtest123000000000000000' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([mockFeed[0]])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [mockFeed[0]] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -316,10 +313,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-throw',
           tenantId: '1',
-          config: { channelId: 'UCtest123' },
+          config: { channelId: 'UCtest123000000000000000' },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockRejectedValue(new Error('Network timeout'))
+      vi.mocked(publicUploads).mockRejectedValue(new Error('Network timeout'))
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()
@@ -339,10 +336,10 @@ describe('YouTube Poll Endpoint', () => {
         {
           id: 'conn-cat',
           tenantId: '1',
-          config: { channelId: 'UCtest123', categories: ['Ministry'] },
+          config: { channelId: 'UCtest123000000000000000', categories: ['Ministry'] },
         },
       ])
-      vi.mocked(fetchYouTubeChannelFeed).mockResolvedValue([mockFeed[0]])
+      vi.mocked(publicUploads).mockResolvedValue({ source: 'rss', entries: [mockFeed[0]] })
 
       const { youtubePollHandler } = await import('@/endpoints/youtube-poll')
       const req = makeReq()

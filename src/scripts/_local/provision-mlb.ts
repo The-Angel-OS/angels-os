@@ -213,8 +213,9 @@ if (existingAtlas.docs.length === 0) {
   await payload.update({
     collection: 'pages',
     id: existingAtlas.docs[0]!.id,
+    draft: existingAtlas.docs[0]!._status !== 'published',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: atlasPageData as any,
+    data: { ...atlasPageData, _status: existingAtlas.docs[0]!._status ?? 'draft' } as any,
     depth: 0,
     overrideAccess: true,
   })
@@ -448,8 +449,9 @@ for (const ep of sortedEpisodes) {
       await payload.update({
         collection: 'posts',
         id: existingPost.docs[0]!.id,
+        draft: existingPost.docs[0]!._status !== 'published',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data: postData as any,
+        data: { ...postData, _status: existingPost.docs[0]!._status ?? 'draft' } as any,
         depth: 0,
         overrideAccess: true,
       })
@@ -514,11 +516,15 @@ for (const ep of sortedEpisodes) {
 
   if (relatedIds.length > 0) {
     try {
+      const current = await payload.findByID({
+        collection: 'posts', id: postId, depth: 0, overrideAccess: true,
+      })
       await payload.update({
         collection: 'posts',
         id: postId,
+        draft: current._status !== 'published',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data: { relatedPosts: relatedIds } as any,
+        data: { relatedPosts: relatedIds, _status: current._status ?? 'draft' } as any,
         depth: 0,
         overrideAccess: true,
       })
