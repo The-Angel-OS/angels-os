@@ -343,3 +343,23 @@ it('keeps shipping changes local until an explicit save and isolates the next po
  fireEvent(window,new Event('nimue:portal'))
  expect(screen.queryByText('Save my preview preference')).toBeNull()
 })
+
+it('plans provider and venue minutes separately without reserving a slot', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  const props40 = { ...props, question: 'Plan an event' }
+  const view = render(<PrimerCard {...props40} channel="general" />)
+  expect(view.container.childElementCount).toBe(0)
+  view.rerender(<PrimerCard {...props40} />)
+  expect(screen.getByRole('status').textContent).toContain('90 minutes')
+  fireEvent.change(screen.getByLabelText('Setup (min)'), { target: { value: '30' } })
+  expect(screen.getByRole('status').textContent).toContain('105 minutes')
+  fireEvent.click(screen.getByText('Service'))
+  expect(screen.getByRole('status').textContent).toContain('60 minutes')
+  fireEvent.click(screen.getByText('Space'))
+  fireEvent.change(screen.getByLabelText('Cleanup (min)'), { target: { value: '-1' } })
+  expect(screen.getByRole('status').textContent).toContain('whole minutes')
+  view.rerender(<PrimerCard {...props40} question="Book this room now" />)
+  expect(view.container.childElementCount).toBe(0)
+  expect(fetcher).not.toHaveBeenCalled()
+})

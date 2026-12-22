@@ -114,3 +114,6 @@ describe('who may be the booking provider', () => {
     expect(await resolveBookingProvider(payload as never, 40)).toBe(21)
   })
 })
+
+// Pure scheduling rules must never initialize the CMS or a real database.
+vi.mock('@payload-config', () => ({ default: {} }))

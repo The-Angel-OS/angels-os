@@ -188,7 +188,7 @@ describe('Sprint D: Print-on-Demand (POD) Adapter', () => {
     expect(payload.line_items[0].print_areas.front).toBe('https://spacesangels.com/media/insignia.png')
   })
 
-  it('processes shop order POD fulfillment when design assets are present', async () => {
+  it('prepares artwork but keeps fulfillment pending without vendor confirmation', async () => {
     const orderUpdates: any[] = []
 
     const payload = {
@@ -231,8 +231,8 @@ describe('Sprint D: Print-on-Demand (POD) Adapter', () => {
     expect(result.packageCount).toBe(1)
     expect(result.vendorPackages[0].items[0].designs).toHaveLength(1)
 
-    // Verify fulfillment was updated to in_production
+    // Artwork alone cannot establish that a vendor accepted the order.
     expect(orderUpdates).toHaveLength(1)
-    expect(orderUpdates[0].fulfillment[0].fulfillmentStatus).toBe('in_production')
+    expect(orderUpdates[0].fulfillment[0].fulfillmentStatus).toBe('pending_match')
   })
 })
