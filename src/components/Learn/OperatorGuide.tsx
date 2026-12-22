@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I edit a daily journal with Leo?',steps:[
+    'In your private Leo conversation ask "Show my journal for yesterday." Select Show my photos and pick a few frames.',
+    'In Edit request, try "Move photo 2 to 1" or "Add stop The pier". Apply edit changes your preview. You can edit the title and introduction directly.',
+    'Choose an optional public portal video or paste a YouTube link. Create draft saves the preview. Refine as a new draft preserves the original.',
+  ]},
   {q:'How do I turn yesterday into a photo draft?',steps:[
     'In your sync portal, ask your private Leo conversation "Leo, show me yesterday." Check the date and select Show my photos.',
     'Browse eight at a time. Select up to 20 photos across pages. Added marks a device import. Synced marks a server timestamp when device timing is missing.',

@@ -72,3 +72,66 @@ it('builds a draft only after selection and explicit confirmation', async () => 
   await screen.findByText(/Review draft #23/)
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({ action: 'draft', ids: [12] })
 })
+
+it('previews a local journal edit without posting activity or changing a saved draft', async () => {
+  const item = { clock: 'taken', time: '08:30', image: 'data:image/jpeg;base64,YQ==' }
+  const card = {
+    version: 1,
+    kind: 'photo-day',
+    items: [
+      { ...item, id: 12 },
+      { ...item, id: 15 },
+    ],
+    total: 2,
+    canDraft: true,
+    summary: { periods: [2, 0, 0], activity: 9, videos: [] },
+  }
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => card })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ draft: 25 }) })
+  vi.stubGlobal('fetch', fetcher)
+  render(<PrimerCard {...props} question="Leo, show my journal for today" />)
+  fireEvent.click(screen.getByText('Show my photos'))
+  fireEvent.click(await screen.findByLabelText('Photo 12 at 08:30'))
+  fireEvent.click(screen.getByLabelText('Photo 15 at 08:30'))
+  for (const text of ['Move photo 2 to 1', 'Title it The Pier', 'Replace intro with Dawn.']) {
+    fireEvent.change(screen.getByLabelText('Edit request'), { target: { value: text } })
+    fireEvent.click(screen.getByText('Apply edit'))
+  }
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByText('Create draft with 2 photos'))
+  await screen.findByText(/Review draft #25/)
+  const body = JSON.parse(fetcher.mock.calls[1][1].body)
+  expect(body.journal).toEqual({
+    order: [15, 12],
+    story: { title: 'The Pier', intro: 'Dawn.', stops: [], video: '' },
+  })
+  expect(body).not.toHaveProperty('summary')
+  fireEvent.click(screen.getByText('Refine as a new draft'))
+  expect(screen.getByText('Create new draft with 2 photos')).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('shows public portal videos even without a photo selection', async () => {
+  const card = {
+    kind: 'photo-day',
+    version: 1,
+    canDraft: false,
+    total: 0,
+    items: [],
+    summary: {
+      periods: [0, 0, 0],
+      activity: 0,
+      videos: [{ id: 'abcdefghijk', title: 'The pier' }],
+    },
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => card }))
+  render(<PrimerCard {...props} question="Show my journal for today" />)
+  fireEvent.click(screen.getByText('Show my photos'))
+  fireEvent.click(await screen.findByText('Portal videos · 1'))
+  expect(screen.getByRole('link').getAttribute('href')).toBe(
+    'https://www.youtube.com/watch?v=abcdefghijk',
+  )
+  expect(screen.queryByText(/Create draft/)).toBeNull()
+})

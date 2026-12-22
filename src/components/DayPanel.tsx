@@ -1,6 +1,8 @@
 'use client'
 import { useRef, useState, useEffect } from 'react'
-import { decodeDay, localDay, type DayPage } from './photoDay'
+import { blankStory, readStory, readSummary, type DaySummary } from './journal'
+import { DayTimeline, StoryEditor } from './StoryEditor'
+import { decodeDay, localDay, type DayPage, type Moment } from './photoDay'
 type Props = {
   intent: string
   space: string
@@ -23,6 +25,21 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
   const [page, setPage] = useState(0)
   const [data, show] = useState<DayPage | null>(null)
   const [ids, choose] = useState<number[]>([])
+  const [summary, setSummary] = useState<DaySummary | null>(null)
+  const [story, change] = useState(blankStory)
+  const [selection, remember] = useState<Record<number, Moment & { position: number }>>({})
+  const [custom, arrange] = useState(false)
+  const [editing, edit] = useState(true)
+  function toggle(m: Moment, position: number) {
+    if (ids.includes(m.id)) {
+      choose(ids.filter((id) => id !== m.id))
+      return
+    }
+    const all = { ...selection, [m.id]: { ...m, position } }
+    remember(all)
+    const order = [...ids, m.id]
+    choose(custom ? order : order.sort((a, b) => all[a].position - all[b].position))
+  }
   const [notice, say] = useState('')
   const [postId, created] = useState(0)
   const [busy, wait] = useState(false)
@@ -38,6 +55,11 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
     choose([])
     say('')
     created(0)
+    setSummary(null)
+    change(blankStory())
+    remember({})
+    arrange(false)
+    edit(true)
   }
   useEffect(() => {
     const events = ['nimue:portal', 'storage', 'pagehide']
@@ -50,7 +72,7 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
     }
   }, [])
   async function run(next: number, save = false) {
-    if (request.current || !date) return
+    if (request.current || !date || (save && !readStory(story))) return
     const jwt = token?.()
     if (
       (token && (!jwt || !/^https:\/\/([a-z0-9-]+\.)?spacesangels\.com$/.test(origin))) ||
@@ -82,7 +104,9 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
           date,
           zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           page: next,
-          ...(save ? { action: 'draft', ids } : { action: 'view' }),
+          ...(save
+            ? { action: 'draft', ids, journal: { story: readStory(story), order: ids } }
+            : { action: 'view', journal: true }),
         }),
       })
       if (!res.ok) throw Error()
@@ -91,17 +115,15 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
       if (save) {
         if (!Number.isSafeInteger(result?.draft) || result.draft < 1) throw Error()
         created(result.draft)
-        show(null)
-        choose([])
+        edit(false)
       } else {
+        setSummary(readSummary(result.summary))
         show(decodeDay(result))
         setPage(next)
       }
     } catch {
       if (!abort.signal.aborted) {
-        show(null)
-        choose([])
-        setPage(0)
+        clear()
         say(
           save
             ? 'Draft unconfirmed. Check Posts before trying again.'
@@ -131,8 +153,9 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
         borderTop: '1px solid #49736d',
       }}
     >
+      <strong style={{ color: '#99edda', fontSize: 17 }}>Daily journal</strong>
       <div style={row}>
-        {!postId && (
+        {editing && (
           <>
             <input
               aria-label="Photo date"
@@ -179,12 +202,18 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
           </>
         )}
       </div>
-      {data && (
+      {!editing && (
+        <button type="button" style={control} onClick={() => edit(true)}>
+          Refine as a new draft
+        </button>
+      )}
+      {editing && data && (
         <>
+          {summary && <DayTimeline summary={summary} />}
           <p style={{ margin: '8px 0' }}>
             {data.total
               ? data.total + ' synced · local time · ' + ids.length + ' selected'
-              : 'No eligible photos for this date. Try another day.'}
+              : 'No eligible photos for this date.'}
           </p>
           <div
             style={{
@@ -193,7 +222,7 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
               gap: 8,
             }}
           >
-            {data.items.map((m) => {
+            {data.items.map((m, i) => {
               const on = ids.includes(m.id)
               return (
                 <button
@@ -208,7 +237,7 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
                     border: on ? '2px solid #8de6c1' : '2px solid transparent',
                     background: on ? '#235e59' : '#162f3e',
                   }}
-                  onClick={() => choose(on ? ids.filter((id) => id !== m.id) : [...ids, m.id])}
+                  onClick={() => toggle(m, page * 8 + i)}
                 >
                   {m.image ? (
                     <img
@@ -233,6 +262,19 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
               )
             })}
           </div>
+          {ids.length > 0 && data.canDraft && (
+            <StoryEditor
+              story={story}
+              change={change}
+              photos={ids.map((id) => selection[id])}
+              order={(next) => {
+                arrange(true)
+                choose(next)
+              }}
+              summary={summary}
+              busy={busy}
+            />
+          )}
           <div style={{ ...row, marginTop: 8 }}>
             {page > 0 && (
               <button type="button" disabled={busy} style={control} onClick={() => run(page - 1)}>
@@ -244,16 +286,22 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
                 Later
               </button>
             )}
-            {ids.length > 0 && (
-              <button type="button" disabled={busy} style={control} onClick={() => run(page, true)}>
-                Create draft with {ids.length} {ids.length === 1 ? 'photo' : 'photos'}
+            {ids.length > 0 && data.canDraft && (
+              <button
+                type="button"
+                disabled={busy || !readStory(story)}
+                style={control}
+                onClick={() => run(page, true)}
+              >
+                {postId ? 'Create new draft with' : 'Create draft with'} {ids.length}{' '}
+                {ids.length === 1 ? 'photo' : 'photos'}
               </button>
             )}
           </div>
           {data.total > 0 && (
             <small>
               {data.canDraft
-                ? 'Select up to 20. The draft uses full photos in time order. Nothing is published.'
+                ? 'Select up to 20. The draft uses full photos in preview order. Nothing is published.'
                 : 'View only · drafting requires creator access.'}
             </small>
           )}

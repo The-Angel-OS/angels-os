@@ -1,3 +1,5 @@
+import { readStory, blankStory } from '@/components/journal'
+import { journalLayout, summaryForDay } from './daySummary'
 import type { Payload, PayloadHandler } from 'payload'
 import { GetObjectCommand } from '@aws-sdk/client-s3'
 import sharp from 'sharp'
@@ -213,7 +215,17 @@ export const photoDay: PayloadHandler = async (req) => {
     if (action === 'draft') {
       const selected = selectPhotos(rows, ids)
       if (!selected) return fail(409)
-      const title = 'Photo journal · ' + date
+      const journal = body.journal as { story?: unknown; order?: unknown } | undefined
+      const story = journal === undefined ? blankStory() : readStory(journal?.story)
+      if (!story) return fail(400)
+      const order = journal === undefined ? selected.map((p) => p.id) : journal?.order
+      if (
+        !Array.isArray(order) ||
+        order.length !== selected.length ||
+        !selectPhotos(selected, order)
+      )
+        return fail(409)
+      const title = story.title || 'Photo journal · ' + date
       const post = await db.create({
         collection: 'posts',
         draft: true,
@@ -225,11 +237,15 @@ export const photoDay: PayloadHandler = async (req) => {
           slug: 'photo-day-' + date + '-' + crypto.randomUUID(),
           authors: [user],
           _status: 'draft',
-          layout: selected.map((p) => ({ blockType: 'mediaBlock', media: p.id })),
+          layout: journalLayout(story, order),
         } as never,
       })
       return Response.json({ draft: post.id }, { status: 201, headers })
     }
+    const summary =
+      body.journal === true
+        ? await summaryForDay(db, site, user, home, date, zone, rows)
+        : undefined
     const slice = rows.slice(page * 8, page * 8 + 8)
     const items = []
     for (let i = 0; i < slice.length; i += 2) {
@@ -242,7 +258,7 @@ export const photoDay: PayloadHandler = async (req) => {
       )
     }
     return Response.json(
-      { kind: 'photo-day', version: 1, items, total: rows.length, canDraft },
+      { kind: 'photo-day', version: 1, items, total: rows.length, canDraft, summary },
       { headers },
     )
   } catch {
