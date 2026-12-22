@@ -95,7 +95,7 @@ function seed() {
     rows: ['one', 'two'].map((id) => ({
       title: 'Tee',
       cents: 1411,
-      pod: { account: '1', externalProductId: id, variants: [{ externalVariantId: '42' }] },
+      pod: { account: '1', externalProductId: id, variants: [{ sku:'TEST-M',externalVariantId: '42' }] },
     })),
   })
   catalog.mockResolvedValue(
@@ -106,7 +106,7 @@ function seed() {
       printProviderId: 2,
       variants: [
         {
-          externalVariantId: '42',
+          sku:'TEST-M',externalVariantId: '42',
           currency: 'USD',
           costCents: 1129,
           retailPriceCents: 1411,

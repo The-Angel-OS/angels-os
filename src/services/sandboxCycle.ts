@@ -5,9 +5,12 @@ import { rehearsal } from './commerceRehearsal'
 export async function sandboxCycle(
   key: string,
   env: Record<string, string | undefined> = process.env,
+  cents = 2500,
 ) {
   if (!/^[a-zA-Z0-9-]{8,32}$/.test(key))
     throw Error('Supply a unique run ID. Reuse it for retries.')
+  if (!Number.isSafeInteger(cents) || cents < 100 || cents > 50000)
+    throw Error('Invalid rehearsal amount')
   const checks = rehearsal()
   if (checks.some((c) => !c.pass)) throw Error('Fixture checks failed')
   const status = await sandboxStatus(env)
@@ -28,7 +31,7 @@ export async function sandboxCycle(
     if (!res.ok) throw Error('Sandbox HTTP ' + res.status + '. Retry with the same run ID.')
     return res.json()
   }
-  const amount_money = { currency: 'USD', amount: 2500 }
+  const amount_money = { currency: 'USD', amount: cents }
   const location_id = env.SQUARE_SANDBOX_LOCATION_ID!.trim()
   const { payment } = await request('payments', {
     source_id: 'cnon:card-nonce-ok',
@@ -42,7 +45,7 @@ export async function sandboxCycle(
     !payment?.id ||
     payment.status !== 'COMPLETED' ||
     payment.location_id !== location_id ||
-    payment.amount_money?.amount !== 2500 ||
+    payment.amount_money?.amount !== cents ||
     payment.amount_money?.currency !== 'USD' ||
     payment.reference_id !== key
   )
@@ -54,10 +57,16 @@ export async function sandboxCycle(
     reason: 'Guardian sandbox rehearsal',
   })
   if (!refund?.id) throw Error('Missing sandbox refund')
-  const verified = (await request('refunds/' + encodeURIComponent(refund.id))).refund
+  const readRefund = async () => (await request('refunds/' + encodeURIComponent(refund.id))).refund
+  let verified = await readRefund()
+  for (let i = 0; i < 3 && verified?.status === 'PENDING'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    verified = await readRefund()
+  }
   if (
     verified?.payment_id !== payment.id ||
-    verified.amount_money?.amount !== 2500 ||
+    verified.id !== refund.id ||
+    verified.amount_money?.amount !== cents ||
     verified.amount_money?.currency !== 'USD'
   )
     throw Error('Sandbox refund mismatch')

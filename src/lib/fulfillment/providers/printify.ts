@@ -28,6 +28,7 @@ async function printifyFetch<T = Record<string, unknown>>(
 ): Promise<{ ok: boolean; status: number; data: T; errorText?: string }> {
   const res = await fetch(`${PRINTIFY_API_BASE}${path}`, {
     method: opts.method || 'GET',
+    cache:'no-store', redirect:'error',
     headers: {
       Authorization: `Bearer ${apiToken}`,
       'Content-Type': 'application/json',
@@ -146,7 +147,7 @@ export async function fetchPrintifyProducts(
           ...(Number.isSafeInteger(v.cost) && Number(v.cost)>0 ? { costCents: v.cost } : {}),
           retailPriceCents: Number(v.price || 0),
           currency: 'USD',
-          inStock: v.is_available !== false,
+          inStock: v.is_available === true && v.is_enabled === true,
         })),
       }
     })

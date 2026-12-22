@@ -1,3 +1,5 @@
+import { draftBasket, basketKey } from './draftRehearsal'
+import { sandboxCycle } from './sandboxCycle'
 import type { PayloadHandler } from 'payload'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
 import { pool } from './guardianTurn'
@@ -8,7 +10,7 @@ const saveSQL = `insert into angel_journal.pricing_policy(tenant_id,target,fixed
 select $1,$2,$3,$4,$5,$6 where $7::int=0 or exists(select 1 from angel_journal.pricing_policy where tenant_id=$1 and revision=$7)
 on conflict(tenant_id) do update set target=excluded.target,fixed=excluded.fixed,rate=excluded.rate,reserve=excluded.reserve,manager_id=excluded.manager_id,revision=pricing_policy.revision+1,updated_at=now()
 where pricing_policy.revision=$7 returning revision`
-const usd = (n: number) => '$' + (n / 100).toFixed(2)
+const usd = (n: number) => (n < 0 ? '−$' : '$') + (Math.abs(n) / 100).toFixed(2)
 export const merchantDesk: PayloadHandler = async (req) => {
   const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie, Origin' }
   const fail = (status: number) =>
@@ -31,7 +33,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
     const body: any = req.data ?? (await (req as Request).json().catch(() => null))
     if (
       !body ||
-      !['load', 'save', 'confirm'].includes(body.action) ||
+      !['load', 'save', 'confirm', 'rehearse'].includes(body.action) ||
       typeof body.question !== 'string' ||
       body.question.length > 120
     )
@@ -69,6 +71,13 @@ export const merchantDesk: PayloadHandler = async (req) => {
     )
       return fail(403)
     if (body.action !== 'load' && (owner !== body.owner || site !== body.site)) return fail(403)
+    const sandboxAllowed =
+      roles.includes('super_admin') &&
+      !native &&
+      body.space === undefined &&
+      body.channel === undefined &&
+      intent.kind === 'view'
+    if (body.action === 'rehearse' && !sandboxAllowed) return fail(403)
     const read = async () =>
       (
         await conn.query(
@@ -151,6 +160,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
       message = 'Portal targets saved. No product prices changed.'
       confirm = undefined
     }
+    const baskets = []
     if (!confirm) {
       const catalog = await merchantCards(req.payload, site).catch(() => null)
       if (!catalog) lines.push('Supplier checks unavailable. Connect Printify or retry.')
@@ -162,6 +172,9 @@ export const merchantDesk: PayloadHandler = async (req) => {
           lines.push(name + ' · ' + (q.issue || 'Check shipping'))
           continue
         }
+        const basket = draftBasket(Number(productId), q, policy)
+        if (basket && intent.kind === 'view')
+          baskets.push({ ...basket, key: sandboxAllowed ? basketKey(site, basket) : undefined })
         const price = intent.amount ?? q.price,
           ship = Math.max(...q.usRates)
         const calc = policy ? priceCheck(policy, q.cost, ship, price) : null
@@ -193,8 +206,25 @@ export const merchantDesk: PayloadHandler = async (req) => {
           ),
       )
     }
+    if (body.action === 'rehearse') {
+      const item = baskets.find((b) => b.id === body.product && b.key && b.key === body.key)
+      if (!item?.key) return fail(409)
+      const result = await sandboxCycle(item.key, process.env, item.amount)
+      message =
+        'Sandbox · #' +
+        item.id +
+        ' · ' +
+        usd(item.amount) +
+        ' · ' +
+        (result.providerVerified
+          ? 'Payment and full refund verified'
+          : result.status + ' · not verified') +
+        ' · ' +
+        result.fixtures +
+        ' simulated checks passed. No supplier order.'
+    }
     return Response.json(
-      { site, owner, policy: policy ?? null, lines, message, revision, confirm },
+      { site, owner, policy: policy ?? null, lines, message, revision, confirm, baskets },
       { headers },
     )
   } catch {

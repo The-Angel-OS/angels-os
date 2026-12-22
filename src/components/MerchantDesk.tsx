@@ -1,7 +1,7 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
 import { validPolicy, type Policy } from './merchantPlan'
-const usd = (n: number) => '$' + (n / 100).toFixed(2)
+const usd = (n: number) => (n < 0 ? '−$' : '$') + (Math.abs(n) / 100).toFixed(2)
 const input = {
   background: '#15303a',
   border: '1px solid #557d85',
@@ -19,7 +19,21 @@ type Props = {
   channel?: string
   user?: string
 }
+type Basket = {
+  id: number
+  title: string
+  current: number
+  cost: number
+  shipping: number
+  terms: Policy
+  amount: number
+  floor: number
+  left: number
+  example: boolean
+  key?: string
+}
 type Result = {
+  baskets?: Basket[]
   site: number
   owner: number
   policy: Policy | null
@@ -61,7 +75,11 @@ export function MerchantDesk({
       document.removeEventListener('visibilitychange', clear)
     }
   }, [])
-  async function run(action: 'load' | 'save' | 'confirm', policy?: Policy) {
+  async function run(
+    action: 'load' | 'save' | 'confirm' | 'rehearse',
+    policy?: Policy,
+    basket?: Basket,
+  ) {
     if (pending.current) return
     const jwt = token?.()
     if (
@@ -89,6 +107,8 @@ export function MerchantDesk({
         signal: abort.signal,
         body: JSON.stringify({
           action,
+          product: basket?.id,
+          key: basket?.key,
           question,
           space,
           channel,
@@ -162,6 +182,77 @@ export function MerchantDesk({
               Confirm {data.confirm}
             </button>
           )}
+          {data.baskets?.map((b) => (
+            <details
+              key={b.key || b.id}
+              style={{
+                border: '1px solid #557d85',
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 10,
+              }}
+            >
+              <summary style={{ cursor: 'pointer' }}>
+                Review checkout #{b.id} · {usd(b.amount)} · {usd(b.left)} left
+              </summary>
+              <p>
+                <strong>{b.title}</strong> × 1
+              </p>
+              <p>Printify variant and US shipping profile matched. Availability can change.</p>
+              <p>
+                Draft {usd(b.current)} · Minimum {usd(b.floor)} · Trial price {usd(b.amount)}
+              </p>
+              <p>
+                {b.example ? 'Example only · No saved targets' : 'Saved targets'} ·{' '}
+                {(b.terms.rate / 100).toFixed(2)}% + {usd(b.terms.fixed)} processing ·{' '}
+                {usd(b.terms.reserve)} reserve · {usd(b.terms.target)} target
+              </p>
+              <dl>
+                {[
+                  ['Trial subtotal', b.amount],
+                  ['Production', -b.cost],
+                  ['US shipping paid by shop', -b.shipping],
+                  [
+                    'Estimated processing',
+                    -b.terms.fixed - Math.round((b.amount * b.terms.rate) / 10000),
+                  ],
+                  ['Reserve', -b.terms.reserve],
+                  ['Left before taxes', b.left],
+                ].map(([label, n]) => (
+                  <div
+                    key={label}
+                    style={{ display: 'flex', gap: 12, justifyContent: 'space-between' }}
+                  >
+                    <dt>{label}</dt>
+                    <dd>
+                      {Number(n) < 0 ? '−' : ''}
+                      {usd(Math.abs(Number(n)))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p>
+                No price changes or supplier orders. Shipping uses the highest listed US first-item
+                rate.
+              </p>
+              {b.key && !token && !origin && (
+                <>
+                  <p>
+                    Square Sandbox uses a test card and refunds the full amount. Repeating this
+                    quote today rechecks the same test (UTC).
+                  </p>
+                  <button
+                    type="button"
+                    style={input}
+                    disabled={status === 'Checking…'}
+                    onClick={() => run('rehearse', undefined, b)}
+                  >
+                    Test {usd(b.amount)} and refund in Sandbox
+                  </button>
+                </>
+              )}
+            </details>
+          ))}
           {data.lines.map((line, i) => (
             <p key={i} style={{ margin: '8px 0', borderTop: '1px solid #34525b', paddingTop: 8 }}>
               {line}
