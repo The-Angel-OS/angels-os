@@ -98,7 +98,9 @@ export default async function MyNimue() {
         )
         .map((row) => Number(row.mediaId))
     : []
-  const items = inventory.rows.map(({ mediaId, uploadedAt, bytes, ownership, channels }) => ({
+  const pending=inventory.rows.filter(r=>r.ownership==='review').length
+ const capped=inventory.rows.length>5000
+ const items = inventory.rows.map(({ mediaId, uploadedAt, bytes, ownership, channels }) => ({
     mediaId,
     uploadedAt,
     bytes,
@@ -114,6 +116,13 @@ export default async function MyNimue() {
           Open a channel to review your feed. Shared media stays in the portal library.
         </p>
       </header>
+<section className="rounded-xl border bg-card p-5 space-y-2">
+ <h2 className="font-semibold">Sync and ownership</h2>
+ <p>{canRecord?'Selected sync portal. Check Camera Sync on your device for upload status.':'This portal is not your verified sync target. Check the destination in Nimue before recording.'}</p>
+ <p>{capped?'First 5,001 files only · ':''}{inventory.rows.length-pending} with your creator credit · {pending} missing creator credit · {portable.length} eligible for transfer</p>
+ {pending>0&&<p>Review missing credits in the suitcase below. {canRecord?'Open Journeys & verified videos, then Check older uploads for private previews. Acknowledging an upload leaves ownership unchanged.':'Return to the sync target for journal checks.'}</p>}
+ <a className="underline" href="#my-files">Inspect files</a>
+ </section>
       <div className="grid gap-3 sm:grid-cols-3">
         {channels.rows.map((c) => (
           <Link
@@ -132,6 +141,7 @@ export default async function MyNimue() {
         ))}
       </div>
       {canRecord&&<TripBook expectedOwner={owner} expectedSite={site.id}/>}
+      <div id="my-files" />
       <Suitcase site={site.id} space={home} items={JSON.parse(JSON.stringify(items))} />
       <Transfer site={site.id} files={portable} />
       <p className="text-sm">

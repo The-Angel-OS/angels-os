@@ -7,12 +7,15 @@ export const healthSQL = `with checks as (
  count(m.id) filter(where m.status='active' and m.role='member')::int ordinary,
  count(m.id) filter(where m.tenant_id is distinct from s.tenant_id)::int mismatched,
  count(m.id) filter(where m.status='active' and m.role='member' and (m.created_at at time zone 'UTC')::time >= time '03:00:00' and (m.created_at at time zone 'UTC')::time < time '03:05:00')::int scheduled,
+ count(m.id) filter(where m.status='active' and m.role='member' and (m.created_at at time zone 'UTC')::time >= time '03:00:00' and (m.created_at at time zone 'UTC')::time < time '03:05:00' and not exists(select 1 from tenant_memberships t where t.tenant_id=s.tenant_id and t.user_id=m.user_id and t.status='active'))::int missing,
+ count(m.id) filter(where m.status='active' and m.role='member' and (m.created_at at time zone 'UTC')::time >= time '03:00:00' and (m.created_at at time zone 'UTC')::time < time '03:05:00' and m.updated_at<>m.created_at)::int changed,
+ count(m.id) filter(where m.status='active' and m.role='member' and (m.created_at at time zone 'UTC')::time >= time '03:00:00' and (m.created_at at time zone 'UTC')::time < time '03:05:00' and (m.invited_by_id is not null or m.invitation_details_invitation_token is not null or m.invitation_details_invitation_email is not null or m.invitation_details_invitation_phone is not null or m.invitation_details_invitation_message is not null or m.invitation_details_invitation_name is not null))::int invited,
  count(m.id) filter(where m.status='active' and m.role='space_admin' and m.tenant_id=s.tenant_id and s.slug='my-nimue-'||s.tenant_id||'-'||m.user_id and s.visibility='private' and not s.is_main and not s.is_system)::int owners
  from spaces s left join space_memberships m on m.space_id=s.id
  where (s.visibility='private' or s.slug like 'my-nimue-%') and s.tenant_id=$1
  group by s.id
 )
-select kind,count(*)::int spaces,count(distinct tenant_id)::int portals,sum(members)::int members,sum(active)::int active,sum(ordinary)::int ordinary,sum(scheduled)::int scheduled,sum(mismatched)::int mismatched,
+select kind,count(*)::int spaces,count(distinct tenant_id)::int portals,sum(members)::int members,sum(active)::int active,sum(ordinary)::int ordinary,sum(scheduled)::int scheduled,sum(missing)::int missing,sum(changed)::int changed,sum(invited)::int invited,sum(mismatched)::int mismatched,
  count(*) filter(where kind='personal' and (owners<>1 or members<>1))::int conflicts from checks group by kind order by kind`
 export async function AccessHealth({ payload, site }: { payload: Payload; site: number }) {
   if (!Number.isSafeInteger(site) || site <= 0) return null
@@ -34,6 +37,26 @@ export async function AccessHealth({ payload, site }: { payload: Payload; site: 
         {sum('scheduled') > 0 && (
           <details>
             <summary>Review {sum('scheduled')} memberships created near onboarding</summary>
+            <p>
+              {sum('invited')} with invitation details · {sum('changed')} edited later ·{' '}
+              {sum('missing')} without an active portal membership. Counts may overlap.
+            </p>
+            <ul>
+              {rows
+                .filter((r) => r.scheduled)
+                .map((r) => (
+                  <li key={r.kind}>
+                    {r.kind === 'bus'
+                      ? 'AI Bus'
+                      : r.kind === 'personal'
+                        ? 'My Nimue'
+                        : r.kind === 'dm'
+                          ? 'Direct messages'
+                          : 'Other private spaces'}{' '}
+                    · {r.scheduled}
+                  </li>
+                ))}
+            </ul>
             <p>
               Active member grants created between 03:00 and 03:05 UTC across all dates. Timing
               alone cannot establish who intended access. Check the member list in Spaces before
