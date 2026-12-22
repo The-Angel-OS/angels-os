@@ -1,3 +1,4 @@
+import {MediaLabels} from '@/components/PortalReview'
 import { setRequestLocale } from 'next-intl/server'
 import { getPayload } from 'payload'
 import type { Where } from 'payload'
@@ -111,6 +112,8 @@ export default async function DashboardMediaPage({
   }))
 
   return (
+    <>
+    {tenantId&&<MediaLabels payload={payload} site={Number(tenantId)} files={initialDocs.map(f=>({id:f.id,filename:f.filename||'Untitled'}))}/>}
     <MediaLibraryClient
       initialDocs={initialDocs}
       initialTotalDocs={media.totalDocs}
@@ -120,5 +123,6 @@ export default async function DashboardMediaPage({
       pageSize={PAGE_SIZE}
       storageStats={storageStats}
     />
+    </>
   )
 }

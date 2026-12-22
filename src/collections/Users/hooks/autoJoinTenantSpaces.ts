@@ -91,6 +91,7 @@ export const autoJoinTenantSpaces: CollectionAfterChangeHook<User> = async ({
           }
           await payload.create({
             collection: 'space-memberships',
+            context:{guardianEnrollment:'account-join'},
             data: {
               user: doc.id as number,
               space: space.id as number,

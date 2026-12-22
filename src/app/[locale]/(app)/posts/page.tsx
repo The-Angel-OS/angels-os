@@ -1,3 +1,5 @@
+import {editorialSQL} from '@/services/portalReview'
+import {pool as portalPool} from '@/services/guardianTurn'
 import configPromise from '@payload-config'
 import { getPayload, type Where } from 'payload'
 import type { Metadata } from 'next'
@@ -87,15 +89,8 @@ export default async function PostsPage({ searchParams }: Props) {
     heroImage = tenantHeroImage(tenant, 'posts')
 
     if (tenant?.id != null) {
-      const allCats = await payload.find({
-        collection: 'categories',
-        where: { tenant: { equals: tenant.id } },
-        limit: 40,
-        depth: 0,
-        sort: 'title',
-        overrideAccess: true,
-      })
-      for (const doc of (allCats.docs || []) as Array<{
+      const allCats=await portalPool(payload).query(editorialSQL,[tenant.id])
+      for (const doc of (allCats.rows || []) as Array<{
         id: number | string
         title?: string | null
         slug?: string | null

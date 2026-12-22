@@ -432,3 +432,58 @@ it('scopes local timeline hours and avoids returning private event details', asy
   expect(hoursSQL).toContain('owner_id=$2 and day=$4')
   expect(hoursSQL).not.toContain('label')
 })
+
+import {
+  canAssign,
+  validDecision,
+  enrollmentSource,
+  reviewSQL as managerReview,
+} from '../../src/services/portalReview'
+import { storyLead } from '../../src/components/journalCommands'
+import { deliveryRange } from '../../src/services/merchantMath'
+it('separates existing editorial labels from available media and product choices', () => {
+  const c = { scope: 'auto', posts: 2, products: 0, media: 0 }
+  expect(canAssign(c, 'products')).toBe(false)
+  expect(canAssign(c, 'posts')).toBe(true)
+  expect(canAssign({ ...c, scope: 'shared' }, 'media')).toBe(true)
+  expect(canAssign({ ...c, scope: 'media' }, 'posts')).toBe(false)
+  expect(canAssign({ ...c, posts: 0 }, 'products')).toBe(true)
+})
+it('limits reviews to scoped, unchanged grants and trusted enrollment sources', () => {
+  expect(validDecision('review', 4, 'remove')).toBe(false)
+  expect(validDecision('review', 4, 'investigate')).toBe(true)
+  expect(validDecision('label', -1, '3')).toBe(false)
+  expect(validDecision('scope', 1, 'all')).toBe(false)
+  expect(enrollmentSource('onboarding')).toBe('onboarding')
+  expect(enrollmentSource('made up')).toBe('other')
+  expect(managerReview).toContain('m.updated_at=$3')
+  expect(managerReview).toContain('s.tenant_id=$1')
+})
+it('keeps exact times, receipt hints and mileage out of proposed copy', () => {
+  const b = {
+    day: scope.day,
+    photos: 2,
+    trips: 1,
+    videos: 1,
+    receipts: 1,
+    tenths: 1234,
+    hours: [{ hour: 8, photos: 2, receipts: 1, drives: 1, videos: 1 }],
+  }
+  const lead = storyLead(b, ['08:13', '19:40'])
+  expect(lead.prompts.length).toBeGreaterThan(1)
+  expect(lead.intro).toContain('evening')
+  expect(lead.intro + lead.title).not.toMatch(/receipt|drive|1234|08:13|19:40/i)
+  expect(storyLead(b, []).intro).toBe('')
+})
+it('uses the highest listed shipping cost for an all-rate floor', () => {
+  const card = {
+    title: 'Example',
+    cost: 1129,
+    price: 1411,
+    available: 282,
+    issue: null,
+    usRates: [799, 399, 495],
+  }
+  expect(deliveryRange(card)).toEqual({ low: -517, high: -117, floor: 1928, bestPercent: -8.3 })
+  expect(deliveryRange({ ...card, issue: 'Check supplier' })).toBeNull()
+})

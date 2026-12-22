@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { money } from '@/services/quoteMath'
-import {compareDelivery,type DeliveryCard as Quote} from '@/services/merchantMath'
+import {compareDelivery,deliveryRange,type DeliveryCard as Quote} from '@/services/merchantMath'
 import { requiredPrice } from '@/services/supplierQuotes'
 const usd = (n: number) => (n / 100).toLocaleString('en-US', { currency: 'USD', style: 'currency' })
 const labels = [
@@ -163,6 +163,7 @@ export function SupplierCheck() {
                 Price {usd(q.price!)} · Unit cost {usd(q.cost!)} · Difference {usd(q.available!)}{' '}
                 before other costs
               </p>
+              <DeliveryRange quote={q}/>
               <details open={rows.length<=2}>
                 <summary className="cursor-pointer underline">{q.usRates.length?'US shipping and target price':'Enter a shipping quote and calculate'}</summary>
                 <Pricing quote={q} />
@@ -173,4 +174,10 @@ export function SupplierCheck() {
       ))}
     </details>
   )
+}
+
+function DeliveryRange({quote}:{quote:Quote}){
+ const r=deliveryRange(quote)
+ if(!r)return null
+ return <p className="rounded border p-3">{r.high<=0?'Hold · No rate leaves a positive margin. ':''}Covering one US shipment leaves {usd(r.low)} to {usd(r.high)} per item. Best margin {r.bestPercent}%. Break-even across all listed rates starts at {usd(r.floor)} before fees, taxes, ads and returns.</p>
 }
