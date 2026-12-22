@@ -37,6 +37,19 @@ export function DayTimeline({ summary }: { summary: DaySummary }) {
           </div>
         ))}
       </div>
+      {summary.trips !== undefined && (
+        <div style={{ padding: '10px 0', lineHeight: 1.65 }}>
+          <strong>Private daily briefing</strong>
+          <div>
+            {summary.periods.reduce((a, b) => a + b, 0)} photos · {summary.receipts} receipt syncs ·{' '}
+            {summary.linked} playback-checked videos
+          </div>
+          <div>
+            {summary.trips} drives · {((summary.tenths ?? 0) / 10).toFixed(1)} mi including
+            estimates
+          </div>
+        </div>
+      )}
       <small>{summary.activity} private sync events · excluded from drafts</small>
       {summary.videos.length > 0 && (
         <details style={{ marginTop: 8 }}>

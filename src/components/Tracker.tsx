@@ -3,6 +3,16 @@ import { useEffect, useRef, useState } from 'react'
 import { advance, type Fix } from './road'
 import { miles } from './journeyMath'
 
+const control = {
+  padding: '10px 12px',
+  borderRadius: 8,
+  border: '1px solid #527582',
+  background: '#193b48',
+  color: '#d5f8f0',
+  minHeight: 44,
+  font: 'inherit',
+  cursor: 'pointer',
+}
 export function Tracker({
   save,
   ready,
@@ -77,11 +87,12 @@ export function Tracker({
       <div role="status">{note}</div>
       {state !== 'idle' && <strong>≈ {miles(reading)} mi </strong>}
       {state === 'idle' ? (
-        <button type="button" onClick={start}>
+        <button style={control} type="button" onClick={start}>
           Start GPS estimate
         </button>
       ) : state === 'active' ? (
         <button
+          style={control}
           type="button"
           onClick={() => {
             const key = id.current
@@ -96,6 +107,7 @@ export function Tracker({
       ) : (
         <>
           <button
+            style={control}
             type="button"
             disabled={!ready || reading < 1 || reading > 30000}
             onClick={() => save(reading, id.current.slice(0, 32))}
@@ -103,6 +115,7 @@ export function Tracker({
             Save GPS estimate
           </button>
           <button
+            style={control}
             type="button"
             onClick={() => {
               stop()

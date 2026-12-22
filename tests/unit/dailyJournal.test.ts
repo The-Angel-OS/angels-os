@@ -47,13 +47,17 @@ it('only permits canonical YouTube links, bounded stops and plain text', () => {
   expect(JSON.stringify(layout[0])).toContain('"text":"<script>test</script>"')
 })
 it('limits counts to the owner and deduplicates public videos without returning raw URLs', async () => {
-  query.mockResolvedValueOnce({ rows: [{ activity: 8 }] }).mockResolvedValueOnce({
-    rows: [
-      { source_url: 'https://youtu.be/abcdefghijk', title: 'Walk' },
-      { source_url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Duplicate' },
-      { source_url: 'https://example.org/', title: 'Other' },
-    ],
-  })
+  query
+    .mockResolvedValueOnce({
+      rows: [{ activity: 8, trips: 2, tenths: 48, receipts: 1, linked: 1 }],
+    })
+    .mockResolvedValueOnce({
+      rows: [
+        { source_url: 'https://youtu.be/abcdefghijk', title: 'Walk' },
+        { source_url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Duplicate' },
+        { source_url: 'https://example.org/', title: 'Other' },
+      ],
+    })
   const result = await summaryForDay({} as never, 5, 9, 42, '2026-11-01', 'America/New_York', [
     { time: '11:59' },
     { time: '12:00' },
@@ -64,6 +68,10 @@ it('limits counts to the owner and deduplicates public videos without returning 
   expect(query.mock.calls[1][0]).toContain("_status='published'")
   expect(readSummary(result)).toEqual({
     activity: 8,
+    trips: 2,
+    tenths: 48,
+    receipts: 1,
+    linked: 1,
     periods: [1, 1, 1],
     videos: [{ id: 'abcdefghijk', title: 'Walk' }],
   })

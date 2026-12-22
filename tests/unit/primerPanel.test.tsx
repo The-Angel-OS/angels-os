@@ -215,3 +215,29 @@ it('requests location only on tap and releases the watch on portal change', asyn
     else Reflect.deleteProperty(navigator, 'geolocation')
   }
 })
+
+import { JourneyTools } from '../../src/components/JourneyTools'
+it('holds conflicting uploads out of confirmation and never claims a file', () => {
+  const send = vi.fn()
+  render(
+    <JourneyTools
+      send={send}
+      book={{
+        owner: 3,
+        site: 5,
+        day: '2026-12-21',
+        rows: [],
+        today: 0,
+        month: 0,
+        review: [
+          { id: 12, channel: 'photos', eligible: true, noted: false },
+          { id: 18, channel: 'photos', eligible: false, noted: false },
+        ],
+      }}
+    />,
+  )
+  fireEvent.click(screen.getByText('Acknowledge 1'))
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Confirm · Acknowledge 1'))
+  expect(send).toHaveBeenCalledWith('note', { ids: [12] })
+})

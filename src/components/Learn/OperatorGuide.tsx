@@ -25,6 +25,12 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I review older uploads and see a daily briefing?',steps:[
+    'Open My Nimue, then Journeys & verified videos. Under Legacy upload review, check older uploads and inspect media IDs before confirming a channel batch.',
+    'Acknowledgment dismisses a reminder only. Undo restores it. Conflicting evidence keeps an item held. No creator, permissions or transfer rights change.',
+    'Use Manage vehicles to name up to six vehicles. Renaming changes historical reports. Mileage report separates estimated GPS miles from odometer readings.',
+    'Ask your personal Leo to show my daily briefing for today. Select Show my photos for photo, receipt sync, journey and playback-checked video counts.',
+  ]},
   {q:'How do I record mileage and link a verified video?',steps:[
     'Open My Nimue or Camera Sync. Select Journeys & verified videos and check the date and portal.',
     'Select Soul Van, Escape or Unassigned. Export CSV saves the selected month for all vehicles, including private labels.',

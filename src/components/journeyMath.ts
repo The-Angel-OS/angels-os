@@ -1,4 +1,12 @@
-import { journeyKey, vehicleOf, suffix } from './road'
+import {
+  isSlot,
+  type Report,
+  type Review,
+  type Vehicle,
+  journeyKey,
+  vehicleOf,
+  suffix,
+} from './road'
 export { miles } from './road'
 export type Entry = {
   key: string
@@ -14,6 +22,9 @@ export type Book = {
   rows: Entry[]
   today: number
   month: number
+  profiles?: Partial<Record<Vehicle, string>>
+  report?: Report[]
+  review?: Review[]
 }
 export function odometer(raw: unknown) {
   if (typeof raw !== 'string' || !/^\d{1,7}(?:[.,]\d)?$/.test(raw.trim())) return null
@@ -38,7 +49,7 @@ export function entry(input: unknown): Entry | null {
   )
     return { key: 'v-' + b.video, label, video: b.video, start: null, end: null }
   const v = b.vehicle === undefined ? 'none' : b.vehicle
-  if (v !== 'van' && v !== 'escape' && v !== 'none') return null
+  if (!isSlot(v)) return null
   if (b.action === 'gps') {
     const { tenths, id } = b
     if (

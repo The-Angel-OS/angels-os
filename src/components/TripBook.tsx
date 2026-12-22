@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { decodeBook, miles, entry, type Book } from './journeyMath'
 import { localDay } from './photoDay'
+import { JourneyTools } from './JourneyTools'
 import { Tracker } from './Tracker'
 import { vehicles, vehicleOf, outline, distance, type Vehicle } from './road'
 import { saveMileage } from './saveMileage'
@@ -134,7 +135,13 @@ function Ledger({
       })
       if (!res.ok) {
         if (res.status === 409) {
-          say('Already recorded on this day. Reopen to refresh.')
+          say(
+            action === 'profile'
+              ? 'That vehicle name is in use.'
+              : action === 'note' || action === 'undo'
+                ? 'The list changed. Refresh the review.'
+                : 'Already recorded on this day. Reopen to refresh.',
+          )
           return
         }
         throw Error()
@@ -169,7 +176,17 @@ function Ledger({
         (expectedSite && expectedSite !== result.site)
       )
         throw Error()
+      if (book && (result.owner !== book.owner || result.site !== book.site)) throw Error()
       show(result)
+      if (['profile', 'review', 'note', 'undo'].includes(action)) {
+        if (action === 'profile') {
+          pick(values.slot as Vehicle)
+          say('Vehicle saved.')
+        }
+        if (action === 'note' || action === 'undo')
+          say('Reminder updated. No media ownership changed.')
+        return
+      }
       begin('')
       finish('')
       name('')
@@ -193,6 +210,7 @@ function Ledger({
       }
     }
   }
+  const names = { ...vehicles, ...book?.profiles }
   const trip = { action: 'trip', label, start, end, vehicle }
   const plan = outline(book?.rows || [])
   const valid = entry(trip)
@@ -254,11 +272,13 @@ function Ledger({
                     value={vehicle}
                     onChange={(e) => pick(e.target.value as Vehicle)}
                   >
-                    {Object.entries(vehicles).map(([key, title]) => (
-                      <option key={key} value={key}>
-                        {title}
-                      </option>
-                    ))}
+                    {Object.entries(names)
+                      .filter(([key]) => !/^v[1-4]$/.test(key) || book.profiles?.[key as Vehicle])
+                      .map(([key, title]) => (
+                        <option key={key} value={key}>
+                          {title}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <button type="button" style={field} onClick={() => send('export')}>
@@ -266,9 +286,10 @@ function Ledger({
                 </button>
               </div>
               <small>Includes private labels and readings. Choose a trusted destination.</small>
+              <JourneyTools book={book} send={send} />
               {book.rows.length < 100 && (
                 <p>
-                  {vehicles[vehicle]} ·{' '}
+                  {names[vehicle]} ·{' '}
                   {miles(
                     book.rows
                       .filter((r) => !r.video && vehicleOf(r.key) === vehicle)
@@ -345,7 +366,7 @@ function Ledger({
                   }}
                 >
                   <strong>
-                    {!r.video && vehicles[vehicleOf(r.key)] + ' · '}
+                    {!r.video && names[vehicleOf(r.key)] + ' · '}
                     {r.label}
                   </strong>
                   <div>
