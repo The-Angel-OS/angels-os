@@ -25,6 +25,12 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I use the merchant desk?',steps:[
+    'Open Products and save portal targets for contribution, processing and reserves. Estimates assume one item and the highest listed US shipping.',
+    'In private Leo chat, try Show merchant desk and Preview product 42 at $24.95 using a real draft ID. No price is changed.',
+    'Try Set category 3 to media or Label media 17 with category 3. Review the portal and names before confirming.',
+    'In the daily story editor, inspect a thumbnail and choose Move to front to change the opening image.',
+  ]},
   {q:'How do I review categories and membership history?',steps:[
     'Portal managers can open Category management on Overview to set editor choices for Posts, Products and Media. Existing assignments stay intact.',
     'Review onboarding grants records a decision without changing access. Investigate uncertain entries with the space owner.',

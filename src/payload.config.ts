@@ -2263,6 +2263,11 @@ export default buildConfig({
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──
     {
+      path:'/merchant-desk',
+      method:'post',
+      handler: async (req) => (await import('./services/merchantDesk')).merchantDesk(req),
+    },
+    {
       path: '/fulfillment-ops/pod/status',
       method: 'get',
       handler: podStatusHandler,

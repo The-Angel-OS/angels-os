@@ -1,3 +1,4 @@
+import {MerchantDesk} from '@/components/MerchantDesk'
 import { getTenantAiBudgetStatusCached } from '@/utilities/aiBudget'
 import { SignStudio } from '@/components/fulfillment/SignStudio'
 import { setRequestLocale } from 'next-intl/server'
@@ -92,6 +93,7 @@ export default async function DashboardProductsPage({
         ]}
       />
       {tenantId && <Launch payload={payload} site={tenantId}/>}
+      {tenantId && <MerchantDesk key={"desk-"+tenantId}/>}
       {tenantId && <SupplierCheck key={tenantId}/>}
       {tenantId && <details id="bench" className="mb-4 rounded-lg border p-4">
         <summary className="cursor-pointer font-semibold">Creator commerce · audience, suppliers and margins</summary>

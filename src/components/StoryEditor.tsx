@@ -89,6 +89,9 @@ export function StoryEditor({
   busy: boolean
 }) {
   const [command, type] = useState('')
+  const [focus, focusOn] = useState<number | null>(null)
+  const current = photos.find((p) => p.id === focus) ?? photos[0]
+  const index = photos.indexOf(current)
   const [note, say] = useState('')
   function apply(text: string) {
     const next = refine(
@@ -108,6 +111,61 @@ export function StoryEditor({
   return (
     <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: '12px 0', minWidth: 0 }}>
       <legend style={{ fontSize: 17, color: '#a0efd9', marginBottom: 8 }}>Shape your story</legend>
+      {current && (
+        <section style={{ padding: 12, background: '#0b1b23', borderRadius: 16, marginBottom: 12 }}>
+          <div style={{ ...row, justifyContent: 'space-between' }}>
+            <strong>{story.title || 'Story preview'}</strong>
+            <span>
+              {index + 1} / {photos.length}
+            </span>
+          </div>
+          <img
+            src={current.image}
+            alt={'Preview photo ' + (index + 1)}
+            style={{
+              width: '100%',
+              height: 'min(36vh,320px)',
+              objectFit: 'contain',
+              borderRadius: 12,
+              background: '#050d14',
+            }}
+          />
+          <div style={{ ...row, justifyContent: 'space-between', margin: '8px 0' }}>
+            <button
+              type="button"
+              style={field}
+              disabled={index <= 0}
+              onClick={() => focusOn(photos[index - 1].id)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              style={field}
+              disabled={index === 0}
+              onClick={() =>
+                order([current.id, ...photos.filter((p) => p.id !== current.id).map((p) => p.id)])
+              }
+            >
+              {index === 0 ? 'First photo' : 'Move to front'}
+            </button>
+            <button
+              type="button"
+              style={field}
+              disabled={index >= photos.length - 1}
+              onClick={() => focusOn(photos[index + 1].id)}
+            >
+              Next
+            </button>
+          </div>
+          {story.intro && (
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{story.intro}</p>
+          )}
+          <small>
+            Private preview · Tap a thumbnail to inspect it. The first photo opens the sequence.
+          </small>
+        </section>
+      )}
       <div style={row}>
         <input
           style={{ ...field, flex: 1, minWidth: 100 }}
@@ -190,11 +248,24 @@ export function StoryEditor({
       <div style={{ display: 'flex', overflowX: 'auto', gap: 8, margin: '12px 0' }}>
         {photos.map((m, i) => (
           <div key={m.id} style={{ flex: '0 0 102px' }}>
-            <img
-              src={m.image}
-              alt={'Selection ' + (i + 1)}
-              style={{ width: 102, height: 74, objectFit: 'cover', borderRadius: 8 }}
-            />
+            <button
+              type="button"
+              aria-label={'Inspect photo ' + (i + 1)}
+              aria-pressed={m.id === current?.id}
+              onClick={() => focusOn(m.id)}
+              style={{
+                padding: 0,
+                background: 'transparent',
+                border: m.id === current?.id ? '2px solid #75e1c2' : '2px solid transparent',
+                borderRadius: 10,
+              }}
+            >
+              <img
+                src={m.image}
+                alt={'Selection ' + (i + 1)}
+                style={{ width: 102, height: 74, objectFit: 'cover', borderRadius: 8 }}
+              />
+            </button>
             <div>
               {i + 1} · {m.time}
             </div>
