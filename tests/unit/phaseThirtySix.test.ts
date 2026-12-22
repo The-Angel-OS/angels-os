@@ -44,3 +44,16 @@ it('checks the shop and draft and uses only a standard US quote', async () => {
   expect(await quoteDestination({} as never, 5, 125, 'ny')).toBeNull()
   expect(query.mock.calls[0][1]).toEqual([5, 125])
 })
+import { reconcileRefs } from '@/services/checkoutReview'
+it('reports only counts and distinguishes missing references from cancellations', () => {
+  expect(
+    reconcileRefs(
+      [
+        { supplier: 'A', state: 'shipped' },
+        { supplier: 'B', state: 'queued' },
+      ],
+      [{ id: 'A', status: 'canceled' }],
+    ),
+  ).toEqual({ matched: 1, outside: 1, conflicts: 1 })
+  expect(reconcileRefs([], [])).toEqual({ matched: 0, outside: 0, conflicts: 0 })
+})

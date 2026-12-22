@@ -151,7 +151,7 @@ export function PODFulfillmentPanel({
         body: JSON.stringify({
           tenantId,
           apiToken: printifyToken.trim(),
-          ...(printifyShopId.trim() ? { shopId: printifyShopId.trim() } : {}),
+          ...(printifyConnected ? {shopId:String(status?.printify.shopId||''),replace:true} : printifyShopId.trim() ? { shopId: printifyShopId.trim() } : {}),
         }),
       })
       const json = (await res.json()) as {
@@ -408,7 +408,7 @@ export function PODFulfillmentPanel({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-foreground">Printify · catalog only</span>
+                  <span className="text-sm font-semibold text-foreground">Printify · orders disabled</span>
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
                     API v1
                   </span>
@@ -431,23 +431,24 @@ export function PODFulfillmentPanel({
               )}
             </div>
 
-            {!printifyConnected && (
-              <section aria-label="Connect Printify" className="rounded-md border border-border/80 p-3">
-                <h4 className=" text-xs font-medium text-foreground">
-                  Connect Printify API Token
-                </h4>
+            {(!printifyConnected || status?.printify.shopId) && (
+              <details aria-label="Connect Printify" open={!printifyConnected} className="rounded-md border border-border/80 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-foreground">
+                  {printifyConnected?'Replace read-only Printify token':'Connect Printify API Token'}
+                </summary>
+                {printifyConnected&&<p className="text-xs">Keep this shop connected while verifying a replacement with shops, catalog, products and orders read access. No order submission.</p>}
                 <form onSubmit={connectPrintify} className="mt-2.5 space-y-2">
                   <input
                     type="password"
                     value={printifyToken}
-                    onChange={(e) => setPrintifyToken(e.target.value)}
+                    onChange={(e) => setPrintifyToken(e.target.value.trim())}
                     aria-label="Printify API token" autoComplete="off" placeholder="Printify API Token..."
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                   />
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      value={printifyShopId}
+                      readOnly={printifyConnected} value={printifyConnected?String(status?.printify.shopId||''):printifyShopId}
                       onChange={(e) => setPrintifyShopId(e.target.value)}
                       aria-label="Printify shop ID" placeholder="Shop ID (required for multiple shops)"
                       className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
@@ -457,11 +458,11 @@ export function PODFulfillmentPanel({
                       disabled={busy !== null || !printifyToken.trim()}
                       className="rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
                     >
-                      {busy === 'printify' ? 'Saving...' : 'Connect'}
+                      {busy === 'printify' ? 'Saving...' : printifyConnected?'Verify and replace':'Connect'}
                     </button>
                   </div>
                 </form>
-              </section>
+              </details>
             )}
           </div>
         </div>

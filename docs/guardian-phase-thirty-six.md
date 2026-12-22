@@ -13,3 +13,9 @@ On Nimue, Browse and story pages link to the active portal shop and My orders. O
 ## Deployment
 
 Apply scripts/price-reviews.sql before deploying. This adds an empty review table. Keep Printify dispatch, live payment tests and Alpha releases on hold.
+
+## Optional order comparison
+
+Platform administrators can compare recent local lines against the connected shop’s first 50 Printify orders. The dashboard displays aggregate counts only. A reference outside the returned page is not proof of a missing order. Review conflicts manually. No corrections or shipments are sent.
+
+Use Replace read-only Printify token on the supplier card to verify a replacement before saving. The shop ID is fixed during replacement. Personal tokens can cover other shops on the same Printify account. Obtain account approval first and use only the required read permissions.

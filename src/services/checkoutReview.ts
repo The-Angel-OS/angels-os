@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 import { getConnectedPODCredentials } from '@/lib/fulfillment/config'
-import { fetchPrintifyShippingRates } from '@/lib/fulfillment/providers/printify'
+import { readOrderRefs, fetchPrintifyShippingRates } from '@/lib/fulfillment/providers/printify'
 import { pool } from './guardianTurn'
 import type { Saved } from './supplierQuotes'
 export const reconcileSQL = `with lines as (
@@ -66,5 +66,55 @@ export async function quoteDestination(
         Number.isSafeInteger(r.rateCents) &&
         r.rateCents >= 0,
     )?.rateCents ?? null
+  )
+}
+
+export function reconcileRefs(
+  local: { supplier: string; state: string }[],
+  remote: { id: string; status: string }[],
+) {
+  const ids = new Map(remote.filter((r) => r.id).map((r) => [r.id, r.status]))
+  const matches = local.filter((r) => ids.has(r.supplier))
+  const conflicts = matches.filter((r) => {
+    const status = ids.get(r.supplier)
+    return (
+      ((status === 'canceled' || status === 'cancelled') &&
+        ['delivered', 'shipped'].includes(r.state)) ||
+      (status === 'fulfilled' && ['cancelled', 'canceled'].includes(r.state))
+    )
+  })
+  return {
+    matched: matches.length,
+    outside: local.length - matches.length,
+    conflicts: conflicts.length,
+  }
+}
+export async function compareRemote(payload: Payload, site: number) {
+  const account = await getConnectedPODCredentials(payload, site, 'printify')
+  if (account?.provider !== 'printify' || !account.apiToken || !account.shopId)
+    return 'Connect a Printify shop first.'
+  const shop = String(account.shopId)
+  const local = await pool(payload).query(
+    `select f.selected_configuration->>'providerOrderId' supplier,f.fulfillment_status::text state
+ from orders o join orders_fulfillment f on f._parent_id=o.id
+ where o.tenant_id=$1 and o.created_at>=now()-interval '90 days'
+ and f.selected_configuration->>'podProvider'='printify' and f.selected_configuration->>'printShop'=$2
+ and nullif(f.selected_configuration->>'providerOrderId','') is not null`,
+    [site, shop],
+  )
+  const remote = await readOrderRefs(account.apiToken, shop)
+  const result = reconcileRefs(local.rows, remote.refs)
+  return (
+    'Printify · ' +
+    remote.refs.length +
+    ' supplier orders checked' +
+    (remote.partial ? ' (first page only)' : '') +
+    ' · ' +
+    result.matched +
+    ' local lines matched · ' +
+    result.outside +
+    ' outside returned orders · ' +
+    result.conflicts +
+    ' cancellation conflicts. No changes.'
   )
 }

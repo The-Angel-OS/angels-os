@@ -78,7 +78,7 @@ export function MerchantDesk({
     }
   }, [])
   async function run(
-    action: 'load' | 'save' | 'confirm' | 'rehearse' | 'approve' | 'quote',
+    action: 'load' | 'save' | 'confirm' | 'rehearse' | 'approve' | 'quote' | 'reconcile',
     policy?: Policy,
     basket?: Basket,
     destination?: 'dc' | 'ny',
@@ -183,6 +183,16 @@ export function MerchantDesk({
             Portal #{data.site} ·{' '}
             {data.policy ? 'Target ' + usd(data.policy.target) + ' per order' : 'No saved policy'}
           </p>
+          {data.baskets?.some((b) => b.key) && !token && !origin && (
+            <button
+              type="button"
+              style={input}
+              disabled={status === 'Checking…'}
+              onClick={() => run('reconcile')}
+            >
+              Compare Printify orders · read only
+            </button>
+          )}
           {data.confirm && (
             <button type="button" style={input} onClick={() => run('confirm')}>
               Confirm {data.confirm}

@@ -1,4 +1,4 @@
-import { quoteDestination, destination, reconcileSQL } from './checkoutReview'
+import { compareRemote, quoteDestination, destination, reconcileSQL } from './checkoutReview'
 import { draftBasket, basketKey } from './draftRehearsal'
 import { sandboxCycle } from './sandboxCycle'
 import type { PayloadHandler } from 'payload'
@@ -34,7 +34,9 @@ export const merchantDesk: PayloadHandler = async (req) => {
     const body: any = req.data ?? (await (req as Request).json().catch(() => null))
     if (
       !body ||
-      !['load', 'save', 'confirm', 'rehearse', 'approve', 'quote'].includes(body.action) ||
+      !['load', 'save', 'confirm', 'rehearse', 'approve', 'quote', 'reconcile'].includes(
+        body.action,
+      ) ||
       typeof body.question !== 'string' ||
       body.question.length > 120
     )
@@ -78,7 +80,8 @@ export const merchantDesk: PayloadHandler = async (req) => {
       body.space === undefined &&
       body.channel === undefined &&
       intent.kind === 'view'
-    if (body.action === 'rehearse' && !sandboxAllowed) return fail(403)
+    if ((body.action === 'rehearse' || body.action === 'reconcile') && !sandboxAllowed)
+      return fail(403)
     const read = async () =>
       (
         await conn.query(
@@ -276,6 +279,10 @@ export const merchantDesk: PayloadHandler = async (req) => {
               ' left before taxes at trial price.')
       }
     }
+    if (body.action === 'reconcile')
+      message = await compareRemote(req.payload, site).catch(
+        () => 'Order review unavailable. Check Printify orders.read access.',
+      )
     if (body.action === 'rehearse') {
       const item = baskets.find((b) => b.id === body.product && b.key && b.key === body.key)
       if (!item?.key) return fail(409)
