@@ -21,3 +21,7 @@ Ask for a daily briefing, select photos and open the story editor. Tap a thumbna
 Apply scripts/merchant-policy.sql before Core. Run the seven offline commerce checks on the Products dashboard. They simulate callbacks, delivery, cancellation and refunds.
 
 For a separate Square provider test, supply SQUARE_SANDBOX_ACCESS_TOKEN and SQUARE_SANDBOX_LOCATION_ID only in a protected environment. Run node node_modules/payload/bin.js run scripts/square-rehearsal.mts with a unique 8–32 character run ID. The script uses a $25 USD test payment and a matching full test refund. Reuse the same ID on retries. Only a completed refund with matching identifiers and amount passes. Supplier events remain simulated. Keep live payments, supplier orders and Alpha releases on hold.
+
+### Verification on December 22, 2026
+
+Square Sandbox completed one $25.00 USD test payment and one matching full refund. The initial refund response was pending. A read-only follow-up verified both final statuses, the payment link, location, amount and currency. Seven local checkout and fulfillment scenarios passed. This exercise covered the Square API directly. Browser checkout, live settlement and supplier fulfillment remain unverified.
