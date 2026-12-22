@@ -376,6 +376,7 @@ it.each(['done', 'dismissed'])(
     const record = { day: scope.day, kind: 'photos', state }
     query
       .mockResolvedValueOnce({ rows: [{ photos: 1 }] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [record] })
       .mockResolvedValueOnce({ rows: [record] })
     const card = await (await call({ ...decision, state })).json()
@@ -401,4 +402,33 @@ it('keeps chronological endpoints and only uses nearby interior anchors', () => 
   expect(sequence(items, [430])).toEqual([items[0], items[1], items[4]])
   expect(sequence(items, [0])).toEqual([items[0], items[2], items[4]])
   expect(sequence(items.slice(0, 2))).toHaveLength(2)
+})
+
+import { questIntent, questProposal } from '../../src/components/journalCommands'
+import { hoursSQL } from '../../src/services/morning'
+it('previews only available private tasks and rejects unrelated instructions', () => {
+  const day = { day: scope.day, photos: 3, receipts: 0, trips: 0, videos: 0, tenths: 0 }
+  expect(questIntent('Show my daily timeline for yesterday')?.date).toBe('yesterday')
+  expect(questIntent('dismiss photos quest for 2026-02-30')).toBeNull()
+  expect(questIntent('mark photos quest done and publish')).toBeNull()
+  expect(questProposal('mark photos quest done', day)?.state).toBe('done')
+  expect(questProposal('dismiss receipts quest', day)).toBeNull()
+  expect(questProposal('undo photos quest', day)).toBeNull()
+  expect(
+    questProposal('undo photos quest', {
+      ...day,
+      decisions: [{ day: day.day, kind: 'photos', state: 'done' }],
+    })?.state,
+  ).toBe('undo')
+  expect(morningCard({ ...day, hours: [{ hour: 25 }] }, day.day)).toBeNull()
+})
+it('scopes local timeline hours and avoids returning private event details', async () => {
+  const hour = { hour: 24, drives: 1, photos: 0, receipts: 0, videos: 0 }
+  query.mockResolvedValueOnce({ rows: [{ trips: 1 }] }).mockResolvedValueOnce({ rows: [hour] })
+  const res = await call({ ...scope, action: 'quests', zone: 'UTC' })
+  expect((await res.json()).hours).toEqual([hour])
+  expect(query).toHaveBeenCalledWith(hoursSQL, [5, 9, 23, scope.day, 'UTC'])
+  expect(hoursSQL).toContain('m.author_id=$2 and m.space_id=$3')
+  expect(hoursSQL).toContain('owner_id=$2 and day=$4')
+  expect(hoursSQL).not.toContain('label')
 })

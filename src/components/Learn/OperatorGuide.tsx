@@ -25,6 +25,15 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Why is a category missing from the shop?',steps:[
+    'Shop filters only include categories used by visible products here. A category used only by posts or drafts stays out of the shop.',
+    'Draft previews have ordering disabled. Check Printify variants under Dashboard Products before launch.',
+  ]},
+  {q:'How do I ask Leo about my daily timeline?',steps:[
+    'Try Show my daily timeline for yesterday in your personal Leo chat. Check the date. Times show sync and journal activity. Backdated entries appear separately.',
+    'Try Dismiss receipts quest for yesterday or Undo receipts quest for yesterday. Review the matching private task before confirming a change.',
+    'My Nimue shows destination and creator credit checks. On Overview, managers can inspect membership evidence before reviewing grants.',
+  ]},
   {q:'Where can I find Leo quests and history?',steps:[
     'Open a day in the journal and choose Leo quests & history. Done and Dismiss save private decisions. Open the original day to undo.',
     'Suggest a photo sequence keeps the endpoints and favors a middle photo near a receipt, fuel or odometer sync. Verify timing before drafting.',

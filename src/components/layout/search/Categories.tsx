@@ -3,29 +3,25 @@ import { getPayload } from 'payload'
 import clsx from 'clsx'
 import React, { Suspense } from 'react'
 
-import { FilterList } from './filter'
+import { pool } from '@/services/guardianTurn'
+import { shopCategorySQL } from '@/services/shopCategories'
 import { CategoryItem } from './Categories.client'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 
 async function CategoryList() {
   const payload = await getPayload({ config: configPromise })
 
-  // Scope to the portal's tenant — an unfiltered find listed EVERY tenant's
-  // categories in the shop filter (e.g. Clearwater's showing on NeuroCare Pro).
-  const { tenantFilter } = await resolveTenantFromHeaders()
-
-  const categories = await payload.find({
-    collection: 'categories',
-    where: tenantFilter,
-    sort: 'title',
-  })
+  const { tenantId } = await resolveTenantFromHeaders()
+  if (!tenantId) return null
+  const categories = await pool(payload).query(shopCategorySQL, [tenantId])
+  if (!categories.rows.length) return null
 
   return (
     <div>
       <h3 className="text-xs mb-2 text-neutral-500 dark:text-neutral-400">Category</h3>
 
       <ul>
-        {categories.docs.map((category) => {
+        {categories.rows.map((category) => {
           return (
             <li key={category.id}>
               <CategoryItem category={category} />

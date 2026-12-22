@@ -1,5 +1,6 @@
 'use client'
-import { vehicleIntent } from './journalCommands'
+import { localDay } from './photoDay'
+import { questIntent, vehicleIntent } from './journalCommands'
 import { TripBook } from './TripBook'
 import { dayIntent } from './photoDay'
 import { DayPanel } from './DayPanel'
@@ -84,11 +85,13 @@ type Props = {
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
-  if (vehicleIntent(question))
+  const quest = questIntent(question)
+  if (quest || vehicleIntent(question))
     return (
       <div style={{ maxHeight: '50vh', overflowY: 'auto', flexShrink: 0 }}>
         <TripBook
           key={JSON.stringify([origin, space, channel, question])}
+          day={quest ? localDay(quest.date) : undefined}
           command={question.trim()}
           expectedOwner={Number(user)}
           origin={origin}

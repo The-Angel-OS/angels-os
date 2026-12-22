@@ -54,3 +54,20 @@ export async function inspectLegacy(
   }
   return previews
 }
+
+// Hour 24 holds entries recorded outside the selected journal date.
+export const hoursSQL = `with events as (
+ select extract(hour from m.created_at at time zone $5)::int as hour, m.content->'metadata'->>'kind' kind
+ from messages m join channels c on c.id=m.channel_ref_id and c.tenant_id=m.tenant_id and c.space_id=m.space_id
+ where m.tenant_id=$1 and m.author_id=$2 and m.space_id=$3 and m.status='active' and c.source='native' and c.type='general'
+ and m.content->'metadata'->>'autoRouted'='true'
+ and (m.content->'metadata'->>'kind'='receipt' or (m.content->'metadata'->>'kind'='photo' and m.channel='photos'))
+ and m.created_at>=($4::date::timestamp at time zone $5) and m.created_at<(($4::date+1)::timestamp at time zone $5)
+ union all
+ select case when (created_at at time zone $5)::date=$4::date then extract(hour from created_at at time zone $5)::int else 24 end,
+ case when video_id is null then 'drive' else 'video' end from angel_journal.entries
+ where tenant_id=$1 and owner_id=$2 and day=$4::date
+)
+select hour,count(*) filter(where kind='photo')::int photos,count(*) filter(where kind='receipt')::int receipts,
+count(*) filter(where kind='drive')::int drives,count(*) filter(where kind='video')::int videos
+from events group by hour order by hour`

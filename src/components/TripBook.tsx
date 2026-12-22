@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { decodeBook, miles, entry, type Book } from './journeyMath'
 import { quests, questNames, morningCard, type Morning } from './journalCommands'
+import { questIntent, questProposal } from './journalCommands'
 import { localDay } from './photoDay'
 import { JourneyTools } from './JourneyTools'
 import { Tracker } from './Tracker'
@@ -254,6 +255,12 @@ function Ledger({
       }
     }
   }
+  const request = questIntent(command || '')
+  const proposal = brief ? questProposal(command || '', brief) : null
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+  useEffect(() => {
+    if (book && request && !pending.current) void send('quests', { zone: zone() })
+  }, [book, command])
   const names = { ...vehicles, ...book?.profiles }
   const trip = { action: 'trip', label, start, end, vehicle }
   const plan = outline(book?.rows || [])
@@ -272,9 +279,11 @@ function Ledger({
             ? 'Close log'
             : archive
               ? 'Link to my journal'
-              : command
-                ? 'Review mileage request'
-                : 'Journeys & verified videos'}
+              : request
+                ? 'Review daily timeline and quests · ' + day
+                : command
+                  ? 'Review mileage request'
+                  : 'Journeys & verified videos'}
         </button>
         {origin && <small>{origin.replace('https://', '')}</small>}
       </div>
@@ -292,10 +301,62 @@ function Ledger({
                     : send('quests', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })
                 }
               >
-                {brief ? 'Hide quests' : 'Leo quests & history'}
+                {brief ? 'Hide quests' : 'Leo quests & history · Daily timeline'}
               </button>
               {brief && (
                 <>
+                  <h4>Daily timeline · {day}</h4>
+                  {brief.hours?.length ? (
+                    <>
+                      <ol style={{ paddingLeft: 16 }}>
+                        {brief.hours.map((h) => (
+                          <li key={h.hour} style={{ marginBottom: 6 }}>
+                            <strong>
+                              {h.hour === 24
+                                ? 'Other log dates'
+                                : String(h.hour).padStart(2, '0') + ':00'}
+                            </strong>{' '}
+                            ·{' '}
+                            {[
+                              [h.photos, 'photos'],
+                              [h.receipts, 'receipts'],
+                              [h.drives, 'drives'],
+                              [h.videos, 'videos'],
+                            ]
+                              .filter(([count]) => count)
+                              .map(([count, name]) => count + ' ' + name)
+                              .join(' · ')}
+                          </li>
+                        ))}
+                      </ol>
+                      <small>
+                        Local sync and journal entry hours. A drive or video entered on a different
+                        date is grouped separately.
+                      </small>
+                    </>
+                  ) : (
+                    <p>No synced photos, receipts, drives or linked videos for this day.</p>
+                  )}
+                  {request?.kind &&
+                    (proposal ? (
+                      <button
+                        type="button"
+                        style={field}
+                        onClick={() =>
+                          send('quest', {
+                            kind: proposal.kind,
+                            state: proposal.state,
+                            zone: zone(),
+                          })
+                        }
+                      >
+                        Confirm {proposal.label}
+                      </button>
+                    ) : (
+                      <p role="status">
+                        No matching pending change. Check the day and history below.
+                      </p>
+                    ))}
                   <p>Private checklist · {day}. Only you mark a task complete.</p>
                   {quests(brief).map((t) => (
                     <div key={t.kind}>
@@ -401,7 +462,12 @@ function Ledger({
                 </button>
               </div>
               <small>Includes private labels and readings. Choose a trusted destination.</small>
-              <JourneyTools book={book} send={send} command={command} previews={previews} />
+              <JourneyTools
+                book={book}
+                send={send}
+                command={request ? undefined : command}
+                previews={previews}
+              />
               {book.rows.length < 100 && (
                 <p>
                   {names[vehicle]} ·{' '}

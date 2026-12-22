@@ -1,3 +1,4 @@
+import {shopCategoryId} from '@/services/shopCategories'
 import { SignStudio } from '@/components/fulfillment/SignStudio'
 import {storefront} from '@/lib/fulfillment/catalog'
 import {getTenantPODSettings} from '@/lib/fulfillment/config'
@@ -46,6 +47,7 @@ export default async function ShopPage({ searchParams }: Props) {
   const pageRaw = Array.isArray(pageParam) ? pageParam[0] : pageParam
   const page = Math.max(1, Number.parseInt(pageRaw || '1', 10) || 1)
 
+  const categoryId=shopCategoryId(category)
   const products = await payload.find({
     collection: 'products',
     draft: false,
@@ -76,7 +78,7 @@ export default async function ShopPage({ searchParams }: Props) {
           { enableVariants: { equals: true } },
         ] },
         ...(searchValue ? [{ title: { like: searchValue } }] : []),
-        ...(category ? [{ categories: { contains: category } }] : []),
+        ...(categoryId ? [{ categories: { in: [categoryId] } }] : []),
       ],
     },
   })

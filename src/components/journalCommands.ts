@@ -86,6 +86,7 @@ export const questNames = {
 export type QuestKind = keyof typeof questNames
 export type Decision = { day: string; kind: QuestKind; state: 'done' | 'dismissed' }
 export type Morning = {
+  hours?: { hour: number; photos: number; receipts: number; drives: number; videos: number }[]
   decisions?: Decision[]
   history?: Decision[]
   day: string
@@ -100,6 +101,19 @@ export function morningCard(raw: unknown, day: string) {
   if (
     !data ||
     data.day !== day ||
+    (data.hours !== undefined &&
+      (!Array.isArray(data.hours) ||
+        data.hours.length > 25 ||
+        !data.hours.every(
+          (h) =>
+            h &&
+            Number.isInteger(h.hour) &&
+            h.hour >= 0 &&
+            h.hour <= 24 &&
+            [h.photos, h.receipts, h.drives, h.videos].every(
+              (v) => Number.isSafeInteger(v) && v >= 0,
+            ),
+        ))) ||
     ![data.photos, data.receipts, data.trips, data.videos, data.tenths].every(
       (n) => Number.isSafeInteger(n) && n >= 0,
     )
@@ -125,4 +139,45 @@ export function quests(day: Morning) {
   if (day.videos && !day.photos) items.push({ kind: 'videos', label: 'Review linked videos' })
   if (!items.length) items.push({ kind: 'journal', label: 'Check the daily journal' })
   return items.filter((t) => !day.decisions?.some((d) => d.day === day.day && d.kind === t.kind))
+}
+
+export function questIntent(text: string) {
+  const m =
+    /^(?:(show)(?: my)? (?:quests|quest history|daily timeline)|(?:mark (?:my )?(photos|receipts|mileage|videos|journal) quest done|(dismiss|undo) (?:my )?(photos|receipts|mileage|videos|journal) quest))(?: (?:for )?(today|yesterday|20\d{2}-\d\d-\d\d))?[.!?]?$/i.exec(
+      text.trim(),
+    )
+  if (!m) return null
+  const date = m[5]?.toLowerCase() || 'today'
+  if (
+    date.startsWith('20') &&
+    (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)
+  )
+    return null
+  const kind = (m[2] || m[4])?.toLowerCase() as QuestKind | undefined
+  return {
+    date,
+    kind,
+    state: m[1] ? 'view' : m[2] ? 'done' : m[3].toLowerCase() === 'undo' ? 'undo' : 'dismissed',
+  }
+}
+export function questProposal(text: string, brief: Morning) {
+  const intent = questIntent(text)
+  if (!intent?.kind) return null
+  const { kind, state } = intent
+  const allowed =
+    state === 'undo'
+      ? brief.decisions?.some((d) => d.day === brief.day && d.kind === kind)
+      : quests(brief).some((q) => q.kind === kind)
+  return allowed
+    ? {
+        kind,
+        state,
+        label:
+          (state === 'done' ? 'Complete' : state === 'undo' ? 'Undo' : 'Dismiss') +
+          ' · ' +
+          questNames[kind] +
+          ' · ' +
+          brief.day,
+      }
+    : null
 }

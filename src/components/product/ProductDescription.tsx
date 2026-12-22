@@ -66,6 +66,7 @@ export function ProductDescription({ product }: { product: Product }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id])
 
+  const preview = product._status === 'draft'
   const externalOrderUrl = spreadshopLink(product.description)
 
   return (
@@ -84,7 +85,7 @@ export function ProductDescription({ product }: { product: Product }) {
         <RichText className="" data={product.description} enableGutter={false} />
       ) : null}
 
-      {!externalOrderUrl && (
+      {!preview && !externalOrderUrl && (
         <>
           <hr />
           {hasVariants && (
@@ -103,7 +104,15 @@ export function ProductDescription({ product }: { product: Product }) {
         </>
       )}
 
-      {externalOrderUrl ? (
+      {preview ? (
+        <p role="status" className="rounded-lg border p-4">
+          Draft preview · Ordering is disabled.{' '}
+          {(product.configuratorOptions as { pod?: { provider?: string } } | null)?.pod
+            ?.provider === 'printify'
+            ? 'Check current Printify availability in Dashboard → Products.'
+            : ''}
+        </p>
+      ) : externalOrderUrl ? (
         <div className="flex flex-wrap items-center gap-4 pt-2">
           <a
             href={externalOrderUrl}
