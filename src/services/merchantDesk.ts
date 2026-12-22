@@ -1,4 +1,4 @@
-import { compareRemote, quoteDestination, destination, reconcileSQL } from './checkoutReview'
+import { compareRemote, sampleRates, destination, reconcileSQL } from './checkoutReview'
 import { draftBasket, basketKey } from './draftRehearsal'
 import { sandboxCycle } from './sandboxCycle'
 import type { PayloadHandler } from 'payload'
@@ -165,6 +165,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
       confirm = undefined
     }
     const baskets = []
+    let delivery
     const approvals =
       intent.kind === 'view'
         ? (
@@ -263,7 +264,16 @@ export const merchantDesk: PayloadHandler = async (req) => {
       } else {
         const code = destination(body.destination)
         if (!code) return fail(400)
-        const cents = await quoteDestination(req.payload, site, item.id, code).catch(() => null)
+        const options = await sampleRates(req.payload, site, item.id, code).catch(() => null)
+        const cents = options?.find((r) => r.id === 'standard')?.cents ?? null
+        if (options?.length)
+          delivery = {
+            product: item.id,
+            proposal: item.proposal,
+            code,
+            options,
+            checked: new Date().toISOString(),
+          }
         message =
           '#' +
           item.id +
@@ -271,7 +281,9 @@ export const merchantDesk: PayloadHandler = async (req) => {
           (code === 'dc' ? 'Washington DC 20500' : 'New York NY 10018') +
           ' · ' +
           (cents === null
-            ? 'Destination quote unavailable. Catalog estimate only.'
+            ? options?.length
+              ? 'Standard service unavailable. See other quoted services.'
+              : 'Destination quote unavailable. Catalog estimate only.'
             : 'Standard shipping ' +
               usd(cents) +
               ' · ' +
@@ -301,7 +313,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
         ' simulated checks passed. No supplier order.'
     }
     return Response.json(
-      { site, owner, policy: policy ?? null, lines, message, revision, confirm, baskets },
+      { site, owner, policy: policy ?? null, lines, message, revision, confirm, baskets, delivery },
       { headers },
     )
   } catch {

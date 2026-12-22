@@ -20,7 +20,7 @@ export const destinations = {
 export function destination(v: unknown) {
   return v === 'dc' || v === 'ny' ? v : null
 }
-export async function quoteDestination(
+export async function sampleRates(
   payload: Payload,
   site: number,
   id: number,
@@ -57,15 +57,41 @@ export async function quoteDestination(
         quantity: 1,
       },
     ],
+    undefined,
+    true,
   )
-  return (
-    rates.find(
+  return deliveryOptions(rates)
+}
+
+const names = {
+  economy: 'Economy',
+  standard: 'Standard',
+  priority: 'Priority',
+  express: 'Express',
+  printify_express: 'Printify Express',
+}
+export function deliveryOptions(rates: { id: string; currency: string; rateCents: number }[]) {
+  return rates
+    .filter(
       (r) =>
-        r.id === 'standard' &&
+        Object.hasOwn(names, r.id) &&
         r.currency === 'USD' &&
         Number.isSafeInteger(r.rateCents) &&
-        r.rateCents >= 0,
-    )?.rateCents ?? null
+        r.rateCents >= 0 &&
+        r.rateCents <= 999999,
+    )
+    .map((r) => ({ id: r.id, label: names[r.id as keyof typeof names], cents: r.rateCents }))
+    .sort((a, b) => a.cents - b.cents)
+}
+
+export async function quoteDestination(
+  payload: Payload,
+  site: number,
+  id: number,
+  code: keyof typeof destinations,
+) {
+  return (
+    (await sampleRates(payload, site, id, code))?.find((r) => r.id === 'standard')?.cents ?? null
   )
 }
 
