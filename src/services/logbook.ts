@@ -58,12 +58,48 @@ export const logbook: PayloadHandler = async (req) => {
     if (!home || !(await verifyTarget(db, owner, site))) return fail(403)
     const store = pool(db)
     const args = [site, owner, day]
-    if (body.action === 'morning') {
+    if (body.action === 'morning' || body.action === 'quests' || body.action === 'quest') {
+      if (body.action !== 'morning' && (body.owner !== owner || body.site !== site))
+        return fail(403)
       const { dayWindow } = await import('./photoDay')
       if (typeof body.zone !== 'string' || !dayWindow(day, body.zone)) return fail(400)
       const { morningSQL } = await import('./morning')
       const result = await store.query(morningSQL, [site, owner, home, day, body.zone])
-      return Response.json({ day, ...result.rows[0] }, { headers })
+      const brief = { day, ...result.rows[0] }
+      const { quests, questNames } = await import('../components/journalCommands')
+      const scope = [site, owner, home, day]
+      if (body.action === 'quest') {
+        const { kind, state } = body
+        if (typeof kind !== 'string' || !Object.hasOwn(questNames, kind)) return fail(400)
+        if (state === 'undo') {
+          await store.query(
+            'delete from angel_journal.quests where tenant_id=$1 and owner_id=$2 and space_id=$3 and day=$4::date and kind=$5',
+            [...scope, kind],
+          )
+        } else {
+          if (
+            (state !== 'done' && state !== 'dismissed') ||
+            !quests(brief).some((t) => t.kind === kind)
+          )
+            return fail(400)
+          const saved = await store.query(
+            'insert into angel_journal.quests(tenant_id,owner_id,space_id,day,kind,state) values($1,$2,$3,$4::date,$5,$6) on conflict do nothing returning kind',
+            [...scope, kind, state],
+          )
+          if (!saved.rows.length) return fail(409)
+        }
+      }
+      const timeline = await store.query(
+        `select day::text as day,kind,state from angel_journal.quests
+ where tenant_id=$1 and owner_id=$2 and space_id=$3
+ order by (day=$4::date) desc,decided_at desc,kind limit 25`,
+        scope,
+      )
+      const decisions = timeline.rows.filter((r) => r.day === day)
+      if (body.action === 'morning')
+        return Response.json(decisions.length ? { ...brief, decisions } : brief, { headers })
+      const history = [...decisions, ...timeline.rows.filter((r) => r.day !== day).slice(0, 20)]
+      return Response.json({ ...brief, owner, site, decisions, history }, { headers })
     }
     const profileSQL =
       'select slot,name from angel_journal.vehicles where tenant_id=$1 and owner_id=$2'

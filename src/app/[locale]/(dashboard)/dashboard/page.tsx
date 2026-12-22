@@ -267,7 +267,8 @@ export default async function DashboardPage({
       ])
       if(local && isPortalManager){
         const {CommerceBrief}=await import('@/components/CommerceBrief')
-        commerceBrief=<CommerceBrief payload={payload} site={id}/>
+        const {AccessHealth}=await import('@/components/AccessHealth')
+ commerceBrief=<><AccessHealth payload={payload} site={id}/><CommerceBrief payload={payload} site={id}/></>
       }
       cards=overviewCards({personal,manager:isPortalManager,admin:isSuperAdmin,ops,drafts:draftCount,plans:earnReadiness?.checks.planCount??null,
         commerce:(pod?.printify?.connected?'Printify linked':pod?.printful?.connected?'Printful linked':'Review supplier')+' · '+(earnReadiness?.billingMode==='platform-direct'&&isSquareConfigured()&&getPlatformSquareEnv().environment==='production'&&getPlatformSquareEnv().locationId?'Platform Square configured':square?.locationId&&square.environment==='production'?'Square location saved':'Review Square setup')})

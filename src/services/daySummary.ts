@@ -17,9 +17,11 @@ export async function summaryForDay(
     const hour = Number(p.time.slice(0, 2))
     periods[hour < 12 ? 0 : hour < 18 ? 1 : 2]++
   }
-  // Only a count of the viewer's own sync events. Never pull private message bodies into the draft.
+  // Only local minutes and counts of the viewer's own sync events. Never pull private message bodies into the draft.
   const { rows } = await pool(db).query(
-    `select count(*)::int activity,count(*) filter(where m.channel='receipts')::int receipts,
+    `select count(*)::int activity,
+ array_agg(distinct (extract(hour from m.created_at at time zone $5)::int*60+extract(minute from m.created_at at time zone $5)::int))
+ filter(where m.content->'metadata'->>'kind' in ('receipt','odometer','fuel_pump')) anchors,count(*) filter(where m.channel='receipts')::int receipts,
  (select count(*)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date and video_id is null) trips,
  (select coalesce(sum(end_tenths-start_tenths),0)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date) tenths,
  (select count(*)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date and video_id is not null) linked from messages m
@@ -43,6 +45,7 @@ export async function summaryForDay(
   }
   return {
     periods,
+    ...(rows[0]?.anchors?.length ? { anchors: rows[0].anchors } : {}),
     receipts: rows[0]?.receipts,
     trips: rows[0]?.trips,
     tenths: rows[0]?.tenths,
