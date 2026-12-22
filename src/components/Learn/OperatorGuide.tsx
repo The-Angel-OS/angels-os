@@ -25,6 +25,12 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I use the morning briefing and private previews?',steps:[
+    'Nimue Home shows yesterday on your owned sync portal. Suggested quests open the journal, receipts or a request you can send to Leo. A shared date is only a suggestion.',
+    'Under Legacy upload review, check older uploads and load private previews four at a time. Held images stay hidden. Acknowledgment covers the listed channel batch across pages.',
+    'Try Show mileage for Escape or Log drive Escape from 120 to 132 for Pier in your personal Leo conversation. Check the date and confirm before saving.',
+    'Ask for yesterday’s daily briefing. Show my photos and Suggest a photo sequence pick up to three available photos on this page. Edit before creating a draft.',
+  ]},
   {q:'How do I review older uploads and see a daily briefing?',steps:[
     'Open My Nimue, then Journeys & verified videos. Under Legacy upload review, check older uploads and inspect media IDs before confirming a channel batch.',
     'Acknowledgment dismisses a reminder only. Undo restores it. Conflicting evidence keeps an item held. No creator, permissions or transfer rights change.',

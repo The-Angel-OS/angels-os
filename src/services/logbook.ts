@@ -58,6 +58,13 @@ export const logbook: PayloadHandler = async (req) => {
     if (!home || !(await verifyTarget(db, owner, site))) return fail(403)
     const store = pool(db)
     const args = [site, owner, day]
+    if (body.action === 'morning') {
+      const { dayWindow } = await import('./photoDay')
+      if (typeof body.zone !== 'string' || !dayWindow(day, body.zone)) return fail(400)
+      const { morningSQL } = await import('./morning')
+      const result = await store.query(morningSQL, [site, owner, home, day, body.zone])
+      return Response.json({ day, ...result.rows[0] }, { headers })
+    }
     const profileSQL =
       'select slot,name from angel_journal.vehicles where tenant_id=$1 and owner_id=$2'
     async function names() {
@@ -66,6 +73,12 @@ export const logbook: PayloadHandler = async (req) => {
     }
     if (body.action !== 'view') {
       if (body.owner !== owner || body.site !== site) return fail(403)
+      if (body.action === 'inspect') {
+        if (!validBatch(body.ids) || body.ids.length > 4) return fail(400)
+        const { inspectLegacy } = await import('./morning')
+        const previews = await inspectLegacy(db, req.user, site, owner, home, body.ids)
+        return Response.json({ owner, site, day, previews }, { headers })
+      }
       if (body.action === 'export') {
         const result = await store.query(
           `select day::text as day,entry_key as key,label,start_tenths as "start",end_tenths as "end",video_id as video

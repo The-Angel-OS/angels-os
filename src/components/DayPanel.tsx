@@ -211,6 +211,33 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
       {editing && data && (
         <>
           {summary && <DayTimeline summary={summary} />}
+          {data.canDraft && !ids.length && data.items.some((m) => m.image) && (
+            <div style={{ ...row, margin: '10px 0' }}>
+              <button
+                type="button"
+                style={control}
+                onClick={() => {
+                  const options = data.items
+                    .map((m, i) => ({ ...m, position: page * 8 + i }))
+                    .filter((m) => m.image)
+                  const picks = options.filter(
+                    (m, i) =>
+                      i === 0 || i === Math.floor(options.length / 2) || i === options.length - 1,
+                  )
+                  remember(Object.fromEntries(picks.map((m) => [m.id, m])))
+                  choose(picks.map((m) => m.id))
+                  arrange(false)
+                }}
+              >
+                Suggest a photo sequence
+              </button>
+              <small>
+                First, middle and last available photos on this page.{' '}
+                {summary?.trips ? 'Open the journal to add stops. ' : ''}
+                {summary?.receipts ? 'Check receipts privately before sharing.' : ''}
+              </small>
+            </div>
+          )}
           <TripBook
             day={date}
             origin={origin}

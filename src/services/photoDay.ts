@@ -117,7 +117,7 @@ export async function timeline(
     return [{ ...row, time: local.slice(-5) }]
   })
 }
-async function thumb(photo: Photo) {
+export async function thumb(photo: Pick<Photo, 'name' | 'bytes'>) {
   try {
     const client = getR2Client(),
       Bucket = r2Bucket()

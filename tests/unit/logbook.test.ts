@@ -271,3 +271,84 @@ it('validates profile names, prevents reserved collisions and keeps CSV names qu
 })
 it('understands a daily briefing request', () =>
   expect(dayIntent('Show my daily briefing for today')).toBe('today'))
+
+import { morningCard, propose, quests } from '../../src/components/journalCommands'
+import { inspectLegacy } from '../../src/services/morning'
+vi.mock('@/services/photoDay', () => ({
+  dayWindow: (_day: string, z: string) => z === 'UTC',
+  verifiedKey: () => true,
+  thumb: async () => 'data:image/jpeg;base64,YQ==',
+}))
+vi.mock('@/utilities/r2Client', () => ({
+  r2PublicUrl: (file: string) => 'https://example.org/' + file,
+}))
+it('confines legacy images to eligible records with current read access and canonical keys', async () => {
+  const user = { collection: 'users', id: 9 } as never
+  const find = vi.fn().mockResolvedValue({
+    docs: [
+      { id: 1, filename: 'a.jpg' },
+      { id: 3, filename: 'c.jpg' },
+    ],
+  })
+  const db = { find } as never
+  const rows = ['a', 'b', 'c'].map((x, i) => ({
+    id: i + 1,
+    filename: x + '.jpg',
+    filesize: 60,
+    url: 'https://example.org/' + (i === 2 ? 'wrong' : x) + '.jpg',
+  }))
+  expect(await inspectLegacy(db, user, 5, 8, 23, [1])).toEqual([])
+  expect(query).not.toHaveBeenCalled()
+  query.mockResolvedValueOnce({ rows })
+  expect(await inspectLegacy(db, user, 5, 9, 23, [1, 2, 3])).toEqual([
+    { id: 1, image: 'data:image/jpeg;base64,YQ==' },
+  ])
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('where x.eligible'), [
+    5,
+    9,
+    23,
+    [1, 2, 3],
+  ])
+  expect(find).toHaveBeenCalledWith(
+    expect.objectContaining({ overrideAccess: false, user, collection: 'media' }),
+  )
+})
+it('blocks cross-account and oversized preview requests', async () => {
+  expect((await call({ ...scope, action: 'inspect', ids: [1], owner: 3 })).status).toBe(403)
+  expect((await call({ ...scope, action: 'inspect', ids: [1, 2, 3, 4, 5] })).status).toBe(400)
+  expect(query).not.toHaveBeenCalled()
+})
+it('scopes morning counts to server-derived home, account, date and zone', async () => {
+  const data = { day: scope.day, photos: 3, receipts: 1, trips: 1, videos: 0, tenths: 10 }
+  query.mockResolvedValueOnce({ rows: [data] })
+  const response = await call({ ...scope, owner: 2, site: 3, action: 'morning', zone: 'UTC' })
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('m.space_id=$3'), [
+    5,
+    9,
+    23,
+    scope.day,
+    'UTC',
+  ])
+  expect(response.headers.get('cache-control')).toContain('no-store')
+  expect(morningCard(await response.json(), scope.day)).toEqual(data)
+  expect(morningCard({ ...data, photos: -1 }, scope.day)).toBeNull()
+  expect(quests(data)[0].draft).toBe('Show my daily briefing for ' + scope.day)
+  expect((await call({ ...scope, action: 'morning', zone: 'bad' })).status).toBe(400)
+})
+it('previews exact odometer entries, vehicle changes and reports, rejecting guesses', () => {
+  const book = { ...scope, rows: [], month: 0, today: 0 }
+  expect(propose('Log drive Escape from 120 to 132.1 for Pier', book)?.label).toContain('12.1 mi')
+  expect(propose('Add vehicle Bluebird', book)?.values).toEqual({ slot: 'v1', name: 'Bluebird' })
+  expect(propose('Rename vehicle Soul Van to Ranger', book)?.values).toEqual({
+    slot: 'van',
+    name: 'Ranger',
+  })
+  for (const cmd of [
+    'Add vehicle Escape',
+    'Log drive Car from 12 to 14 for Park',
+    'Log drive Escape from 8 to 4 for Pier',
+    'Rename vehicle Escape to =sum(A1)',
+  ])
+    expect(propose(cmd, book)).toBeNull()
+  expect(propose('Show mileage for Escape', book)?.action).toBeUndefined()
+})

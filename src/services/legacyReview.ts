@@ -1,4 +1,4 @@
-export const reviewSQL = `select f.id,min(c.slug) as channel,
+export const reviewSQL = `select f.id,min(c.slug) as channel,min(m.created_at) as synced,
 (count(distinct c.slug)=1 and f.filename not like '%-aos1-%'
 and bool_and(coalesce((m.content->'metadata'->>'mediaUrl')=f.url,false))
 and bool_and(m.content->'metadata'->>'sourceTime' is null and m.content->'metadata'->>'syncOwner' is null)

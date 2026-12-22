@@ -77,7 +77,13 @@ export function outline(rows: Entry[]) {
 }
 
 export type Report = { slot: Vehicle; trips: number; manual: number; gps: number }
-export type Review = { id: number; channel: string; eligible: boolean; noted: boolean }
+export type Review = {
+  synced?: string
+  id: number
+  channel: string
+  eligible: boolean
+  noted: boolean
+}
 export const profileName = (name: unknown) =>
   typeof name === 'string' &&
   name.trim().length > 0 &&

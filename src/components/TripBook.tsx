@@ -7,6 +7,7 @@ import { Tracker } from './Tracker'
 import { vehicles, vehicleOf, outline, distance, type Vehicle } from './road'
 import { saveMileage } from './saveMileage'
 type Props = {
+  command?: string
   useOutline?: (plan: ReturnType<typeof outline>) => void
   expectedOwner?: number
   expectedSite?: number
@@ -59,6 +60,7 @@ export function TripBook(props: Props) {
   )
 }
 function Ledger({
+  command,
   expectedOwner,
   expectedSite,
   origin = '',
@@ -70,6 +72,7 @@ function Ledger({
   useOutline,
 }: Props & { day: string }) {
   const [book, show] = useState<Book | null>(null)
+  const [previews, preview] = useState<{ id: number; image: string }[]>([])
   const [vehicle, pick] = useState<Vehicle>('none')
   const [label, name] = useState('')
   const [start, begin] = useState('')
@@ -83,6 +86,7 @@ function Ledger({
     pending.current?.abort()
     pending.current = null
     session.current = null
+    preview([])
     show(null)
     pick('none')
     begin('')
@@ -168,6 +172,23 @@ function Ledger({
         }
         return
       }
+      if (action === 'inspect') {
+        if (abort.signal.aborted || document.hidden) return
+        if (
+          !book ||
+          token?.() !== jwt ||
+          data.owner !== book.owner ||
+          data.site !== book.site ||
+          data.day !== day ||
+          !Array.isArray(data.previews) ||
+          data.previews.length > 4
+        )
+          throw Error()
+        preview(data.previews)
+        say(data.previews.length + ' previews loaded. Missing images stay hidden.')
+        return
+      }
+      preview([])
       const result = decodeBook(data, day)
       if (abort.signal.aborted || document.hidden) return
       if (
@@ -224,7 +245,13 @@ function Ledger({
           disabled={busy || !day}
           onClick={() => (book ? clear() : send('view'))}
         >
-          {book ? 'Close log' : archive ? 'Link to my journal' : 'Journeys & verified videos'}
+          {book
+            ? 'Close log'
+            : archive
+              ? 'Link to my journal'
+              : command
+                ? 'Review mileage request'
+                : 'Journeys & verified videos'}
         </button>
         {origin && <small>{origin.replace('https://', '')}</small>}
       </div>
@@ -286,7 +313,7 @@ function Ledger({
                 </button>
               </div>
               <small>Includes private labels and readings. Choose a trusted destination.</small>
-              <JourneyTools book={book} send={send} />
+              <JourneyTools book={book} send={send} command={command} previews={previews} />
               {book.rows.length < 100 && (
                 <p>
                   {names[vehicle]} ·{' '}

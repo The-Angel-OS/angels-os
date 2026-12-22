@@ -1,4 +1,6 @@
 'use client'
+import { vehicleIntent } from './journalCommands'
+import { TripBook } from './TripBook'
 import { dayIntent } from './photoDay'
 import { DayPanel } from './DayPanel'
 import { useEffect, useRef, useState } from 'react'
@@ -82,6 +84,18 @@ type Props = {
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
+  if (vehicleIntent(question))
+    return (
+      <div style={{ maxHeight: '50vh', overflowY: 'auto', flexShrink: 0 }}>
+        <TripBook
+          key={JSON.stringify([origin, space, channel, question])}
+          command={question.trim()}
+          expectedOwner={Number(user)}
+          origin={origin}
+          token={props.token}
+        />
+      </div>
+    )
   const intent = dayIntent(question)
   if (intent)
     return (
