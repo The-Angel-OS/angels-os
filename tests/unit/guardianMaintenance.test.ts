@@ -39,3 +39,12 @@ it('briefing restricts history to the requested module and omits patch text',asy
  expect(result).not.toContain('hidden')
  expect(query.mock.calls[0][1]).toEqual([input.path])
 })
+
+it('separates stale reports, missing evidence and negative control failures',async()=>{
+ const {nextCheck}=await import('@/services/guardianMaintenance')
+ expect(nextCheck({status:'verified'},true)).toContain('Refresh')
+ expect(nextCheck({status:'unavailable'},false)).toContain('connection')
+ expect(nextCheck({status:'investigate',control:'failed'},false)).toContain('baseline')
+ expect(nextCheck({status:'investigate',control:'passed',regression:'passed'},false)).toContain('negative control')
+ expect(nextCheck({status:'verified',control:'passed',regression:'failed'},false)).toContain('expected')
+})

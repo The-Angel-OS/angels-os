@@ -28,6 +28,12 @@ export function priceCheck(p: Policy, cost: number, shipping: number, price: num
   return { floor: low, left: net(price), meets: net(price) >= p.target }
 }
 export function merchantIntent(raw: string) {
+  if (
+    /^(?:check (?:my )?(?:shop|printify)|diagnose (?:my )?(?:shop|shipping)|show (?:my )?shipping preferences)[?!.]?$/i.test(
+      raw.trim(),
+    )
+  )
+    return { kind: 'view' }
   const text = raw.trim().replace(/[?!.]$/, '')
   if (/^(?:propose (?:draft )?prices|compare (?:printify )?shipping)$/i.test(text))
     return { kind: 'view' }
@@ -58,4 +64,13 @@ export function previewFreight(
   const total = price + buyer
   const check = priceCheck(policy, cost, freight, total)
   return check && { seller, buyer, total, left: check.left, meets: check.meets }
+}
+
+export type ShippingPreference = { mode: 'included' | 'buyer' | 'split'; limit: number }
+export function shippingPreference(value: unknown): ShippingPreference | undefined {
+  if (!value || typeof value !== 'object') return
+  const { mode, limit } = value as ShippingPreference
+  if (mode === 'included' || mode === 'buyer') return { mode, limit: 0 }
+  if (mode === 'split' && Number.isSafeInteger(limit) && limit >= 0 && limit <= 9999999)
+    return { mode, limit }
 }

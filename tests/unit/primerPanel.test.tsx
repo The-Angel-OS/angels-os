@@ -317,3 +317,29 @@ it('suggests a sequence without saving a draft', async () => {
     )
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
+it('keeps shipping changes local until an explicit save and isolates the next portal',async()=>{
+ const calls:any[]=[]
+ const basket={id:125,title:'Test shirt',amount:2695,terms:{rate:300,fixed:30,reserve:100,target:500},cost:1129,shipping:799,current:1411,left:556,floor:2600,proposal:'fixture'}
+ const preference={mode:'split',limit:500}
+ vi.stubGlobal('fetch',vi.fn(async (_url,init)=>{
+  const body=JSON.parse(init.body)
+  calls.push(body)
+  return {ok:true,json:async()=>({owner:9,site:5,lines:[],revision:'0',policy:null,message:body.action==='remember'?'Preference recorded':'Checked',baskets:[basket],
+   preference:body.action==='remember'?preference:undefined,
+   delivery:body.action==='quote'?{product:125,proposal:'fixture',code:'dc',checked:'2026-12-22T00:00:00Z',options:[{id:'standard',label:'Standard',cents:535}]}:undefined})}
+ }))
+ render(<PrimerCard {...props} question="Diagnose my shop" />)
+ fireEvent.click(screen.getByText('Open merchant desk · pricing policy'))
+ fireEvent.click(await screen.findByText(/Review checkout #125/))
+ fireEvent.click(screen.getByText('Buyer preview · Sandbox'))
+ fireEvent.click(screen.getByText('Quote Washington DC 20500'))
+ fireEvent.change(await screen.findByLabelText(/Shipping policy · preview only/),{target:{value:'split'}})
+ expect(screen.getByText(/Buyer total \$27.30/)).toBeTruthy()
+ expect(calls.map(x=>x.action)).toEqual(['load','quote'])
+ fireEvent.click(screen.getByText('Save my preview preference'))
+ await screen.findByText('Preference recorded')
+ expect(calls[2]).toMatchObject({action:'remember',site:5,owner:9,preference})
+ expect(calls[2]).not.toHaveProperty('destination')
+ fireEvent(window,new Event('nimue:portal'))
+ expect(screen.queryByText('Save my preview preference')).toBeNull()
+})

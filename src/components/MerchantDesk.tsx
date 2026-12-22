@@ -1,6 +1,12 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { previewFreight, validPolicy, type Policy } from './merchantPlan'
+import {
+  type ShippingPreference,
+  shippingPreference,
+  previewFreight,
+  validPolicy,
+  type Policy,
+} from './merchantPlan'
 const usd = (n: number) => (n < 0 ? '−$' : '$') + (Math.abs(n) / 100).toFixed(2)
 const input = {
   background: '#15303a',
@@ -35,6 +41,9 @@ type Basket = {
   proposal?: string
 }
 type Result = {
+  preference?: ShippingPreference
+  advice?: string[]
+
   baskets?: Basket[]
   delivery?: {
     product: number
@@ -85,10 +94,19 @@ export function MerchantDesk({
     }
   }, [])
   async function run(
-    action: 'load' | 'save' | 'confirm' | 'rehearse' | 'approve' | 'quote' | 'reconcile',
+    action:
+      | 'load'
+      | 'save'
+      | 'confirm'
+      | 'rehearse'
+      | 'approve'
+      | 'quote'
+      | 'reconcile'
+      | 'remember',
     policy?: Policy,
     basket?: Basket,
     destination?: 'dc' | 'ny',
+    preference?: ShippingPreference,
   ) {
     if (pending.current) return
     const jwt = token?.()
@@ -116,6 +134,7 @@ export function MerchantDesk({
         credentials: token ? 'omit' : 'same-origin',
         signal: abort.signal,
         body: JSON.stringify({
+          preference,
           action,
           product: basket?.id,
           key: basket?.key,
@@ -146,6 +165,18 @@ export function MerchantDesk({
         (card.policy && !validPolicy(card.policy))
       )
         throw Error('Unexpected dashboard response.')
+      if (action === 'remember') {
+        if (
+          !data ||
+          card.owner !== data.owner ||
+          card.site !== data.site ||
+          !shippingPreference(card.preference)
+        )
+          throw Error('Refresh the desk and retry.')
+        set({ ...data, preference: card.preference })
+        say(card.message)
+        return
+      }
       session.current = jwt
       set(card)
       say(card.message)
@@ -184,6 +215,26 @@ export function MerchantDesk({
         {data ? 'Refresh merchant desk' : 'Open merchant desk · pricing policy'}
       </button>
       <div role="status">{status}</div>
+      {data && (
+        <>
+          <details open={/^(check|diagnose)/i.test(question.trim())}>
+            <summary>Leo · Shop checks</summary>
+            {data.advice?.map((item) => (
+              <p key={item}>{item}</p>
+            ))}
+            <p>Read-only checks. Retry after a correction to verify it.</p>
+            <button type="button" style={input} onClick={() => run('load')}>
+              Recheck shop
+            </button>
+          </details>
+          {data.baskets?.length ? (
+            <p>
+              Choose a draft, then open Buyer preview to compare delivery or save your shipping
+              preference.
+            </p>
+          ) : null}
+        </>
+      )}
       {data && (
         <>
           <p>
@@ -345,6 +396,8 @@ export function MerchantDesk({
                       key={[b.id, b.proposal, data.delivery.code, data.delivery.checked].join(':')}
                       basket={b}
                       delivery={data.delivery}
+                      saved={shippingPreference(data.preference)}
+                      remember={(value) => run('remember', undefined, undefined, undefined, value)}
                     />
                   </section>
                 )}
@@ -407,12 +460,18 @@ const journey = [
 function FreightPreview({
   basket,
   delivery,
+  saved,
+  remember,
 }: {
+  saved?: ShippingPreference
+  remember: (value: ShippingPreference) => void
   basket: Basket
   delivery: NonNullable<Result['delivery']>
 }) {
-  const [mode, change] = useState('included')
-  const [limit, update] = useState('5.00')
+  const [mode, change] = useState<string>(saved?.mode ?? 'included')
+  const [limit, update] = useState(
+    saved?.mode === 'split' ? (saved.limit / 100).toFixed(2) : '5.00',
+  )
   const [step, move] = useState(0)
   const valid = /^\d{1,5}(?:\.\d{1,2})?$/.test(limit)
   const cap = mode === 'included' ? null : mode === 'buyer' ? 0 : Math.round(Number(limit) * 100)
@@ -467,8 +526,34 @@ function FreightPreview({
         </div>
       )}
       <p>
-        Before tax, including estimated fees. Nothing is saved or charged. The draft still budgets{' '}
+        Before tax, including estimated fees. Checkout is unchanged. The draft still budgets{' '}
         {usd(basket.shipping)} for shipping.
+      </p>
+      <button
+        type="button"
+        style={input}
+        disabled={
+          (mode === 'split' && !valid) ||
+          (saved?.mode === mode && saved.limit === (cap ?? 0) && mode === 'split') ||
+          (saved?.mode === mode && mode !== 'split')
+        }
+        onClick={() => {
+          const value = shippingPreference({ mode, limit: cap ?? 0 })
+          if (value) remember(value)
+        }}
+      >
+        Save my preview preference
+      </button>
+      <p>
+        {saved
+          ? 'Saved for this portal · ' +
+            (saved.mode === 'included'
+              ? 'Shop pays'
+              : saved.mode === 'buyer'
+                ? 'Buyer pays'
+                : 'Shop covers up to ' + usd(saved.limit))
+          : 'No saved preference for this portal.'}{' '}
+        Only the payment split is remembered. Sample quotes expire when you leave.
       </p>
       <details>
         <summary>Rehearse tracking · simulated order</summary>
