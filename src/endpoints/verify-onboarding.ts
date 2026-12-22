@@ -3,7 +3,7 @@
  *
  * Runs the idempotent onboarding invariant check (verifyEndeavorOnboarding):
  * ensures AI Bus + Main + DM spaces, re-homes page-comment channels onto the
- * AI Bus, and backfills space-memberships for every active tenant member.
+ * AI Bus, and backfills eligible public and community memberships only.
  *
  * super_admin or ?key=CRON_SECRET.
  *   ?tenant=<slug>  heal one tenant

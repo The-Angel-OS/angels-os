@@ -115,8 +115,8 @@ describe('mergeVisibleSpaceIds (pure)', () => {
  */
 function mockPayload(byCollection: Record<string, Array<Record<string, unknown>>>) {
   return {
-    find: async ({ collection }: { collection: string }) => ({
-      docs: byCollection[collection] || [],
+    find: async ({ collection, where }: { collection: string; where?: {id?:unknown} }) => ({
+      docs: (where?.id && byCollection.grantedSpaces) || byCollection[collection] || [],
     }),
   }
 }
@@ -149,6 +149,7 @@ describe('resolveVisibleSpaceIds', () => {
     const payload = mockPayload({
       'tenant-memberships': [{ tenant: 5, status: 'active' }],
       spaces: [{ id: 10 }], // only the non-private one is returned by the query
+      grantedSpaces: [{ id: 99, slug: 'private-team' }],
       'space-memberships': [{ space: 99 }], // explicit grant to a private space
     })
     const ids = await resolveVisibleSpaceIds(payload, { id: 1, roles: ['member'] })
@@ -193,4 +194,14 @@ describe('buildSpaceVisibilityFilter', () => {
     expect(await buildSpaceVisibilityFilter(mockPayload({}), { id: 1, roles: ['admin'] }, 'space')).toBe(true)
     expect(await buildSpaceVisibilityFilter(mockPayload({}), null, 'space')).toBe(false)
   })
+})
+
+it('rejects stray personal-space grants even if a batch created an active membership', async () => {
+  const payload = mockPayload({
+    spaces: [],
+    grantedSpaces: [{id: 42,slug:'my-nimue-5-3',tenant:5}],
+    'space-memberships': [{space:42}],
+  })
+  expect(await resolveVisibleSpaceIds(payload,{id:9,roles:['member']})).toBe(false)
+  expect(await resolveVisibleSpaceIds(payload,{id:3,roles:['member']})).toEqual([42])
 })

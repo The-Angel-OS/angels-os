@@ -28,3 +28,8 @@ A vehicle rename also updates names on prior reports. A report uses the selected
 ## Build a story
 
 Ask “Show my daily briefing for yesterday” and choose Show my photos. With permission to create drafts and no existing selection, Suggest a photo sequence selects the first, middle and last available photographs on this page. It uses their order, without analyzing the images. Change the selection, add stops or a linked video, and review before creating a draft. Private receipt and mileage counts stay out of the story.
+
+
+## Private space safeguards
+
+The nightly membership check, new user and tenant membership hooks, invitation acceptance and pending membership activation enroll only in public or community spaces. Personal and system spaces are excluded. A personal journal requires exactly one active space administrator and no other memberships. If the personal activity panel is unavailable, have an operator check that invariant before attempting another setup. Never bypass the ownership check to restore the feed.

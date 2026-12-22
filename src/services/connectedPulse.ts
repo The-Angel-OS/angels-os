@@ -37,8 +37,17 @@ export const pulseHandler: PayloadHandler = async (req) => {
     "select id from tenants where domain=$1 and status='active' limit 2",
     [host === 'spacesangels.com' ? 'www.spacesangels.com' : host],
   )
-  const data =
-    sites.rows.length === 1 ? await personalPulse(req.payload, sites.rows[0].id, req.user.id) : null
+  let data
+  try {
+    data =
+      sites.rows.length === 1
+        ? await personalPulse(req.payload, sites.rows[0].id, req.user.id)
+        : null
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Personal space requires review')
+      return Response.json({ error: 'Personal space requires review' }, { status: 409, headers })
+    throw error
+  }
   return data ? Response.json(data, { headers }) : new Response(null, { status: 403, headers })
 }
 export async function operatingPulse(payload: Payload) {

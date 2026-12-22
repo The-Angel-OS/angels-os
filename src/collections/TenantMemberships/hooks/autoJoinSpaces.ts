@@ -1,9 +1,9 @@
+import { enrollmentSpaces, canEnroll } from '@/utilities/enrollmentSpaces'
 import type { CollectionAfterChangeHook } from 'payload'
-import { AI_BUS_SPACE_SLUG } from '@/utilities/ensureSystemSpace'
 
 /**
  * autoJoinSpaces — When a TenantMembership becomes active, auto-join
- * the user to ALL spaces in that tenant.
+ * the user to eligible shared spaces in that tenant.
  *
  * This closes the gap where:
  * - `autoJoinTenantSpaces` (Users hook) only fires on user creation
@@ -17,7 +17,7 @@ import { AI_BUS_SPACE_SLUG } from '@/utilities/ensureSystemSpace'
  * The AI Bus is a system space (slug `ai-bus`) seeded `private`. Ordinary members
  * must NOT get a space-membership row to it — it surfaces in the sidebar via a
  * dedicated special-case in fetchUserSpaces, and its channel/message read access
- * stays governed by the canonical resolver. Auto-join everything BUT the AI Bus.
+ * stays governed by the canonical resolver. Private spaces require separate authorization.
  */
 
 
@@ -33,10 +33,10 @@ export const autoJoinSpaces: CollectionAfterChangeHook = async ({ doc, operation
   try {
     const { payload } = req
 
-    // Find all spaces in this tenant EXCEPT the AI Bus system space.
+    // Only public and community spaces qualify.
     const spaces = await payload.find({
       collection: 'spaces',
-      where: { and: [{ tenant: { equals: tenantId } }, { slug: { not_equals: AI_BUS_SPACE_SLUG } }] },
+      where: enrollmentSpaces(tenantId),
       sort: 'createdAt',
       limit: 100,
       depth: 0,
@@ -46,7 +46,7 @@ export const autoJoinSpaces: CollectionAfterChangeHook = async ({ doc, operation
 
     if (spaces.totalDocs === 0) return doc
 
-    for (const space of spaces.docs) {
+    for (const space of spaces.docs.filter(canEnroll)) {
       try {
         // Check if membership already exists (idempotent)
         const existing = await payload.find({

@@ -1,3 +1,4 @@
+import { enrollmentSpaces, canEnroll } from '@/utilities/enrollmentSpaces'
 /**
  * verifyEndeavorOnboarding — the repeatable onboarding invariant check.
  *
@@ -10,7 +11,7 @@
  *   ✓ Main Community space (isMain: true) + human channels
  *   ✓ DM space (slug: direct-messages)
  *   ✓ ALL page-comment channels homed on the AI Bus (re-parent any that drifted)
- *   ✓ Every ACTIVE tenant-member has a space-membership in each space
+ *   ✓ Every ACTIVE tenant-member has a space-membership in eligible public and community spaces
  *
  * Returns a structured report of what existed vs. what was healed.
  */
@@ -60,7 +61,7 @@ export async function verifyEndeavorOnboarding(
   }
 
   // 3. Backfill space-memberships: every ACTIVE tenant member should belong to
-  //    every space in the tenant. (Closes the new-member-sees-nothing gap.)
+  //    the public and community spaces only. (Closes the new-member-sees-nothing gap.)
   let membersBackfilled = 0
   let spacesCount = 0
   let membersCount = 0
@@ -68,7 +69,7 @@ export async function verifyEndeavorOnboarding(
     const [spaces, members] = await Promise.all([
       payload.find({
         collection: 'spaces',
-        where: { tenant: { equals: tenantId } },
+        where: enrollmentSpaces(tenantId),
         limit: 200,
         depth: 0,
         overrideAccess: true,
@@ -81,13 +82,14 @@ export async function verifyEndeavorOnboarding(
         overrideAccess: true,
       }),
     ])
-    spacesCount = spaces.docs.length
+    const eligibleSpaces = spaces.docs.filter(canEnroll)
+    spacesCount = eligibleSpaces.length
     membersCount = members.docs.length
 
-    const spaceIds = spaces.docs.map((s) => s.id)
+    const spaceIds = eligibleSpaces.map((s) => s.id)
 
     // SEQUENTIAL only — never parallelize creates on the max=3 pool (deadlock).
-    for (const m of members.docs as Array<{ user: unknown }>) {
+    for (const m of (spaceIds.length ? members.docs : []) as Array<{ user: unknown }>) {
       const userId = typeof m.user === 'object' && m.user ? (m.user as { id: number | string }).id : m.user
       if (userId == null) continue
 
@@ -103,7 +105,7 @@ export async function verifyEndeavorOnboarding(
           String(typeof d.space === 'object' && d.space ? (d.space as { id: number | string }).id : d.space),
         ),
       )
-      for (const space of spaces.docs) {
+      for (const space of eligibleSpaces) {
         if (joined.has(String(space.id))) continue
         try {
           await payload.create({

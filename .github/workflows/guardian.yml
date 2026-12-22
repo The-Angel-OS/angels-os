@@ -59,6 +59,9 @@ jobs:
           tests/unit/fulfillment/printful-pod.test.ts
           tests/unit/membershipSubscriptionMetadata.test.ts
           tests/unit/joinTenantOnMembership.test.ts
+          tests/unit/services/PermissionService.test.ts
+          tests/unit/hooks/autoJoinTenantSpaces.test.ts
+          tests/unit/endpoints/tenant-invite-accept.test.ts
           tests/unit/phaseEleven.test.ts
           tests/unit/phaseTen.test.ts
           tests/unit/phaseNine.test.ts

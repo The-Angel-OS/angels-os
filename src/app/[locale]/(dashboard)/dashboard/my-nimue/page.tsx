@@ -38,7 +38,22 @@ export default async function MyNimue() {
     overrideAccess: true,
     where: { tenant: { equals: site.id }, user: { equals: owner }, status: { equals: 'active' } },
   })
-  const home = grants.totalDocs ? await lookupHome(payload, site.id, owner) : null
+  let home
+  try {
+    home = grants.totalDocs ? await lookupHome(payload, site.id, owner) : null
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'Personal space requires review') throw error
+    return (
+      <section className="max-w-xl space-y-4 p-5" role="alert">
+        <h1 className="text-3xl font-semibold">My Nimue</h1>
+        <h2 className="text-lg font-medium">Private space needs a membership review</h2>
+        <p>Your journal and uploads are hidden. Ask a portal administrator to confirm that this
+          space is private and has just one member, its original owner.</p>
+        <p>After the membership check, reopen My Nimue. You do not need to set up sync again.</p>
+        <Link className="underline" href="/dashboard">Back to Overview</Link>
+      </section>
+    )
+  }
   if (!home)
     return (
       <section className="max-w-xl space-y-4 p-5">

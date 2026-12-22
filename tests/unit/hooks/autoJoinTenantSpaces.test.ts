@@ -92,12 +92,12 @@ describe('autoJoinTenantSpaces', () => {
 
   // ── happy path ────────────────────────────────────────────────────────────
 
-  it('creates space-membership for all spaces of the tenant', async () => {
+  it('creates space-membership only for public and community spaces', async () => {
     const p = {
       ...makePayload(),
       find: vi.fn().mockImplementation(({ collection }: any) => {
         if (collection === 'tenant-memberships') return Promise.resolve({ docs: [{ id: 1, tenant: 10, status: 'active' }], totalDocs: 1 })
-        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 50, name: 'Main Space', tenant: 10 }, { id: 51, name: 'Support Space', tenant: 10 }], totalDocs: 2 })
+        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 50, name: 'Main Space', visibility: 'public', tenant: 10 }, { id: 51, name: 'Support Space', visibility:'community', tenant: 10 }, {id:52,slug:'my-nimue-10-1',visibility:'private',tenant:10}, {id:53,slug:'invite',visibility:'invite_only',tenant:10}], totalDocs: 4 })
         if (collection === 'space-memberships') return Promise.resolve({ docs: [], totalDocs: 0 })
         return Promise.resolve({ docs: [], totalDocs: 0 })
       }),
@@ -139,7 +139,7 @@ describe('autoJoinTenantSpaces', () => {
       ...makePayload(),
       find: vi.fn().mockImplementation(({ collection }: any) => {
         if (collection === 'tenant-memberships') return Promise.resolve({ docs: [{ id: 1, tenant: { id: 20 }, status: 'active' }], totalDocs: 1 })
-        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 60, name: 'Space', tenant: 20 }], totalDocs: 1 })
+        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 60, name: 'Space', visibility: 'public', tenant: 20 }], totalDocs: 1 })
         if (collection === 'space-memberships') return Promise.resolve({ docs: [], totalDocs: 0 })
         return Promise.resolve({ docs: [], totalDocs: 0 })
       }),
@@ -163,7 +163,7 @@ describe('autoJoinTenantSpaces', () => {
       ...makePayload(),
       find: vi.fn().mockImplementation(({ collection }: any) => {
         if (collection === 'tenant-memberships') return Promise.resolve({ docs: [{ id: 1, tenant: 10, status: 'active' }], totalDocs: 1 })
-        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 50, name: 'Main Space' }], totalDocs: 1 })
+        if (collection === 'spaces') return Promise.resolve({ docs: [{ id: 50, name: 'Main Space', visibility: 'public' }], totalDocs: 1 })
         if (collection === 'space-memberships') return Promise.resolve({ docs: [{ id: 999 }], totalDocs: 1 })
         return Promise.resolve({ docs: [], totalDocs: 0 })
       }),
@@ -193,12 +193,12 @@ describe('autoJoinTenantSpaces', () => {
           const tenantId = clauses.find((c: any) => c?.tenant)?.tenant?.equals
           if (tenantId === 10) {
             return Promise.resolve({
-              docs: [{ id: 50, name: 'Main', tenant: 10 }, { id: 51, name: 'Support', tenant: 10 }],
+              docs: [{ id: 50, name: 'Main', visibility: 'public', tenant: 10 }, { id: 51, name: 'Support', visibility: 'public', tenant: 10 }],
               totalDocs: 2,
             })
           }
           return Promise.resolve({
-            docs: [{ id: 60, name: 'Space', tenant: tenantId }],
+            docs: [{ id: 60, name: 'Space', visibility: 'public', tenant: tenantId }],
             totalDocs: 1,
           })
         }
@@ -226,7 +226,7 @@ describe('autoJoinTenantSpaces', () => {
         }
         if (collection === 'spaces') {
           spacesWhere = where
-          return Promise.resolve({ docs: [{ id: 50, name: 'Main', tenant: 10 }], totalDocs: 1 })
+          return Promise.resolve({ docs: [{ id: 50, name: 'Main', visibility: 'public', tenant: 10 }], totalDocs: 1 })
         }
         return Promise.resolve({ docs: [], totalDocs: 0 })
       }),

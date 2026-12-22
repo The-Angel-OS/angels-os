@@ -188,7 +188,9 @@ export const logbook: PayloadHandler = async (req) => {
       },
       { headers },
     )
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Personal space requires review')
+      return fail(403)
     return fail(503)
   }
 }

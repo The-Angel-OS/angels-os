@@ -38,7 +38,7 @@ function makeReq(
     if (collection === 'contacts')
       return Promise.resolve({ docs: [], totalDocs: 0 })
     if (collection === 'spaces')
-      return Promise.resolve({ docs: [{ id: 99, name: 'Main Space' }], totalDocs: 1 })
+      return Promise.resolve({ docs: [{ id: 99, name: 'Main Space', visibility: 'public' }], totalDocs: 1 })
     if (collection === 'space-memberships')
       return Promise.resolve({ docs: [], totalDocs: 0 })
     return Promise.resolve({ docs: [], totalDocs: 0 })
