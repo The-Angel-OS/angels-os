@@ -250,7 +250,7 @@ export async function submitPrintifyOrder(
     !Number.isSafeInteger(Number(item.variantId || item.externalVariantId)) || Number(item.variantId || item.externalVariantId)<=0))
     throw Error('Printify requires an exact product and variant on every line')
   if (!shopId || process.env.PRINTIFY_ORDER_SHOP_ID !== String(shopId)) {
-    throw Error('Printify catalog only. Supplier orders are disabled.')
+    throw Error('Printify is read-only. Supplier order submission is disabled.')
   }
   const res = await printifyFetch<{ id?: string; status?: string }>(
     apiToken,

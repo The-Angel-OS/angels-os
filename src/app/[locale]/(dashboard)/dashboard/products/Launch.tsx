@@ -48,7 +48,7 @@ export async function Launch({ payload, site }: { payload: Payload; site: number
         <li>
           <b>Choose a source.</b>{' '}
           {pod?.printify?.connected
-            ? 'Printify linked · catalog only'
+            ? 'Printify linked · read-only access'
             : pod?.printful?.connected
               ? 'Printful linked'
               : 'Use an original listing or connect a supplier below'}
