@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'Where can I find Leo quests and history?',steps:[
+    'Open a day in the journal and choose Leo quests & history. Done and Dismiss save private decisions. Open the original day to undo.',
+    'Suggest a photo sequence keeps the endpoints and favors a middle photo near a receipt, fuel or odometer sync. Verify timing before drafting.',
+    'Portal managers can check private space access on Overview. Review membership intent before acting on a timing flag.',
+  ]},
   {q:'How do I use the morning briefing and private previews?',steps:[
     'Nimue Home shows yesterday on your owned sync portal. Suggested quests open the journal, receipts or a request you can send to Leo. A shared date is only a suggestion.',
     'Under Legacy upload review, check older uploads and load private previews four at a time. Held images stay hidden. Acknowledgment covers the listed channel batch across pages.',

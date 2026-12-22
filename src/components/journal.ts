@@ -1,5 +1,24 @@
 export type Video = { id: string; title: string }
+// Timeline is already ordered by source timestamp. Keep both ends and prefer an interior photo close to a private sync event.
+export function sequence<T extends { time: string }>(items: T[], anchors: number[] = []) {
+  if (items.length <= 3) return items
+  const mid = Math.floor(items.length / 2)
+  let pick = mid,
+    best = 31
+  for (let i = 1; i < items.length - 1; i++) {
+    const [h, m] = items[i].time.split(':').map(Number)
+    for (const anchor of anchors) {
+      const delta = Math.abs(h * 60 + m - anchor)
+      if (delta < best || (delta === best && Math.abs(i - mid) < Math.abs(pick - mid))) {
+        best = delta
+        pick = i
+      }
+    }
+  }
+  return [items[0], items[pick], items[items.length - 1]]
+}
 export type DaySummary = {
+  anchors?: number[]
   receipts?: number
   trips?: number
   tenths?: number
@@ -53,6 +72,10 @@ export function readSummary(value: unknown): DaySummary | null {
   const count = (n: number) => Number.isSafeInteger(n) && n >= 0
   if (
     !count(s?.activity) ||
+    (s.anchors !== undefined &&
+      (!Array.isArray(s.anchors) ||
+        s.anchors.length > 1440 ||
+        !s.anchors.every((m) => Number.isInteger(m) && m >= 0 && m < 1440))) ||
     [s.receipts, s.trips, s.tenths, s.linked].some((n) => n !== undefined && !count(n)) ||
     !Array.isArray(s.periods) ||
     s.periods.length !== 3 ||

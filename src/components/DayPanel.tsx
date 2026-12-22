@@ -2,6 +2,7 @@
 import { TripBook } from './TripBook'
 import { useRef, useState, useEffect } from 'react'
 import { blankStory, readStory, readSummary, type DaySummary } from './journal'
+import { sequence } from './journal'
 import { DayTimeline, StoryEditor } from './StoryEditor'
 import { decodeDay, localDay, type DayPage, type Moment } from './photoDay'
 type Props = {
@@ -220,10 +221,7 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
                   const options = data.items
                     .map((m, i) => ({ ...m, position: page * 8 + i }))
                     .filter((m) => m.image)
-                  const picks = options.filter(
-                    (m, i) =>
-                      i === 0 || i === Math.floor(options.length / 2) || i === options.length - 1,
-                  )
+                  const picks = sequence(options, summary?.anchors)
                   remember(Object.fromEntries(picks.map((m) => [m.id, m])))
                   choose(picks.map((m) => m.id))
                   arrange(false)
@@ -232,7 +230,9 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
                 Suggest a photo sequence
               </button>
               <small>
-                First, middle and last available photos on this page.{' '}
+                First and last available photos here, plus an interior photo within 30 minutes of a
+                receipt, fuel or odometer sync when possible. Otherwise the middle photo. Times
+                alone don’t establish a match.{' '}
                 {summary?.trips ? 'Open the journal to add stops. ' : ''}
                 {summary?.receipts ? 'Check receipts privately before sharing.' : ''}
               </small>

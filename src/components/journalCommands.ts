@@ -76,7 +76,18 @@ export function propose(raw: string, book: Book): Proposal | null {
     values,
   }
 }
+export const questNames = {
+  photos: 'Photographs',
+  receipts: 'Receipts',
+  mileage: 'Mileage',
+  videos: 'Videos',
+  journal: 'Journal check-in',
+}
+export type QuestKind = keyof typeof questNames
+export type Decision = { day: string; kind: QuestKind; state: 'done' | 'dismissed' }
 export type Morning = {
+  decisions?: Decision[]
+  history?: Decision[]
   day: string
   photos: number
   receipts: number
@@ -97,17 +108,21 @@ export function morningCard(raw: unknown, day: string) {
   return data
 }
 export function quests(day: Morning) {
-  const items: { label: string; draft?: string }[] = []
+  const items: { kind: QuestKind; label: string; draft?: string }[] = []
   if (day.photos)
     items.push({
+      kind: 'photos',
       label: day.trips ? 'Pair photos with the drive' : 'Pick the day’s photographs',
       draft: 'Show my daily briefing for ' + day.day,
     })
   if (day.receipts)
     items.push({
+      kind: 'receipts',
       label: day.trips ? 'Compare receipts with mileage' : 'Check receipts against the odometer',
     })
-  if (day.trips && !day.receipts) items.push({ label: 'Review the mileage report' })
-  if (day.videos && !day.photos) items.push({ label: 'Review linked videos' })
-  return items
+  if (day.trips && !day.receipts)
+    items.push({ kind: 'mileage', label: 'Review the mileage report' })
+  if (day.videos && !day.photos) items.push({ kind: 'videos', label: 'Review linked videos' })
+  if (!items.length) items.push({ kind: 'journal', label: 'Check the daily journal' })
+  return items.filter((t) => !day.decisions?.some((d) => d.day === day.day && d.kind === t.kind))
 }

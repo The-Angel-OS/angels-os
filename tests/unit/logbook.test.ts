@@ -352,3 +352,53 @@ it('previews exact odometer entries, vehicle changes and reports, rejecting gues
     expect(propose(cmd, book)).toBeNull()
   expect(propose('Show mileage for Escape', book)?.action).toBeUndefined()
 })
+
+import { sequence } from '../../src/components/journal'
+import { healthSQL } from '../../src/components/AccessHealth'
+it('restricts private access checks to one portal and flags extra personal memberships', () => {
+  expect(healthSQL).toContain('and s.tenant_id=$1')
+  expect(healthSQL).not.toContain('$1::int is null')
+  expect(healthSQL).toContain('owners<>1 or members<>1')
+})
+const decision = { ...scope, action: 'quest', zone: 'UTC', kind: 'photos', state: 'done' }
+it('rejects stale portals and invented quests', async () => {
+  expect((await call({ ...decision, site: 7 })).status).toBe(403)
+  expect((await call({ ...decision, owner: 11 })).status).toBe(403)
+  expect(query).not.toHaveBeenCalled()
+  expect((await call(decision)).status).toBe(400)
+  expect((await call({ ...decision, kind: 'constructor' })).status).toBe(400)
+  expect((await call({ ...decision, kind: 'journal', state: 'paid' })).status).toBe(400)
+  expect(query.mock.calls.every(([sql]) => sql.startsWith('select'))).toBe(true)
+})
+it.each(['done', 'dismissed'])(
+  'keeps %s decisions in the scoped journal until undo',
+  async (state) => {
+    const record = { day: scope.day, kind: 'photos', state }
+    query
+      .mockResolvedValueOnce({ rows: [{ photos: 1 }] })
+      .mockResolvedValueOnce({ rows: [record] })
+      .mockResolvedValueOnce({ rows: [record] })
+    const card = await (await call({ ...decision, state })).json()
+    expect(card.history).toEqual([record])
+    expect(quests(card)).toEqual([])
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('on conflict do nothing'), [
+      5,
+      9,
+      23,
+      scope.day,
+      'photos',
+      state,
+    ])
+    expect((await call({ ...decision, state: 'undo' })).status).toBe(200)
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('delete from angel_journal.quests'),
+      [5, 9, 23, scope.day, 'photos'],
+    )
+  },
+)
+it('keeps chronological endpoints and only uses nearby interior anchors', () => {
+  const items = ['06:00', '07:12', '11:00', '14:00', '17:00'].map((time) => ({ time }))
+  expect(sequence(items, [430])).toEqual([items[0], items[1], items[4]])
+  expect(sequence(items, [0])).toEqual([items[0], items[2], items[4]])
+  expect(sequence(items.slice(0, 2))).toHaveLength(2)
+})

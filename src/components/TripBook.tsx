@@ -1,12 +1,14 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { decodeBook, miles, entry, type Book } from './journeyMath'
+import { quests, questNames, morningCard, type Morning } from './journalCommands'
 import { localDay } from './photoDay'
 import { JourneyTools } from './JourneyTools'
 import { Tracker } from './Tracker'
 import { vehicles, vehicleOf, outline, distance, type Vehicle } from './road'
 import { saveMileage } from './saveMileage'
 type Props = {
+  onBrief?: (data: Morning) => void
   command?: string
   useOutline?: (plan: ReturnType<typeof outline>) => void
   expectedOwner?: number
@@ -60,6 +62,7 @@ export function TripBook(props: Props) {
   )
 }
 function Ledger({
+  onBrief,
   command,
   expectedOwner,
   expectedSite,
@@ -82,7 +85,9 @@ function Ledger({
   const [confirm, ask] = useState('')
   const pending = useRef<AbortController | null>(null)
   const session = useRef<string | null | undefined>(null)
+  const [brief, setBrief] = useState<Morning | null>(null)
   function clear() {
+    setBrief(null)
     pending.current?.abort()
     pending.current = null
     session.current = null
@@ -151,6 +156,23 @@ function Ledger({
         throw Error()
       }
       const data = await res.json()
+      if (action === 'quests' || action === 'quest') {
+        if (abort.signal.aborted || document.hidden) return
+        const card = morningCard(data, day)
+        if (
+          !book ||
+          token?.() !== jwt ||
+          data.owner !== book.owner ||
+          data.site !== book.site ||
+          !card ||
+          !Array.isArray(card.history) ||
+          !Array.isArray(card.decisions)
+        )
+          throw Error()
+        setBrief(card)
+        onBrief?.(card)
+        return
+      }
       if (action === 'export') {
         if (abort.signal.aborted || document.hidden) return
         if (
@@ -198,6 +220,7 @@ function Ledger({
       )
         throw Error()
       if (book && (result.owner !== book.owner || result.site !== book.site)) throw Error()
+      setBrief(null)
       show(result)
       if (['profile', 'review', 'note', 'undo'].includes(action)) {
         if (action === 'profile') {
@@ -258,6 +281,71 @@ function Ledger({
       <div role="status">{busy ? 'Checking…' : notice}</div>
       {book && (
         <fieldset disabled={busy} style={{ padding: 0, border: 0, minWidth: 0, margin: 0 }}>
+          {!archive && (
+            <section style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                style={field}
+                onClick={() =>
+                  brief
+                    ? setBrief(null)
+                    : send('quests', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+                }
+              >
+                {brief ? 'Hide quests' : 'Leo quests & history'}
+              </button>
+              {brief && (
+                <>
+                  <p>Private checklist · {day}. Only you mark a task complete.</p>
+                  {quests(brief).map((t) => (
+                    <div key={t.kind}>
+                      <strong>{t.label}</strong>
+                      {(['done', 'dismissed'] as const).map((state) => (
+                        <button
+                          key={state}
+                          type="button"
+                          style={field}
+                          onClick={() =>
+                            send('quest', {
+                              kind: t.kind,
+                              state,
+                              zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                            })
+                          }
+                        >
+                          {state === 'done' ? 'Done' : 'Dismiss'}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                  {!quests(brief).length && <p>All caught up for this day.</p>}
+                  <h4>Quest history</h4>
+                  {!brief.history?.length && <p>No decisions yet.</p>}
+                  {brief.history?.map((d) => (
+                    <div key={d.day + d.kind}>
+                      {d.day} · {questNames[d.kind]} · {d.state}{' '}
+                      {d.day === day && (
+                        <button
+                          type="button"
+                          style={field}
+                          onClick={() =>
+                            send('quest', {
+                              kind: d.kind,
+                              state: 'undo',
+                              zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                            })
+                          }
+                        >
+                          Undo
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <small>Selected day and latest 20 decisions. Open a date to undo.</small>
+                </>
+              )}
+            </section>
+          )}
           {archive ? (
             <>
               {linked ? (
