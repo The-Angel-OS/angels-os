@@ -1,3 +1,6 @@
+import { getJsonSetting, setJsonSetting } from './SettingService'
+import { shippingPreference } from '@/components/merchantPlan'
+import { shopChecks } from './shopChecks'
 import { compareRemote, sampleRates, destination, reconcileSQL } from './checkoutReview'
 import { draftBasket, basketKey } from './draftRehearsal'
 import { sandboxCycle } from './sandboxCycle'
@@ -34,9 +37,16 @@ export const merchantDesk: PayloadHandler = async (req) => {
     const body: any = req.data ?? (await (req as Request).json().catch(() => null))
     if (
       !body ||
-      !['load', 'save', 'confirm', 'rehearse', 'approve', 'quote', 'reconcile'].includes(
-        body.action,
-      ) ||
+      ![
+        'load',
+        'save',
+        'confirm',
+        'rehearse',
+        'approve',
+        'quote',
+        'reconcile',
+        'remember',
+      ].includes(body.action) ||
       typeof body.question !== 'string' ||
       body.question.length > 120
     )
@@ -125,6 +135,32 @@ export const merchantDesk: PayloadHandler = async (req) => {
         : category.title + ' · ' + category.scope + ' → ' + intent.value
     }
     if (body.action !== 'load' && revision !== body.revision) return fail(409)
+    const scope = { tenantId: site, entityName: 'MerchantPreview', entityId: String(owner) }
+    const setting = 'shipping-v1'
+    if (body.action === 'remember') {
+      const preference = shippingPreference(body.preference)
+      if (intent.kind !== 'view' || !preference) return fail(400)
+      await setJsonSetting(req.payload, scope, setting, preference, { isPrivate: true })
+      return Response.json(
+        {
+          site,
+          owner,
+          revision,
+          preference,
+          lines: [],
+          message: 'Preview preference saved. Checkout is unchanged.',
+        },
+        { headers },
+      )
+    }
+    const preference =
+      intent.kind === 'view'
+        ? shippingPreference(
+            await getJsonSetting(req.payload, scope, setting).catch(() => undefined),
+          )
+        : undefined
+    let auditStatus
+    let catalogCount: number | undefined
     if (body.action === 'confirm') {
       if (!confirm) return fail(400)
       const changed = await conn.query(intent.kind === 'label' ? labelSQL : scopeSQL, [
@@ -177,6 +213,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
         : []
     if (intent.kind === 'view') {
       const audit = (await conn.query(reconcileSQL, [site]).catch(() => null))?.rows[0]
+      auditStatus = audit
       lines.push(
         audit
           ? 'Printify · 90 days · ' +
@@ -193,6 +230,7 @@ export const merchantDesk: PayloadHandler = async (req) => {
     }
     if (!confirm) {
       const catalog = await merchantCards(req.payload, site, 1, true).catch(() => null)
+      catalogCount = catalog?.quotes?.length
       if (!catalog) lines.push('Supplier checks unavailable. Connect Printify or retry.')
       for (const [index, q] of (catalog?.quotes ?? []).entries()) {
         const productId = catalog?.productIds[index]
@@ -313,7 +351,27 @@ export const merchantDesk: PayloadHandler = async (req) => {
         ' simulated checks passed. No supplier order.'
     }
     return Response.json(
-      { site, owner, policy: policy ?? null, lines, message, revision, confirm, baskets, delivery },
+      {
+        site,
+        owner,
+        preference,
+        advice:
+          intent.kind === 'view'
+            ? shopChecks(
+                auditStatus,
+                catalogCount,
+                baskets.length,
+                body.action === 'quote' && !delivery,
+              )
+            : undefined,
+        policy: policy ?? null,
+        lines,
+        message,
+        revision,
+        confirm,
+        baskets,
+        delivery,
+      },
       { headers },
     )
   } catch {

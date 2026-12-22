@@ -139,3 +139,5 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 [Guardian 37 — Compare shipping without placing an order](docs/guardian-phase-thirty-seven.md)
 
 [Phase 38 — compare shipping policies and rehearse tracking](docs/guardian-phase-thirty-eight.md)
+
+[Phase 39 — personal shipping previews and Leo diagnostics](docs/guardian-phase-thirty-nine.md)

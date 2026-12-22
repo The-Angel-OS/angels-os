@@ -26,11 +26,20 @@ export async function investigate(){
     healthy:checks.every(c=>c.status==='verified')}
 }
 type Report = Awaited<ReturnType<typeof investigate>>
+export function nextCheck(check:{status:string;control?:string;regression?:string},stale:boolean) {
+  if(stale)return 'Refresh the daily checks against the pinned revision before suggesting an edit.'
+  if(check.status==='unavailable')return 'Check the pinned source and lab connection. Restore access and rerun both controls.'
+  if(check.control!=='passed')return 'The unchanged behavior failed. Reproduce the baseline in Guardian Lab before isolating a code change.'
+  if(check.regression!=='failed')return 'The negative control did not fail as expected. Inspect the regression assertion and verify it catches the broken edit.'
+  if(check.status!=='verified')return 'Conflicting evidence. Repeat both controls before proposing a repair.'
+  return 'Both controls behaved as expected. Reproduce the reported symptom separately before editing.'
+}
 export async function latest(payload:Payload){
   const result = await getJsonSetting<Report>(payload,scope,key)
   if(!result || !Array.isArray(result.checks))return null
   const age = Date.now()-Date.parse(result.at)
-  return {...result, stale:result.revision!==base.revision || !Number.isFinite(age) || age<0 || age>36*3600000}
+  const stale=result.revision!==base.revision || !Number.isFinite(age) || age<0 || age>36*3600000
+  return {...result, stale,checks:result.checks.map(check=>({...check,next:nextCheck(check,stale)}))}
 }
 
 export async function daily(payload:Payload){

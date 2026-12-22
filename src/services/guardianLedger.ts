@@ -65,7 +65,7 @@ type Report=Awaited<ReturnType<typeof import('./guardianMaintenance').latest>>
 export function renderReview(rows:Row[],report:Report=null){
   const summary=report ? '<h2>Daily engineering checks</h2><p>'+esc(report.at)+' · '+
     (report.stale?'Stale report':report.healthy?'All controls passed':'Needs investigation')+'</p><ul>'+
-    report.checks.map(c=>'<li>'+esc(c.path)+' · '+esc(c.status)+'</li>').join('')+'</ul>'+
+    report.checks.map(c=>'<li>'+esc(c.path)+' · '+esc(c.status)+'<br>'+esc(c.next)+'</li>').join('')+'</ul>'+
     '<p>Verified means the control passed and a deliberately broken edit failed on the pinned revision.</p>'
     : '<p>No daily report available.</p>'
   const cards=rows.map(r=>{
