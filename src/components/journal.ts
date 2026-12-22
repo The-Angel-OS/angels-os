@@ -60,6 +60,40 @@ export function readSummary(value: unknown): DaySummary | null {
 // Local edits only. No command can save, publish, or supply a media ID.
 export function refine(text: string, story: Story, ids: number[]) {
   const request = text.trim()
+  const swap = request.match(/^swap photos? (\d+) (?:and|with) (\d+)$/i)
+  if (swap) {
+    const a = Number(swap[1]) - 1,
+      b = Number(swap[2]) - 1
+    if (!ids[a] || !ids[b] || a === b) return null
+    const order = [...ids]
+    ;[order[a], order[b]] = [order[b], order[a]]
+    return { story, ids: order }
+  }
+  const removal = request.match(/^remove (photo|stop|paragraph) (\d+)$/i)
+  if (removal) {
+    const index = Number(removal[2]) - 1
+    const kind = removal[1].toLowerCase()
+    if (kind === 'photo')
+      return ids.length > 1 && ids[index] ? { story, ids: ids.filter((_, i) => i !== index) } : null
+    const items = kind === 'stop' ? story.stops : story.intro.split(/\n+/).filter(Boolean)
+    if (!items[index]) return null
+    const kept = items.filter((_, i) => i !== index)
+    return {
+      story: kind === 'stop' ? { ...story, stops: kept } : { ...story, intro: kept.join('\n\n') },
+      ids,
+    }
+  }
+  if (/^remove video$/i.test(request)) return { story: { ...story, video: '' }, ids }
+  const replace = request.match(/^replace (stop|paragraph) (\d+) with (.+)$/i)
+  if (replace) {
+    const index = Number(replace[2]) - 1,
+      stop = replace[1].toLowerCase() === 'stop'
+    const revised = stop ? [...story.stops] : story.intro.split(/\n+/).filter(Boolean)
+    if (!revised[index]) return null
+    revised[index] = replace[3].trim()
+    const next = stop ? { ...story, stops: revised } : { ...story, intro: revised.join('\n\n') }
+    return readStory(next) ? { story: next, ids } : null
+  }
   const match = request.match(/^move (?:photo )?(\d+) to (?:position )?(\d+)$/i)
   if (match) {
     const from = Number(match[1]) - 1,

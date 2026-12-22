@@ -8,6 +8,7 @@ import { pool } from '@/services/guardianTurn'
 import { Transfer } from './Transfer'
 import { eligible } from '@/services/suitcase'
 import { verifyTarget } from '@/services/portalDirectory'
+import {TripBook} from '@/components/TripBook'
 import { Suitcase } from './Suitcase'
 
 export const dynamic = 'force-dynamic'
@@ -72,7 +73,8 @@ export default async function MyNimue() {
       and c.source='native' and c.type='general' group by f.id order by f.id limit 5001`,
     args,
   )
-  const portable = (await verifyTarget(payload, owner, site.id))
+  const canRecord=await verifyTarget(payload,owner,site.id)
+  const portable = canRecord
     ? inventory.rows
         .filter(
           (row) =>
@@ -114,6 +116,7 @@ export default async function MyNimue() {
           </Link>
         ))}
       </div>
+      {canRecord&&<TripBook expectedOwner={owner} expectedSite={site.id}/>}
       <Suitcase site={site.id} space={home} items={JSON.parse(JSON.stringify(items))} />
       <Transfer site={site.id} files={portable} />
       <p className="text-sm">

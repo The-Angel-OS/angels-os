@@ -25,6 +25,12 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I record mileage and link a verified video?',steps:[
+    'Open My Nimue or Camera Sync. Select Journeys & verified videos and check the date and portal.',
+    'Enter a journey label and both odometer readings. Record journey updates the day and month totals. No GPS permission is required.',
+    'After checking playback in Video Stitch, select a date and Link to my journal. In the private journal, Use video adds it to the preview. Add stop copies only the label.',
+    'Try Swap photos 1 and 2 or Remove paragraph 2 in Edit request. Create draft saves a separate post for review.',
+  ]},
   {q:'How do I edit a daily journal with Leo?',steps:[
     'In your private Leo conversation ask "Show my journal for yesterday." Select Show my photos and pick a few frames.',
     'In Edit request, try "Move photo 2 to 1" or "Add stop The pier". Apply edit changes your preview. You can edit the title and introduction directly.',

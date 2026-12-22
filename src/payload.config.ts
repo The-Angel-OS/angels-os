@@ -9,6 +9,7 @@ import { reviewPage } from './services/guardianLedger'
 import { guardianHealth } from './services/guardianReview'
 import { seoReport } from './services/guardianSeo'
 import { portalDirectory } from './services/portalDirectory'
+import {logbook} from './services/logbook'
 import {photoDay} from './services/photoDay'
 import {suitcase} from './services/suitcase'
 import { pulseHandler } from './services/connectedPulse'
@@ -2681,6 +2682,8 @@ export default buildConfig({
       handler: portalDirectory,
     },
     {
+      path: '/nimue/logbook',method:'post',handler:logbook,
+    },{
       path: '/nimue/photo-day',method:'post',handler:photoDay,
     },{
       path: '/nimue/suitcase',method:'post',handler:suitcase,

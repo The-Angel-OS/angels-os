@@ -50,6 +50,7 @@ jobs:
           tests/unit/primerPanel.test.tsx
           tests/unit/photoDay.test.ts
           tests/unit/dailyJournal.test.ts
+          tests/unit/logbook.test.ts
           tests/unit/supplierAccess.test.ts
           tests/unit/dashboard/navConfig.test.ts
           tests/unit/dashboard/guardianPanel.test.tsx

@@ -135,3 +135,46 @@ it('shows public portal videos even without a photo selection', async () => {
   )
   expect(screen.queryByText(/Create draft/)).toBeNull()
 })
+
+import { TripBook } from '../../src/components/TripBook'
+it('records only an explicitly submitted trip and clears it on portal switch', async () => {
+  const day = '2026-12-21'
+  const book = { day, site: 5, owner: 9, today: 0, month: 0, rows: [] }
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => book })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ...book,
+        today: 12,
+        month: 12,
+        rows: [{ key: 't-100-112', start: 100, end: 112, label: 'Test drive', video: null }],
+      }),
+    })
+  vi.stubGlobal('fetch', fetcher)
+  render(<TripBook day={day} />)
+  expect(fetcher).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Journeys & verified videos'))
+  await screen.findByText('0.0 mi this day')
+  for (const [label, value] of [
+    ['Journey label', 'Test drive'],
+    ['Start miles', '10'],
+    ['End miles', '11.2'],
+  ])
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByText('Record journey · 1.2 mi'))
+  await screen.findByText('1.2 mi this day')
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    site: 5,
+    owner: 9,
+    day,
+    action: 'trip',
+    start: '10',
+    end: '11.2',
+    label: 'Test drive',
+  })
+  fireEvent(window, new Event('nimue:portal'))
+  expect(screen.queryByText('Test drive')).toBeNull()
+})
