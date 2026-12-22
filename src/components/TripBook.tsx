@@ -1,0 +1,337 @@
+'use client'
+import { useState, useEffect, useRef } from 'react'
+import { decodeBook, miles, entry, type Book } from './journeyMath'
+import { localDay } from './photoDay'
+type Props = {
+  expectedOwner?: number
+  expectedSite?: number
+  day?: string
+  origin?: string
+  token?: () => string | null | undefined
+  archive?: { id: string; title: string; verifiedAt: number }
+  useVideo?: (url: string) => void
+  useStop?: (label: string) => void
+}
+const field = {
+  background: '#102d39',
+  color: '#e2f7f5',
+  border: '1px solid #53737e',
+  borderRadius: 8,
+  font: 'inherit',
+  padding: '8px 10px',
+  minHeight: 42,
+  maxWidth: '100%',
+  boxSizing: 'border-box' as const,
+}
+const row = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+  flexWrap: 'wrap' as const,
+  margin: '8px 0',
+}
+export function TripBook(props: Props) {
+  const [date, setDate] = useState(() => localDay('today'))
+  const day = props.day ?? date
+  return (
+    <div
+      style={{
+        padding: '10px 12px',
+        borderRadius: 12,
+        background: '#0d202a',
+        color: '#d8eeef',
+        fontSize: 14,
+      }}
+    >
+      {!props.day && (
+        <label>
+          Journey date{' '}
+          <input style={field} value={day} type="date" onChange={(e) => setDate(e.target.value)} />
+        </label>
+      )}
+      <Ledger key={JSON.stringify([day, props.origin, props.archive?.id])} {...props} day={day} />
+    </div>
+  )
+}
+function Ledger({
+  expectedOwner,
+  expectedSite,
+  origin = '',
+  token,
+  day,
+  archive,
+  useVideo,
+  useStop,
+}: Props & { day: string }) {
+  const [book, show] = useState<Book | null>(null)
+  const [label, name] = useState('')
+  const [start, begin] = useState('')
+  const [end, finish] = useState('')
+  const [busy, wait] = useState(false)
+  const [notice, say] = useState('')
+  const [confirm, ask] = useState('')
+  const pending = useRef<AbortController | null>(null)
+  const session = useRef<string | null | undefined>(null)
+  function clear() {
+    pending.current?.abort()
+    pending.current = null
+    session.current = null
+    show(null)
+    begin('')
+    finish('')
+    name('')
+    wait(false)
+    ask('')
+    say('')
+  }
+  useEffect(() => {
+    const events = ['storage', 'pagehide', 'nimue:portal']
+    events.forEach((e) => window.addEventListener(e, clear))
+    document.addEventListener('visibilitychange', clear)
+    return () => {
+      pending.current?.abort()
+      events.forEach((e) => window.removeEventListener(e, clear))
+      document.removeEventListener('visibilitychange', clear)
+    }
+  }, [])
+  async function send(action: string, values: Record<string, unknown> = {}) {
+    if (pending.current || !day) return
+    const jwt = token?.()
+    if (
+      (token && (!jwt || !/^https:\/\/([a-z0-9-]+\.)?spacesangels\.com$/.test(origin))) ||
+      (!token && origin) ||
+      (book && session.current !== jwt)
+    ) {
+      clear()
+      say('Sign in on your sync portal.')
+      return
+    }
+    const abort = new AbortController()
+    pending.current = abort
+    session.current = jwt
+    wait(true)
+    say('')
+    ask('')
+    try {
+      const res = await fetch(origin + '/api/nimue/logbook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(jwt ? { Authorization: 'JWT ' + jwt } : {}),
+        },
+        cache: 'no-store',
+        redirect: 'error',
+        credentials: token ? 'omit' : 'same-origin',
+        signal: abort.signal,
+        body: JSON.stringify({ ...values, owner: book?.owner, site: book?.site, action, day }),
+      })
+      if (!res.ok) {
+        if (res.status === 409) {
+          say('Already recorded on this day. Reopen to refresh.')
+          return
+        }
+        throw Error()
+      }
+      const result = decodeBook(await res.json(), day)
+      if (abort.signal.aborted || document.hidden) return
+      if (
+        token?.() !== jwt ||
+        (expectedOwner && expectedOwner !== result.owner) ||
+        (expectedSite && expectedSite !== result.site)
+      )
+        throw Error()
+      show(result)
+      begin('')
+      finish('')
+      name('')
+      if (action !== 'view')
+        say(
+          action === 'remove'
+            ? 'Removed from this journal.'
+            : action === 'trip'
+              ? 'Journey saved.'
+              : 'Linked to this day.',
+        )
+    } catch {
+      if (!abort.signal.aborted) {
+        clear()
+        say('Check your sync portal and My Nimue access. Reopen before retrying.')
+      }
+    } finally {
+      if (!abort.signal.aborted) {
+        pending.current = null
+        wait(false)
+      }
+    }
+  }
+  const trip = { action: 'trip', label, start, end }
+  const valid = entry(trip)
+  const linked = archive && book?.rows.some((r) => r.video === archive.id)
+  return (
+    <div>
+      <div style={row}>
+        <button
+          type="button"
+          style={field}
+          disabled={busy || !day}
+          onClick={() => (book ? clear() : send('view'))}
+        >
+          {book ? 'Close log' : archive ? 'Link to my journal' : 'Journeys & verified videos'}
+        </button>
+        {origin && <small>{origin.replace('https://', '')}</small>}
+      </div>
+      <div role="status">{busy ? 'Checking…' : notice}</div>
+      {book && (
+        <fieldset disabled={busy} style={{ padding: 0, border: 0, minWidth: 0, margin: 0 }}>
+          {archive ? (
+            <>
+              {linked ? (
+                <small>Linked on {day}</small>
+              ) : (
+                <button
+                  type="button"
+                  style={field}
+                  disabled={!archive.verifiedAt}
+                  onClick={() =>
+                    send('link', {
+                      video: archive.id,
+                      label: archive.title.slice(0, 120),
+                      reviewed: true,
+                    })
+                  }
+                >
+                  Save playback-checked link for {day}
+                </button>
+              )}
+              <p>
+                Only the chosen day, YouTube ID and title are shared with this journal. Removing a
+                journal link leaves the video and local cleanup history alone.
+              </p>
+            </>
+          ) : (
+            <>
+              <div style={{ ...row, justifyContent: 'space-between' }}>
+                <strong style={{ fontSize: 19, color: '#99ead5' }}>
+                  {miles(book.today)} mi this day
+                </strong>
+                <span>{miles(book.month)} mi this month</span>
+              </div>
+              <label>
+                Journey label
+                <input
+                  style={{ ...field, width: '100%' }}
+                  maxLength={120}
+                  value={label}
+                  placeholder="Soul Van · morning drive"
+                  onChange={(e) => name(e.target.value)}
+                />
+              </label>
+              <div style={row}>
+                {[
+                  ['Start', start, begin],
+                  ['End', end, finish],
+                ].map(([text, value, update]) => (
+                  <label key={String(text)} style={{ flex: 1, minWidth: 105 }}>
+                    {String(text)} miles
+                    <input
+                      style={{ ...field, width: '100%' }}
+                      inputMode="decimal"
+                      value={String(value)}
+                      onChange={(e) => (update as (v: string) => void)(e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                style={field}
+                type="button"
+                disabled={!valid}
+                onClick={() => send('trip', trip)}
+              >
+                Record journey
+                {valid ? ' · ' + miles(Number(valid.end) - Number(valid.start)) + ' mi' : ''}
+              </button>
+              <p>
+                Use the odometer to one decimal place. Only labels or videos you choose go into the
+                editor.
+              </p>
+              {book.rows.map((r) => (
+                <div
+                  key={r.key}
+                  style={{
+                    borderTop: '1px solid #365462',
+                    padding: '8px 0',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  <strong>{r.label}</strong>
+                  <div>
+                    {r.video
+                      ? 'Playback marked verified'
+                      : miles(Number(r.start)) +
+                        ' → ' +
+                        miles(Number(r.end)) +
+                        ' · ' +
+                        miles(Number(r.end) - Number(r.start)) +
+                        ' mi'}
+                  </div>
+                  <div style={row}>
+                    {r.video && (
+                      <a
+                        style={field}
+                        href={'https://youtu.be/' + r.video}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Watch ↗
+                      </a>
+                    )}
+                    {r.video && useVideo && (
+                      <button
+                        type="button"
+                        style={field}
+                        onClick={() => {
+                          useVideo('https://youtu.be/' + r.video)
+                          say('Video selected. Select photos to review the draft.')
+                        }}
+                      >
+                        Use video
+                      </button>
+                    )}
+                    {!r.video && useStop && r.label.length <= 80 && (
+                      <button
+                        type="button"
+                        style={field}
+                        onClick={() => {
+                          useStop(r.label)
+                          say('Label added to stops.')
+                        }}
+                      >
+                        Add stop
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      style={field}
+                      onClick={() =>
+                        confirm === r.key ? send('remove', { key: r.key }) : ask(r.key)
+                      }
+                    >
+                      {confirm === r.key ? 'Confirm removal' : 'Remove'}
+                    </button>
+                    {confirm === r.key && (
+                      <button type="button" style={field} onClick={() => ask('')}>
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {book.rows.length === 100 && <small>Showing the latest 100 records.</small>}
+            </>
+          )}
+        </fieldset>
+      )}
+    </div>
+  )
+}

@@ -1,4 +1,5 @@
 'use client'
+import { TripBook } from './TripBook'
 import { useRef, useState, useEffect } from 'react'
 import { blankStory, readStory, readSummary, type DaySummary } from './journal'
 import { DayTimeline, StoryEditor } from './StoryEditor'
@@ -210,6 +211,20 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
       {editing && data && (
         <>
           {summary && <DayTimeline summary={summary} />}
+          <TripBook
+            day={date}
+            origin={origin}
+            token={token}
+            useVideo={data.canDraft ? (url) => change({ ...story, video: url }) : undefined}
+            useStop={
+              data.canDraft && story.stops.length < 12
+                ? (label) => change({ ...story, stops: [...story.stops, label] })
+                : undefined
+            }
+          />
+          {data.canDraft && !ids.length && (story.video || story.stops.length > 0) && (
+            <small>Select at least one photo to review the story.</small>
+          )}
           <p style={{ margin: '8px 0' }}>
             {data.total
               ? data.total + ' synced · local time · ' + ids.length + ' selected'

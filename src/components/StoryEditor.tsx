@@ -123,6 +123,11 @@ export function StoryEditor({
           'Add stop Edgewater Drive',
           'Move photo 2 to 1',
           'Reverse photos',
+          'Swap photos 1 and 2',
+          'Remove photo 2',
+          'Replace paragraph 1 with We left at dawn.',
+          'Remove stop 2',
+          'Remove video',
           'Replace intro with We took the long way home.',
           'Add paragraph Max waited at the door.',
         ].map((t) => (

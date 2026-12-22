@@ -1,0 +1,143 @@
+import { beforeEach, it, expect, vi } from 'vitest'
+import { logbook } from '../../src/services/logbook'
+import { odometer, entry, decodeBook } from '../../src/components/journeyMath'
+import { refine, blankStory } from '../../src/components/journal'
+import { dayIntent } from '../../src/components/photoDay'
+const { query, target, home } = vi.hoisted(() => ({
+  query: vi.fn(),
+  target: vi.fn(),
+  home: vi.fn(),
+}))
+vi.mock('@/services/guardianTurn', () => ({ pool: () => ({ query }) }))
+vi.mock('@/services/myNimue', () => ({ lookupHome: home }))
+vi.mock('@/services/portalDirectory', () => ({ verifyTarget: target }))
+vi.mock('@/utilities/apiRateLimiter', () => ({ applyRateLimit: () => null }))
+const scope = { owner: 9, site: 5, day: '2026-12-21' }
+const item = { ...scope, action: 'trip', label: 'Escape', start: '102.1', end: '112.3' }
+const headers = new Headers({
+  host: 'clearwater-cruisin.spacesangels.com',
+  origin: 'https://clearwater-cruisin.spacesangels.com',
+  'content-type': 'application/json',
+  'sec-fetch-site': 'same-origin',
+})
+const call = (data: object = item, extra: object = {}) =>
+  logbook({
+    headers,
+    user: { collection: 'users', id: 9 },
+    payload: { find: async () => ({ docs: [{ id: 5 }] }) },
+    data,
+    ...extra,
+  } as never)
+beforeEach(() => {
+  vi.clearAllMocks()
+  target.mockResolvedValue(true)
+  home.mockResolvedValue(23)
+  query.mockImplementation(async (sql: string) => ({
+    rows: sql.includes('sum(end_tenths-start_tenths)') ? [{ today: '0', month: '0' }] : [],
+  }))
+})
+it('uses exact odometer tenths and rejects invalid distances', () => {
+  expect(odometer('12,4')).toBe(124)
+  expect(entry(item)).toEqual({
+    key: 't-1021-1123',
+    start: 1021,
+    end: 1123,
+    label: 'Escape',
+    video: null,
+  })
+  for (const end of ['102.1', '100', '9876543', '2e3', '12.23', '-18', ''])
+    expect(entry({ ...item, end })).toBeNull()
+  expect(dayIntent('Show my mileage for yesterday')).toBe('yesterday')
+})
+it('isolates users and portals before any private read or mutation', async () => {
+  expect((await call(item, { user: null })).status).toBe(401)
+  expect(
+    (
+      await call(item, {
+        headers: new Headers({ host: 'www.spacesangels.com', 'content-type': 'application/json' }),
+      })
+    ).status,
+  ).toBe(403)
+  expect((await call({ ...item, site: 4 })).status).toBe(403)
+  expect((await call({ ...item, owner: 1 })).status).toBe(403)
+  target.mockResolvedValueOnce(false)
+  expect((await call()).status).toBe(403)
+  home.mockResolvedValueOnce(null)
+  expect((await call()).status).toBe(403)
+  expect((await call({ ...item, day: '2026-02-29' })).status).toBe(400)
+  expect(query).not.toHaveBeenCalled()
+})
+it('rejects repeats and pins SQL to the request identity', async () => {
+  expect((await call()).status).toBe(409)
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('on conflict do nothing'), [
+    5,
+    9,
+    scope.day,
+    't-1021-1123',
+    'Escape',
+    1021,
+    1123,
+    null,
+  ])
+})
+it('ignores supplied read identities, returns day and month totals without caching', async () => {
+  query
+    .mockResolvedValueOnce({ rows: [entry(item)] })
+    .mockResolvedValueOnce({ rows: [{ today: '102', month: '456' }] })
+  const r = await call({ ...scope, owner: 145, site: 46, action: 'view' })
+  expect(r.headers.get('cache-control')).toContain('no-store')
+  expect(
+    query.mock.calls.every((c) => JSON.stringify(c[1]) === JSON.stringify([5, 9, scope.day])),
+  ).toBe(true)
+  expect(decodeBook(await r.json(), scope.day)).toEqual({
+    ...scope,
+    today: 102,
+    month: 456,
+    rows: [entry(item)],
+  })
+})
+it('requires playback attestation, ignores clip paths and only unlinks the scoped entry', async () => {
+  const link = {
+    ...scope,
+    action: 'link',
+    video: 'abcdefghijk',
+    label: 'Walk',
+    path: 'file://private',
+  }
+  expect((await call(link)).status).toBe(400)
+  expect((await call({ ...link, reviewed: true, video: 'https://example.org' })).status).toBe(400)
+  query.mockResolvedValueOnce({ rows: [{}] })
+  expect((await call({ ...link, reviewed: true })).status).toBe(200)
+  expect(query.mock.calls[0][1]).toEqual([
+    5,
+    9,
+    scope.day,
+    'v-abcdefghijk',
+    'Walk',
+    null,
+    null,
+    'abcdefghijk',
+  ])
+  expect((await call({ ...scope, action: 'remove', key: 'v-abcdefghijk' })).status).toBe(200)
+  expect(query.mock.calls[3][0]).toContain('delete from angel_journal.entries')
+  expect(query.mock.calls[3][1]).toEqual([5, 9, scope.day, 'v-abcdefghijk'])
+})
+it('supports precise local changes without invalidating the last photo or sending commands', () => {
+  const story = {
+    ...blankStory(),
+    intro: 'A\n\nB',
+    stops: ['Pier', 'Cafe'],
+    video: 'https://youtu.be/abcdefghijk',
+  }
+  const edit = (text: string) => refine(text, story, [8, 9, 12])
+  expect(edit('swap photos 1 and 3')?.ids).toEqual([12, 9, 8])
+  expect(edit('remove photo 2')?.ids).toEqual([8, 12])
+  expect(refine('remove photo 1', story, [1])).toBeNull()
+  expect(edit('replace paragraph 2 with C')?.story.intro).toBe('A\n\nC')
+  expect(edit('remove paragraph 2')?.story.intro).toBe('A')
+  expect(edit('replace stop 2 with Beach')?.story.stops).toEqual(['Pier', 'Beach'])
+  expect(edit('remove stop 1')?.story.stops).toEqual(['Cafe'])
+  expect(edit('remove video')?.story.video).toBe('')
+  expect(edit('remove photo 7')).toBeNull()
+  expect(story.stops).toHaveLength(2)
+})
