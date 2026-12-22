@@ -31,3 +31,21 @@ describe('the sitemap carries the Library', () => {
     expect(SRC.slice(i, i + 120)).toContain('try {')
   })
 })
+
+import { shopCategoryId, shopCategorySQL } from '../../src/services/shopCategories'
+it('limits category choices to the portal public product catalog and exact relationship IDs', () => {
+  expect(shopCategoryId('12')).toBe(12)
+  for (const bad of ['0', '1.2', '12foo', ['12'], null, '9999999999999999999'])
+    expect(shopCategoryId(bad)).toBeNull()
+  for (const clause of [
+    'p.tenant_id=$1',
+    'c.tenant_id=p.tenant_id',
+    "r.path='categories'",
+    "p._status='published'",
+    'p.deleted_at is null',
+    'p.available_until>now()',
+    'p.inventory>0',
+    'p.enable_variants=true',
+  ])
+    expect(shopCategorySQL).toContain(clause)
+})

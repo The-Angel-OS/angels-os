@@ -8,6 +8,10 @@ Try “Show my daily timeline for yesterday”, “Show my quests”, “Mark ph
 
 On the selected sync portal, open Journeys & verified videos and then Leo quests & history. The private timeline groups photo and receipt syncs by local hour alongside journal entries for drives and linked videos. These times describe recording activity. They cannot establish the time of a drive or the moment a photo was taken. Entries saved on another date appear separately. No route, merchant or video title is included in the hourly counts.
 
+## Check the shop
+
+Shop filters only show categories attached to visible products on this portal. Draft previews disable ordering and omit stock claims. For Printify, check the selected variant in Dashboard Products before launch.
+
 ## Review sync and access
 
 My Nimue shows whether this is the verified destination, creator credit counts and file transfer eligibility. Check the device for actual sync status. Review missing creator credits in the suitcase and use the journal for private previews on the selected portal.

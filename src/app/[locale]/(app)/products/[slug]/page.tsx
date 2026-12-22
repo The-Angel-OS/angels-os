@@ -111,7 +111,7 @@ export default async function ProductPage({ params }: Args) {
     '@type': 'Product',
     description: product.description,
     image: metaImage?.url,
-    offers: {
+    offers: product._status==='draft'?undefined:{
       '@type': 'AggregateOffer',
       availability: hasStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       // schema.org wants the MAJOR unit; `price` is stored in cents. Emitting

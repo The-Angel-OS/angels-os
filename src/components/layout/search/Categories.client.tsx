@@ -6,7 +6,7 @@ import { usePathname, useSearchParams, useRouter } from 'next/navigation'
 import clsx from 'clsx'
 
 type Props = {
-  category: Category
+  category: Pick<Category, 'id' | 'title'>
 }
 
 export const CategoryItem: React.FC<Props> = ({ category }) => {
@@ -21,6 +21,7 @@ export const CategoryItem: React.FC<Props> = ({ category }) => {
   const setQuery = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString())
 
+    params.delete('page')
     if (isActive) {
       params.delete('category')
     } else {
