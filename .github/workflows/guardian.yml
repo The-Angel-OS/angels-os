@@ -52,6 +52,7 @@ jobs:
           tests/unit/phaseThirtySeven.test.ts
           tests/unit/phaseThirtyEight.test.ts
           tests/unit/phaseThirtyNine.test.ts
+          tests/unit/phaseForty.test.ts
           tests/unit/primerPanel.test.tsx
           tests/unit/photoDay.test.ts
           tests/unit/dailyJournal.test.ts

@@ -63,10 +63,27 @@ const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nos
 const deny=(status:number)=>new Response(null,{status,headers})
 type Report=Awaited<ReturnType<typeof import('./guardianMaintenance').latest>>
 export function renderReview(rows:Row[],report:Report=null){
-  const summary=report ? '<h2>Daily engineering checks</h2><p>'+esc(report.at)+' Â· '+
-    (report.stale?'Stale report':report.healthy?'All controls passed':'Needs investigation')+'</p><ul>'+
-    report.checks.map(c=>'<li>'+esc(c.path)+' Â· '+esc(c.status)+'<br>'+esc(c.next)+'</li>').join('')+'</ul>'+
-    '<p>Verified means the control passed and a deliberately broken edit failed on the pinned revision.</p>'
+  const summary=report ? '<h2>Daily engineering checks</h2><p>'+esc(report.at)+' · '+
+    (report.stale?'Stale report':report.healthy?'All controls passed':'Needs investigation')+'</p>'+
+    '<p>Verified means the control passed and a deliberately broken edit failed on the pinned revision.</p>'+
+    '<p>Proposal history covers '+(rows.length===1?'the displayed proposal':'the latest 25 proposals')+'. Approval does not confirm deployment.</p>'+
+    report.checks.map(c=>{
+      const matches=rows.filter(r=>r.module_path.split(' + ').includes(c.path))
+      const recent=matches.slice(0,3).map(r=>{
+        const state=r.revision!==base.revision?'Previous revision':sha256(r.diff)!==r.digest?'Integrity check failed':
+          r.decision==='rejected'?'Rejected':r.test_status!=='passed'?'Needs repair':
+          r.decision==='approved'?'Approved for manual application':'Ready for review'
+        return '<li><a href="'+route+'?id='+encodeURIComponent(r.id)+'">'+esc(new Date(r.created_at).toISOString())+
+          '</a> · '+state+' · Lab '+esc(r.test_status)+'</li>'
+      }).join('')
+      const prompt=report.stale?'Refresh both controls before proposing a repair.':
+        c.status==='verified'?'Reproduce the reported symptom separately and show the evidence before proposing a patch.':
+        'Investigate the failed checks. Compare earlier attempts and propose a minimal regression test before editing.'
+      return '<article><h3>'+esc(c.path)+' · '+esc(c.status)+'</h3><p>'+esc(c.next)+'</p>'+
+        '<details><summary>Leo investigation prompt and proposal history ('+matches.length+')</summary>'+
+        '<p>Ask Leo about '+esc(c.path)+' on revision '+esc(report.revision)+'. '+prompt+'</p>'+
+        (recent?'<ol>'+recent+'</ol>':'<p>No matching proposals in this view.</p>')+'</details></article>'
+    }).join('')
     : '<p>No daily report available.</p>'
   const cards=rows.map(r=>{
     const status=esc(r.test_status)

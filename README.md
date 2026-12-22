@@ -141,3 +141,5 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 [Phase 38 — compare shipping policies and rehearse tracking](docs/guardian-phase-thirty-eight.md)
 
 [Phase 39 — personal shipping previews and Leo diagnostics](docs/guardian-phase-thirty-nine.md)
+
+[Phase 40 - Startup recovery, planning and Guardian proposal history](docs/guardian-phase-forty.md)

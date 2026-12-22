@@ -618,8 +618,8 @@ export default function LearnPage({
               <LearningStep
                 number={4}
                 title="Open your calendar"
-                description="Publish your hours and what you offer, and people can take a slot. This works on the free plan, with no payment account attached."
-                href="/dashboard/bookings"
+                description="Set provider hours here. In a private chat with Leo, try Plan a room to include setup and cleanup. Confirm the room separately before opening event registration."
+                href="/dashboard/admin/bookings"
                 color={LCARS.amber}
                 icon={<Compass className="w-4 h-4" />}
               />
