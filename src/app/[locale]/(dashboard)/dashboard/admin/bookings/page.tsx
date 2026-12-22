@@ -1,6 +1,7 @@
 import { setRequestLocale } from 'next-intl/server'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
+import { RoomDesk } from '@/components/RoomDesk'
 import { BookingsAdmin } from './BookingsAdmin'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
@@ -70,11 +71,13 @@ export default async function DashboardBookingsPage({
     <div>
       <WorkspaceSubNav
         tabs={[
-          { label: 'Schedule & Hours', href: `${prefix}/dashboard/admin/bookings`, active: true },
+          { label: 'Schedule & Rooms', href: `${prefix}/dashboard/admin/bookings`, active: true },
           { label: 'Appointments', href: `${prefix}/dashboard/appointments` },
+          { label: 'Events', href: `${prefix}/dashboard/events` },
           { label: 'Services', href: `${prefix}/dashboard/services` },
         ]}
       />
+      <RoomDesk />
       <BookingsAdmin
         availabilitySlots={availabilitySlots}
         recentBookings={recentBookings}

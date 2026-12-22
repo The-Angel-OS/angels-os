@@ -618,7 +618,7 @@ export default function LearnPage({
               <LearningStep
                 number={4}
                 title="Open your calendar"
-                description="Set provider hours here. In a private chat with Leo, try Plan a room to include setup and cleanup. Confirm the room separately before opening event registration."
+                description="Manage provider hours and shared rooms. In a private chat with Leo, try Plan a room to check availability with setup and cleanup. Confirm the room separately from event registration."
                 href="/dashboard/admin/bookings"
                 color={LCARS.amber}
                 icon={<Compass className="w-4 h-4" />}

@@ -276,7 +276,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       },
       {
         key: 'bookings',
-        label: 'Bookings',
+        label: 'Bookings & Rooms',
         icon: 'calendar',
         href: (p) => `${p}/dashboard/admin/bookings`,
         isActive: (pn) =>
@@ -284,7 +284,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
           pn.includes('/dashboard/appointments') ||
           pn.includes('/dashboard/availability') ||
           pn.includes('/dashboard/services'),
-        visible: always,
+        visible: portalManager,
       },
     ],
   },

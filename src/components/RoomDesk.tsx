@@ -1,0 +1,343 @@
+'use client'
+import { useEffect, useRef, useState } from 'react'
+
+type Context = {
+  origin?: string
+  token?: () => string | null | undefined
+  space?: string
+  channel?: string
+}
+type Schedule = {
+  site: number
+  owner: number
+  rooms: { id: number; name: string; capacity: number }[]
+  bookings: {
+    id: number
+    title: string
+    kind: string
+    room_id: number
+    guests: number
+    booked_from: string
+    booked_until: string
+  }[]
+}
+type Offer = { proof: string; expires: number; slot: { from: string; until: string } }
+const clock = (iso: string) =>
+  new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+export function RoomDesk({
+  context,
+  kind = 'Space',
+  duration = '60',
+  before = '15',
+  after = '15',
+}: {
+  context?: Context
+  kind?: string
+  duration?: string
+  before?: string
+  after?: string
+}) {
+  const [schedule, set] = useState<Schedule>()
+  const [message, say] = useState('')
+  const [busy, wait] = useState(false)
+  const [proposal, show] = useState<Offer>()
+  const [cancel, ask] = useState<number>()
+  const [room, pick] = useState('')
+  const [start, time] = useState('')
+  const [title, name] = useState('')
+  const [guests, count] = useState('1')
+  const [newRoom, rename] = useState('')
+  const [capacity, limit] = useState('')
+  const [purpose, choose] = useState(kind)
+  const [length, minutes] = useState(duration)
+  const [setup, prepare] = useState(before)
+  const [cleanup, finish] = useState(after)
+  const ref = useRef<AbortController | null>(null)
+  const { origin = '', token, space, channel } = context || {}
+  const invalidate = () => {
+    show(undefined)
+    say('')
+  }
+  useEffect(() => {
+    const reset = () => {
+      ref.current?.abort()
+      ref.current = null
+      set(undefined)
+      show(undefined)
+      ask(undefined)
+      wait(false)
+      name('')
+      pick('')
+      time('')
+      say('')
+    }
+    window.addEventListener('nimue:portal', reset)
+    window.addEventListener('pagehide', reset)
+    return () => {
+      ref.current?.abort()
+      window.removeEventListener('nimue:portal', reset)
+      window.removeEventListener('pagehide', reset)
+    }
+  }, [origin, space, channel])
+  async function send(action: string, id?: number) {
+    if (ref.current) return
+    const jwt = token?.()
+    if (
+      token ? !jwt || !/^https:\/\/([a-z0-9-]+\.)?spacesangels\.com$/.test(origin) : origin !== ''
+    ) {
+      say('Open your portal to manage rooms.')
+      return
+    }
+    const controller = new AbortController()
+    ref.current = controller
+    wait(true)
+    say('')
+    ask(undefined)
+    try {
+      const body: Record<string, unknown> = {
+        action,
+        space,
+        channel,
+        site: schedule?.site,
+        owner: schedule?.owner,
+        id,
+      }
+      if (action === 'add') Object.assign(body, { name: newRoom, capacity: Number(capacity) })
+      if (action === 'preview' || action === 'confirm') {
+        const date = new Date(start)
+        if (
+          !start ||
+          !Number.isFinite(date.getTime()) ||
+          date.getHours() !== Number(start.slice(11, 13))
+        ) {
+          say('Choose a valid local start time.')
+          return
+        }
+        Object.assign(body, {
+          room: Number(room),
+          title,
+          kind: purpose,
+          start: date.toISOString(),
+          guests: Number(guests),
+          duration: Number(length),
+          before: Number(setup),
+          after: Number(cleanup),
+          proof: proposal?.proof,
+          expires: proposal?.expires,
+        })
+      }
+      const res = await fetch(origin + '/api/facilities', {
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        credentials: token ? 'omit' : 'same-origin',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(jwt ? { Authorization: 'JWT ' + jwt } : {}),
+        },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (controller.signal.aborted || token?.() !== jwt) return
+      show(undefined)
+      if (!res.ok) {
+        say(data.error || 'Check manager access.')
+        return
+      }
+      if (action === 'preview') {
+        show(data)
+        return
+      }
+      if (action === 'confirm') {
+        say('Room reserved · #' + data.reserved + '. Refresh to see the updated schedule.')
+        set(undefined)
+        return
+      }
+      set(data)
+      if (action === 'add') {
+        rename('')
+        limit('')
+        say('Room added.')
+      }
+      if (action === 'cancel') say('Room reservation released.')
+    } catch {
+      if (!controller.signal.aborted) {
+        show(undefined)
+        say('Connection interrupted. Refresh the schedule before retrying.')
+      }
+    } finally {
+      if (ref.current === controller) {
+        ref.current = null
+        wait(false)
+      }
+    }
+  }
+  const roomName = (id: number) => schedule?.rooms.find((r) => r.id === id)?.name
+  return (
+    <section className="facility-desk" aria-label="Room calendar">
+      <style>
+        {
+          '.facility-desk{padding:14px;border:1px solid #77889966;border-radius:12px;text-align:left;margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.facility-desk fieldset{min-width:0;border:none;padding:0}.facility-desk summary{padding:10px 0;cursor:pointer}.facility-desk button,.facility-desk input,.facility-desk select{min-height:44px;padding:7px 10px;border:1px solid #7798aa;border-radius:8px;background:#102834;color:#fff;max-width:100%;font:inherit}.facility-desk button{cursor:pointer;margin:4px 4px 4px 0}.facility-desk button:disabled{opacity:.6}.facility-desk label{display:flex;flex-direction:column;min-width:0;gap:3px}.facility-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:10px 0}.facility-desk article{padding:10px 0;border-top:1px solid #77889955}.facility-desk .confirm-room{background:#94ebce;color:#102834}'
+        }
+      </style>
+      <strong>Shared rooms</strong>
+      <p>
+        Check room time in your device’s time zone. Provider hours and event registration are
+        separate.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void send('load')}>
+        {schedule ? 'Refresh schedule' : 'Check room availability'}
+      </button>
+      <div aria-live="polite">{busy ? 'Checking…' : message}</div>
+      {schedule && (
+        <fieldset disabled={busy}>
+          {!context && (
+            <details>
+              <summary>Add a room</summary>
+              <div className="facility-fields">
+                <label>
+                  Room name
+                  <input maxLength={80} value={newRoom} onChange={(e) => rename(e.target.value)} />
+                </label>
+                <label>
+                  Occupancy limit
+                  <input
+                    type="number"
+                    min={1}
+                    value={capacity}
+                    onChange={(e) => limit(e.target.value)}
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={!newRoom.trim() || Number(capacity) < 1}
+                onClick={() => void send('add')}
+              >
+                Save room
+              </button>
+            </details>
+          )}
+          {!schedule.rooms.length ? (
+            <p>No rooms here yet. A portal manager can add one in Scheduling.</p>
+          ) : (
+            <>
+              <div className="facility-fields" onChange={invalidate}>
+                <label>
+                  Room
+                  <select value={room} onChange={(e) => pick(e.target.value)}>
+                    <option value="">Select room</option>
+                    {schedule.rooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {r.capacity} max
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Use
+                  <select value={purpose} onChange={(e) => choose(e.target.value)}>
+                    {['Space', 'Service', 'Event'].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Reservation name
+                  <input value={title} maxLength={80} onChange={(e) => name(e.target.value)} />
+                </label>
+                <label>
+                  Local start
+                  <input
+                    type="datetime-local"
+                    value={start}
+                    onChange={(e) => time(e.target.value)}
+                  />
+                </label>
+                {(
+                  [
+                    ['People', guests, count],
+                    ['Duration (min)', length, minutes],
+                    ['Setup (min)', setup, prepare],
+                    ['Cleanup (min)', cleanup, finish],
+                  ] as const
+                ).map(([k, v, change]) => (
+                  <label key={k}>
+                    {k}
+                    <input
+                      type="number"
+                      min={0}
+                      value={v}
+                      onChange={(e) => change(e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!room || !title.trim() || !start || !setup || !cleanup}
+                onClick={() => void send('preview')}
+              >
+                Check this time
+              </button>
+              {proposal && (
+                <article>
+                  <strong>
+                    {roomName(Number(room))} · {title}
+                  </strong>
+                  <p>
+                    {clock(proposal.slot.from)} – {clock(proposal.slot.until)} including setup and
+                    cleanup. Available now. No hold until confirmed.
+                  </p>
+                  <button
+                    type="button"
+                    className="confirm-room"
+                    onClick={() => void send('confirm')}
+                  >
+                    Confirm room reservation
+                  </button>
+                  <button type="button" onClick={invalidate}>
+                    Discard
+                  </button>
+                </article>
+              )}
+              <details>
+                <summary>Next reservations · {schedule.bookings.length} of up to 50 shown</summary>
+                {schedule.bookings.map((b) => (
+                  <article key={b.id}>
+                    <strong>
+                      {roomName(b.room_id)} · {b.title}
+                    </strong>
+                    <div>
+                      {b.kind} · {b.guests} people
+                    </div>
+                    {clock(b.booked_from)} – {clock(b.booked_until)}
+                    {!context && (
+                      <div>
+                        {cancel === b.id ? (
+                          <>
+                            <button type="button" onClick={() => void send('cancel', b.id)}>
+                              Confirm release
+                            </button>
+                            <button type="button" onClick={() => ask(undefined)}>
+                              Keep
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" onClick={() => ask(b.id)}>
+                            Release room
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </details>
+            </>
+          )}
+        </fieldset>
+      )}
+    </section>
+  )
+}
