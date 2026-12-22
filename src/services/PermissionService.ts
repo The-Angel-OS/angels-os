@@ -285,6 +285,10 @@ export async function resolveVisibleSpaceIds(
   const norm = (rel: unknown): string | number | null =>
     rel != null && typeof rel === 'object' ? (rel as { id: string | number }).id : (rel as string | number | null)
 
+  // A stray grant must never make another member's personal sync feed visible.
+  const allowedSpace = (space: {slug?: string; tenant?: unknown}) =>
+    !space.slug?.startsWith('my-nimue-') || space.slug === 'my-nimue-' + norm(space.tenant) + '-' + user.id
+
   // 1. The user's active tenants.
   let tenantIds: Array<string | number> = []
   try {
@@ -311,7 +315,7 @@ export async function resolveVisibleSpaceIds(
         depth: 0,
         overrideAccess: true,
       })
-      nonPrivate = (sp.docs || []).map((s: Record<string, unknown>) => s.id as string | number)
+      nonPrivate = (sp.docs || []).filter(allowedSpace).map((s: Record<string, unknown>) => s.id as string | number)
     } catch {
       /* non-fatal */
     }
@@ -331,7 +335,7 @@ export async function resolveVisibleSpaceIds(
       depth: 0,
       overrideAccess: true,
     })
-    community = (cs.docs || []).map((s: Record<string, unknown>) => s.id as string | number)
+    community = (cs.docs || []).filter(allowedSpace).map((s: Record<string, unknown>) => s.id as string | number)
   } catch {
     /* non-fatal */
   }
@@ -346,7 +350,15 @@ export async function resolveVisibleSpaceIds(
       depth: 0,
       overrideAccess: true,
     })
-    explicit = (sm.docs || []).map((m: Record<string, unknown>) => norm(m.space)).filter(Boolean) as Array<string | number>
+    const granted = (sm.docs || []).map((m: Record<string, unknown>) => norm(m.space)).filter(Boolean) as Array<string | number>
+    if (granted.length) {
+      const resolved = await payload.find({
+        collection: 'spaces', where: { id: { in: granted } }, select: { slug: true, tenant: true },
+        limit: 200, depth: 0, overrideAccess: true,
+      })
+      const permitted = new Set((resolved.docs || []).filter(allowedSpace).map((s: {id: string | number}) => String(s.id)))
+      explicit = granted.filter(id => permitted.has(String(id)))
+    }
   } catch {
     /* non-fatal */
   }

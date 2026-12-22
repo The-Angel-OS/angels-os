@@ -1,3 +1,4 @@
+import { enrollmentSpaces, canEnroll } from '@/utilities/enrollmentSpaces'
 /**
  * Tenant Invite Accept Endpoint
  *
@@ -150,13 +151,14 @@ export const tenantInviteAcceptHandler: PayloadHandler = async (req) => {
         try {
           const spaces = await payload.find({
             collection: 'spaces',
-            where: { tenant: { equals: tenantId } },
+            where: enrollmentSpaces(tenantId),
             sort: 'createdAt',
             limit: 100,
             depth: 0,
             overrideAccess: true,
           })
-          const spaceIds = spaces.docs.map((s) => s.id)
+          const eligibleSpaces = spaces.docs.filter(canEnroll)
+          const spaceIds = eligibleSpaces.map((s) => s.id)
           if (spaceIds.length > 0) {
             const existing = await payload.find({
               collection: 'space-memberships',
@@ -168,7 +170,7 @@ export const tenantInviteAcceptHandler: PayloadHandler = async (req) => {
             const joined = new Set(
               existing.docs.map((m: any) => (typeof m.space === 'object' ? m.space?.id : m.space)), // eslint-disable-line @typescript-eslint/no-explicit-any
             )
-            const missing = spaces.docs.filter((s) => !joined.has(s.id))
+            const missing = eligibleSpaces.filter((s) => !joined.has(s.id))
             for (const space of missing) {
               try {
                 await payload.create({

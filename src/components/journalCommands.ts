@@ -1,0 +1,113 @@
+import { vehicles, profileName, type Vehicle } from './road'
+import { entry, miles, type Book } from './journeyMath'
+
+export const vehicleIntent = (text: string) =>
+  /^(?:add vehicle |rename vehicle |log drive |show mileage for )/i.test(text.trim())
+type Proposal = { label: string; action?: 'trip' | 'profile'; values?: Record<string, unknown> }
+export function propose(raw: string, book: Book): Proposal | null {
+  const text = raw.trim()
+  const names = { ...vehicles, ...book.profiles }
+  const active = (Object.keys(names) as Vehicle[]).filter(
+    (k) => k !== 'none' && (!/^v[1-4]$/.test(k) || book.profiles?.[k]),
+  )
+  const find = (v: string) => active.find((k) => names[k].toLowerCase() === v.trim().toLowerCase())
+  const report = text.match(/^show mileage for (.+?)\??$/i)
+  if (report) {
+    const slot = find(report[1])
+    if (!slot) return null
+    const r = book.report?.find((r) => r.slot === slot)
+    return {
+      label:
+        names[slot] +
+        ' · ' +
+        book.day.slice(0, 7) +
+        ' · ' +
+        (r?.trips ?? 0) +
+        ' drives · ' +
+        miles(r?.manual ?? 0) +
+        ' mi odometer · ' +
+        miles(r?.gps ?? 0) +
+        ' mi GPS',
+    }
+  }
+  const rename = text.match(/^rename vehicle (.+?) to (.+)$/i)
+  const add = text.match(/^add vehicle (.+)$/i)
+  if (add || rename) {
+    const slot = rename
+      ? find(rename[1])
+      : (['v1', 'v2', 'v3', 'v4'] as Vehicle[]).find((k) => !book.profiles?.[k])
+    const name = (rename?.[2] ?? add?.[1] ?? '').trim()
+    if (
+      !slot ||
+      !profileName(name) ||
+      Object.values(names).some((v) => v.toLowerCase() === name.toLowerCase())
+    )
+      return null
+    return {
+      label: rename
+        ? 'Rename ' + names[slot] + ' to ' + name + ' across past reports and exports'
+        : 'Add vehicle · ' + name,
+      action: 'profile',
+      values: { slot, name },
+    }
+  }
+  const drive = text.match(/^log drive (.+?) from ([\d.,]+) to ([\d.,]+) for (.+)$/i)
+  if (!drive) return null
+  const vehicle = find(drive[1])
+  if (!vehicle) return null
+  const values = { vehicle, start: drive[2], end: drive[3], label: drive[4] }
+  const trip = entry({ action: 'trip', ...values })
+  if (!trip) return null
+  return {
+    label:
+      book.day +
+      ' · ' +
+      names[vehicle] +
+      ' · ' +
+      values.label +
+      ' · ' +
+      values.start +
+      ' → ' +
+      values.end +
+      ' · ' +
+      miles(Number(trip.end) - Number(trip.start)) +
+      ' mi',
+    action: 'trip',
+    values,
+  }
+}
+export type Morning = {
+  day: string
+  photos: number
+  receipts: number
+  trips: number
+  videos: number
+  tenths: number
+}
+export function morningCard(raw: unknown, day: string) {
+  const data = raw as Morning
+  if (
+    !data ||
+    data.day !== day ||
+    ![data.photos, data.receipts, data.trips, data.videos, data.tenths].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    )
+  )
+    return null
+  return data
+}
+export function quests(day: Morning) {
+  const items: { label: string; draft?: string }[] = []
+  if (day.photos)
+    items.push({
+      label: day.trips ? 'Pair photos with the drive' : 'Pick the day’s photographs',
+      draft: 'Show my daily briefing for ' + day.day,
+    })
+  if (day.receipts)
+    items.push({
+      label: day.trips ? 'Compare receipts with mileage' : 'Check receipts against the odometer',
+    })
+  if (day.trips && !day.receipts) items.push({ label: 'Review the mileage report' })
+  if (day.videos && !day.photos) items.push({ label: 'Review linked videos' })
+  return items
+}

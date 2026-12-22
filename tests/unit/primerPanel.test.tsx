@@ -241,3 +241,79 @@ it('holds conflicting uploads out of confirmation and never claims a file', () =
   fireEvent.click(screen.getByText('Confirm · Acknowledge 1'))
   expect(send).toHaveBeenCalledWith('note', { ids: [12] })
 })
+
+it('keeps mileage changes behind confirmation and inside the personal channel', async () => {
+  const question = 'Log drive Escape from 120 to 132 for Pier'
+  const fetcher = vi.fn(async (_url: string, init: RequestInit) => ({
+    ok: true,
+    json: async () => ({
+      day: JSON.parse(String(init.body)).day,
+      owner: 9,
+      site: 5,
+      rows: [],
+      today: 0,
+      month: 0,
+    }),
+  }))
+  vi.stubGlobal('fetch', fetcher)
+  const view = render(<PrimerCard {...props} channel="general" question={question} />)
+  expect(view.container.childElementCount).toBe(0)
+  view.rerender(<PrimerCard {...props} question={question} />)
+  expect(fetcher).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Review mileage request'))
+  const confirm = await screen.findByText('Confirm drive')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent.click(confirm)
+  await screen.findByText('Journey saved.')
+  expect(JSON.parse(String(fetcher.mock.calls[1][1].body))).toMatchObject({
+    owner: 9,
+    site: 5,
+    vehicle: 'escape',
+    label: 'Pier',
+    action: 'trip',
+  })
+})
+it('requests thumbnails only for eligible IDs on the current page', () => {
+  const send = vi.fn()
+  const review = [1, 2, 3, 4, 5].map((id) => ({
+    id,
+    eligible: id !== 2,
+    noted: false,
+    channel: 'photos',
+  }))
+  render(
+    <JourneyTools
+      book={{ owner: 9, site: 5, rows: [], today: 0, month: 0, day: '2026-12-21', review }}
+      send={send}
+    />,
+  )
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Load private previews'))
+  expect(send).toHaveBeenCalledWith('inspect', { ids: [1, 3, 4] })
+  fireEvent.click(screen.getByText('Next'))
+  fireEvent.click(screen.getByText('Load private previews'))
+  expect(send).toHaveBeenLastCalledWith('inspect', { ids: [5] })
+})
+it('suggests a sequence without saving a draft', async () => {
+  const items = [1, 2, 3, 4, 5].map((id) => ({
+    id,
+    clock: 'taken',
+    time: '08:30',
+    image: 'data:image/jpeg;base64,YQ==',
+  }))
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue({
+      ok: true,
+      json: async () => ({ kind: 'photo-day', version: 1, canDraft: true, total: 5, items }),
+    })
+  vi.stubGlobal('fetch', fetcher)
+  render(<PrimerCard {...props} question="Show my daily briefing for yesterday" />)
+  fireEvent.click(screen.getByText('Show my photos'))
+  fireEvent.click(await screen.findByText('Suggest a photo sequence'))
+  for (const id of [1, 3, 5])
+    expect(screen.getByLabelText('Photo ' + id + ' at 08:30').getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})

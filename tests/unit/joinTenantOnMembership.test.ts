@@ -33,3 +33,50 @@ describe('joinTenantOnMembership', () => {
     expect(ensure).not.toHaveBeenCalled()
   })
 })
+
+import { canEnroll, enrollmentSpaces } from '@/utilities/enrollmentSpaces'
+it('restricts portal-wide enrollment to public and community spaces and excludes personal and system spaces', () => {
+  expect(enrollmentSpaces(5)).toEqual({
+    and: [
+      { tenant: { equals: 5 } },
+      { slug: { not_equals: 'ai-bus' } },
+      { visibility: { in: ['community', 'public'] } },
+    ],
+  })
+  for (const visibility of ['private', 'invite_only', null, undefined])
+    expect(canEnroll({ slug: 'team', visibility })).toBe(false)
+  for (const slug of ['my-nimue-5-3', 'ai-bus'])
+    expect(canEnroll({ slug, visibility: 'public' })).toBe(false)
+  expect(canEnroll({ isSystem: true, visibility: 'public' })).toBe(false)
+  expect(canEnroll({ slug: 'community', visibility: 'community' })).toBe(true)
+  expect(canEnroll({ slug: 'welcome', visibility: 'public' })).toBe(true)
+})
+
+vi.mock('@/utilities/ensureTenantDefaults', () => ({
+  ensureTenantDefaults: async () => ({ aiBusSpaceId: '1', errors: [] }),
+}))
+vi.mock('@/utilities/ensureSystemSpace', () => ({ resolveAiBusSpaceId: async () => 1 }))
+vi.mock('@/utilities/ensurePageChannel', () => ({ reparentPageChannelsToAiBus: async () => 0 }))
+import { verifyEndeavorOnboarding } from '@/utilities/verifyEndeavorOnboarding'
+it('never backfills a private My Nimue or invite-only space on nightly onboarding', async () => {
+  const create = vi.fn()
+  const find = vi.fn(async ({ collection }: { collection: string }) => ({
+    docs:
+      collection === 'spaces'
+        ? [
+            { id: 1, slug: 'ai-bus', visibility: 'private', isSystem: true },
+            { id: 2, slug: 'my-nimue-5-3', visibility: 'private' },
+            { id: 3, slug: 'desk', visibility: 'invite_only' },
+            { id: 4, slug: 'town', visibility: 'community' },
+          ]
+        : collection === 'tenant-memberships'
+          ? [{ user: 9 }]
+          : [],
+  }))
+  const report = await verifyEndeavorOnboarding({ find, create } as never, 5)
+  expect(report.errors).toEqual([])
+  expect(create).toHaveBeenCalledTimes(1)
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ space: 4, user: 9, tenant: 5 }) }),
+  )
+})

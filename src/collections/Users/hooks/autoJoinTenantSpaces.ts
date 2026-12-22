@@ -1,5 +1,5 @@
+import { enrollmentSpaces, canEnroll } from '@/utilities/enrollmentSpaces'
 import type { CollectionAfterChangeHook } from 'payload'
-import { AI_BUS_SPACE_SLUG } from '@/utilities/ensureSystemSpace'
 import type { User } from '@/payload-types'
 
 /**
@@ -7,11 +7,11 @@ import type { User } from '@/payload-types'
  *
  * When a new user is created (not a system user), this hook:
  * 1. Looks up the user's active tenant memberships
- * 2. For each tenant, finds ALL spaces
+ * 2. For each tenant, finds eligible shared spaces
  * 3. Creates a space-membership with 'member' role and 'active' status for each
  *
  * This ensures every onboarded user can immediately see and participate
- * in all tenant spaces (community, support, etc.)
+ * in shared tenant spaces (community, support, etc.)
  *
  * Non-fatal — if space lookup or membership creation fails,
  * the user can still log in and join spaces manually.
@@ -53,13 +53,13 @@ export const autoJoinTenantSpaces: CollectionAfterChangeHook<User> = async ({
       if (!tenantId) continue
 
       try {
-        // Find ALL spaces for this tenant EXCEPT the AI Bus — it is system
+        // Find eligible shared spaces for this tenant EXCEPT the AI Bus — it is system
         // plumbing, seeded `private`, and a membership row here is what put
         // "AI Bus" at the top of an ordinary member's Spaces picker. The
         // tenant-membership hook already excludes it; this one did not.
         const spaces = await payload.find({
           collection: 'spaces',
-          where: { and: [{ tenant: { equals: tenantId } }, { slug: { not_equals: AI_BUS_SPACE_SLUG } }] },
+          where: enrollmentSpaces(tenantId),
           sort: 'createdAt',
           limit: 100,
           depth: 0,
@@ -68,7 +68,7 @@ export const autoJoinTenantSpaces: CollectionAfterChangeHook<User> = async ({
 
         if (spaces.totalDocs === 0) continue
 
-        for (const space of spaces.docs) {
+        for (const space of spaces.docs.filter(canEnroll)) {
           // Check if membership already exists (idempotent)
           const existing = await payload.find({
             collection: 'space-memberships',

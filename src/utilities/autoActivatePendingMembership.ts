@@ -1,3 +1,4 @@
+import { enrollmentSpaces, canEnroll } from '@/utilities/enrollmentSpaces'
 /**
  * Auto-activate a pending tenant membership when the user navigates to that
  * tenant's dashboard — navigation IS acceptance.
@@ -67,19 +68,20 @@ export async function autoActivatePendingMembership(
       }
     }
 
-    // Auto-join tenant spaces (sequential) — EXCEPT the AI Bus system space,
+    // Auto-join public and community spaces only. Exclude the AI Bus,
     // which ordinary members never get a membership row to (it surfaces in the
     // sidebar via fetchUserSpaces' special-case; read access stays resolver-gated).
     try {
       const spaces = await payload.find({
         collection: 'spaces',
-        where: { and: [{ tenant: { equals: tenantId } }, { slug: { not_equals: 'ai-bus' } }] },
+        where: enrollmentSpaces(tenantId),
         sort: 'createdAt',
         limit: 100,
         depth: 0,
         overrideAccess: true,
       })
-      const spaceIds = spaces.docs.map((s) => s.id)
+      const eligibleSpaces = spaces.docs.filter(canEnroll)
+      const spaceIds = eligibleSpaces.map((s) => s.id)
       if (spaceIds.length > 0) {
         const existing = await payload.find({
           collection: 'space-memberships',
@@ -91,7 +93,7 @@ export async function autoActivatePendingMembership(
         const joined = new Set(
           existing.docs.map((m: any) => (typeof m.space === 'object' ? m.space?.id : m.space)),
         )
-        for (const space of spaces.docs.filter((s) => !joined.has(s.id))) {
+        for (const space of eligibleSpaces.filter((s) => !joined.has(s.id))) {
           try {
             await payload.create({
               collection: 'space-memberships',
