@@ -215,6 +215,11 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
             day={date}
             origin={origin}
             token={token}
+            useOutline={
+              data.canDraft && !story.video && !story.stops.length
+                ? (plan) => change({ ...story, ...plan })
+                : undefined
+            }
             useVideo={data.canDraft ? (url) => change({ ...story, video: url }) : undefined}
             useStop={
               data.canDraft && story.stops.length < 12

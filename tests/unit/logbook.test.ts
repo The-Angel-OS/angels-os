@@ -141,3 +141,76 @@ it('supports precise local changes without invalidating the last photo or sendin
   expect(edit('remove photo 7')).toBeNull()
   expect(story.stops).toHaveLength(2)
 })
+import { advance, mileageCSV, outline, vehicleOf } from '../../src/components/road'
+it('keeps old entries readable and separates vehicle keys', () => {
+  const van = entry({ ...item, vehicle: 'van' })!
+  const escape = entry({ ...item, vehicle: 'escape' })!
+  expect(new Set([van.key, escape.key, entry(item)?.key]).size).toBe(3)
+  expect(vehicleOf(van.key)).toBe('van')
+  expect(entry({ ...item, vehicle: 'unknown' })).toBeNull()
+  expect(
+    decodeBook({ ...scope, rows: [van, escape, entry(item)], today: 306, month: 306 }, scope.day)
+      .rows,
+  ).toHaveLength(3)
+})
+it('filters poor accuracy, drift, jumps, time reversals and gaps', () => {
+  const first = { latitude: 28, longitude: -82, accuracy: 5, time: 1000 }
+  const next = { ...first, latitude: 28.001, time: 11000 }
+  expect(advance(first, next)?.meters).toBeCloseTo(111.19, 1)
+  expect(advance(first, { ...next, time: 80000 })?.meters).toBe(0)
+  for (const p of [
+    { accuracy: 80 },
+    { latitude: 28.00001 },
+    { latitude: 29 },
+    { time: 1000 },
+    { longitude: NaN },
+  ])
+    expect(advance(first, { ...next, ...p })).toBeNull()
+})
+it('stores a GPS estimate without points or fabricated CSV odometer values', async () => {
+  const gps = {
+    ...item,
+    action: 'gps',
+    id: 'a'.repeat(32),
+    vehicle: 'escape',
+    tenths: 32,
+    latitude: 28,
+    longitude: -82,
+  }
+  const r = entry(gps)!
+  expect(r).toEqual({
+    key: 'g-' + gps.id + '-escape',
+    start: 0,
+    end: 32,
+    video: null,
+    label: 'Escape',
+  })
+  expect(mileageCSV([{ ...r, day: scope.day }])).toContain('GPS estimate,,,3.2')
+  for (const tenths of [0, 3.2, 30001, '1']) expect(entry({ ...gps, tenths })).toBeNull()
+  expect((await call({ ...scope, action: 'remove', key: r.key })).status).toBe(200)
+})
+it('exports only the scoped month and escapes spreadsheet input', async () => {
+  const data = { ...scope, action: 'export' }
+  expect((await call({ ...data, owner: 1 })).status).toBe(403)
+  expect(query).not.toHaveBeenCalled()
+  query.mockResolvedValueOnce({ rows: [{ ...entry(item), day: scope.day, label: '=evil,"x"' }] })
+  const res = await call(data)
+  expect(res.headers.get('cache-control')).toContain('no-store')
+  expect((await res.json()).csv).toContain('"\'=evil,""x""",Odometer,102.1,112.3,10.2')
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining('tenant_id=$1 and owner_id=$2 and video_id is null'),
+    [5, 9, scope.day],
+  )
+  query.mockResolvedValueOnce({ rows: Array(5001) })
+  expect((await call(data)).status).toBe(413)
+})
+it('offers labels in entry order and declines to guess between videos', () => {
+  const first = entry(item)!
+  const second = { ...first, label: 'Pier' }
+  const v = entry({ action: 'link', label: 'Walk', reviewed: true, video: 'abcdefghijk' })!
+  expect(outline([second, v, first])).toEqual({
+    stops: ['Escape', 'Pier'],
+    video: 'https://youtu.be/abcdefghijk',
+  })
+  expect(outline([v, v]).video).toBe('')
+})
