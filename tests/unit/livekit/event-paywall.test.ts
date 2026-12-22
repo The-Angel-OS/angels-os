@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { evaluateEventLiveKitAccess } from '@/endpoints/livekit-token'
 
 describe('LiveKit Event Paywall Gate (evaluateEventLiveKitAccess)', () => {
@@ -61,3 +61,6 @@ describe('LiveKit Event Paywall Gate (evaluateEventLiveKitAccess)', () => {
     expect(res.requiresRegistration).toBe(true)
   })
 })
+
+// Pure scheduling rules must never initialize the CMS or a real database.
+vi.mock('@payload-config', () => ({ default: {} }))

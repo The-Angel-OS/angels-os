@@ -53,6 +53,24 @@ jobs:
           tests/unit/phaseThirtyEight.test.ts
           tests/unit/phaseThirtyNine.test.ts
           tests/unit/phaseForty.test.ts
+          tests/unit/bookingCapacity.test.ts
+          tests/unit/bookingSetHours.test.ts
+          tests/unit/collections/bookingsAccess.test.ts
+          tests/unit/endpoints/booking-available-slots.test.ts
+          tests/unit/endpoints/booking-checkout.test.ts
+          tests/unit/ensureDefaultAvailability.test.ts
+          tests/unit/eventsComplete.test.ts
+          tests/unit/livekit/event-paywall.test.ts
+          tests/unit/payments/event-ticket-pod.test.ts
+          tests/unit/utilities/AppointmentMessageService.test.ts
+          tests/unit/utilities/CalendarMessageService.test.ts
+          tests/unit/utilities/bookingEngine.edge.test.ts
+          tests/unit/utilities/bookingEngine.test.ts
+          tests/unit/utilities/bookingNotifications.test.ts
+          tests/unit/utilities/eventLedger.test.ts
+          tests/unit/utilities/eventsNav.test.ts
+          tests/unit/utilities/googleCalendar.test.ts
+          tests/unit/utilities/resolveBookingProvider.test.ts
           tests/unit/primerPanel.test.tsx
           tests/unit/photoDay.test.ts
           tests/unit/dailyJournal.test.ts
