@@ -25,7 +25,7 @@ export function BookingPlan({ initial }: { initial: Kind }) {
     ['Cleanup', after, setAfter],
   ] as const
   const visible = room ? fields : fields.slice(0, 1)
-  const total = visible.reduce((sum, [, value]) => sum + Number(value), 0)
+  const total = Number(duration) + (room ? Number(before) + Number(after) : 0)
   const valid = visible.every(([, value]) => /^[0-9]{1,4}$/.test(value)) && Number(duration) > 0 && total <= 1440
   return (
     <section aria-label="Booking planner" style={{ padding: 12, maxHeight: '45vh', overflowY: 'auto', flexShrink: 0 }}>
