@@ -110,6 +110,7 @@ export async function verifyEndeavorOnboarding(
         try {
           await payload.create({
             collection: 'space-memberships',
+            context:{guardianEnrollment:'onboarding'},
             data: {
               user: userId as number,
               space: space.id as number,

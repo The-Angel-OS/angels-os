@@ -1,3 +1,4 @@
+import {enrollmentSource} from '@/services/portalReview'
 import type { CollectionConfig } from 'payload'
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
 
@@ -48,6 +49,10 @@ export const SpaceMemberships: CollectionConfig = {
     },
   },
   fields: [
+    {
+      name:'enrollmentSource',type:'text',admin:{readOnly:true},
+      hooks:{beforeChange:[({operation,originalDoc,context})=>operation==='create'?enrollmentSource(context?.guardianEnrollment):originalDoc?.enrollmentSource??null]},
+    },
     {
       name: 'user',
       type: 'relationship',

@@ -20,6 +20,7 @@ select kind,count(*)::int spaces,count(distinct tenant_id)::int portals,sum(memb
 export async function AccessHealth({ payload, site }: { payload: Payload; site: number }) {
   if (!Number.isSafeInteger(site) || site <= 0) return null
   try {
+    const { PortalReview } = await import('./PortalReview')
     const { rows } = await pool(payload).query(healthSQL, [site])
     const sum = (key: string) => rows.reduce((n, r) => n + r[key], 0)
     const count = (kind: string) => rows.find((r) => r.kind === kind)?.spaces ?? 0
@@ -64,6 +65,7 @@ export async function AccessHealth({ payload, site }: { payload: Payload; site: 
             </p>
           </details>
         )}
+        <PortalReview payload={payload} site={site} />
       </section>
     )
   } catch {

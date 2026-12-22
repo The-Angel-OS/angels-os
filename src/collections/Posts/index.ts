@@ -1,3 +1,4 @@
+import {choicesFor} from '@/services/portalReview'
 import { publishCredits } from '@/utilities/publicCredit'
 import type { CollectionConfig } from 'payload'
 
@@ -192,6 +193,7 @@ export const Posts: CollectionConfig = {
     },
     {
       name: 'categories',
+      filterOptions:choicesFor('posts'),
       type: 'relationship',
       relationTo: 'categories',
       hasMany: true,

@@ -181,3 +181,37 @@ export function questProposal(text: string, brief: Morning) {
       }
     : null
 }
+
+// Keep the public lead independent of receipt details, mileage, routes and log times.
+export function storyLead(brief: Morning, selected: string[]) {
+  const hours = brief.hours || []
+  const beats = hours.filter((h) => h.hour < 24)
+  const prompts = [
+    beats.some((h) => h.drives && h.photos)
+      ? 'Which photograph tells the story of a stop on the drive?'
+      : null,
+    beats.some((h) => h.receipts)
+      ? 'Was there a stop worth describing without sharing a receipt?'
+      : null,
+    brief.videos ? 'Which clip adds something the stills missed?' : null,
+    hours.some((h) => h.hour === 24) ? 'Check the order of entries logged on another date.' : null,
+  ].filter((x): x is string => !!x)
+  const periods = selected
+    .filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))
+    .map((t) =>
+      Number(t.slice(0, 2)) < 12 ? 'morning' : Number(t.slice(0, 2)) < 18 ? 'afternoon' : 'evening',
+    )
+  if (!periods.length) return { prompts, title: '', intro: '' }
+  const first = periods[0],
+    last = periods[periods.length - 1]
+  const title = periods.every((p) => p === first)
+    ? first[0].toUpperCase() + first.slice(1) + ' in pictures'
+    : 'A day in photographs'
+  const intro = periods.every((p) => p === first)
+    ? 'A closer look at the ' +
+      first +
+      ', ' +
+      (selected.length === 1 ? 'in a single frame.' : 'one frame at a time.')
+    : 'This story opens in the ' + first + ' and closes in the ' + last + '.'
+  return { prompts, title, intro }
+}

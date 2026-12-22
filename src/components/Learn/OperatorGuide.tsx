@@ -25,6 +25,11 @@ type Task = {
 }
 
 const GUARDIAN: Task[] = [
+  {q:'How do I review categories and membership history?',steps:[
+    'Portal managers can open Category management on Overview to set editor choices for Posts, Products and Media. Existing assignments stay intact.',
+    'Review onboarding grants records a decision without changing access. Investigate uncertain entries with the space owner.',
+    'In Products check the range of US delivery costs before setting prices. In a daily photo briefing open the journal timeline for private story notes and an editable opening.',
+  ]},
   {q:'Why is a category missing from the shop?',steps:[
     'Shop filters only include categories used by visible products here. A category used only by posts or drafts stays out of the shop.',
     'Draft previews have ordering disabled. Check Printify variants under Dashboard Products before launch.',

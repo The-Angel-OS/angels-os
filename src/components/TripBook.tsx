@@ -3,12 +3,15 @@ import { useState, useEffect, useRef } from 'react'
 import { decodeBook, miles, entry, type Book } from './journeyMath'
 import { quests, questNames, morningCard, type Morning } from './journalCommands'
 import { questIntent, questProposal } from './journalCommands'
+import { storyLead } from './journalCommands'
 import { localDay } from './photoDay'
 import { JourneyTools } from './JourneyTools'
 import { Tracker } from './Tracker'
 import { vehicles, vehicleOf, outline, distance, type Vehicle } from './road'
 import { saveMileage } from './saveMileage'
 type Props = {
+  storyPhotos?: string[]
+  applyLead?: (title: string, intro: string) => void
   onBrief?: (data: Morning) => void
   command?: string
   useOutline?: (plan: ReturnType<typeof outline>) => void
@@ -63,6 +66,8 @@ export function TripBook(props: Props) {
   )
 }
 function Ledger({
+  storyPhotos,
+  applyLead,
   onBrief,
   command,
   expectedOwner,
@@ -256,6 +261,7 @@ function Ledger({
     }
   }
   const request = questIntent(command || '')
+  const lead = brief && storyPhotos ? storyLead(brief, storyPhotos) : null
   const proposal = brief ? questProposal(command || '', brief) : null
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
   useEffect(() => {
@@ -336,6 +342,34 @@ function Ledger({
                     </>
                   ) : (
                     <p>No synced photos, receipts, drives or linked videos for this day.</p>
+                  )}
+                  {lead && (
+                    <section style={{ padding: 12, background: '#14333d', borderRadius: 10 }}>
+                      <strong>Leo’s story notes · private</strong>
+                      {lead.prompts.map((p) => (
+                        <p key={p}>{p}</p>
+                      ))}
+                      {lead.title ? (
+                        <>
+                          <p>Suggested opening from selected photos</p>
+                          <strong>{lead.title}</strong>
+                          <p>{lead.intro}</p>
+                          {applyLead ? (
+                            <button
+                              style={field}
+                              type="button"
+                              onClick={() => applyLead(lead.title, lead.intro)}
+                            >
+                              Use opening in editor
+                            </button>
+                          ) : (
+                            <p>Keeping your existing title and introduction.</p>
+                          )}
+                        </>
+                      ) : (
+                        <p>Select photos in the editor for an opening.</p>
+                      )}
+                    </section>
                   )}
                   {request?.kind &&
                     (proposal ? (

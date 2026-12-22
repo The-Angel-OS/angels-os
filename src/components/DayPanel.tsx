@@ -238,7 +238,18 @@ export function DayPanel({ intent, space, channel, origin, token }: Props) {
               </small>
             </div>
           )}
+          {data.canDraft && (
+            <small>
+              For private story notes, open Journeys &amp; verified videos, then Daily timeline.
+            </small>
+          )}
           <TripBook
+            storyPhotos={data.canDraft ? ids.map((id) => selection[id]?.time || '') : undefined}
+            applyLead={
+              data.canDraft && !story.title && !story.intro
+                ? (title, intro) => change({ ...story, title, intro })
+                : undefined
+            }
             day={date}
             origin={origin}
             token={token}

@@ -1,3 +1,4 @@
+import {choicesFor} from '@/services/portalReview'
 import { CallToAction } from '@/blocks/CallToAction/config'
 import { Comments } from '@/blocks/Comments/config'
 import { Content } from '@/blocks/Content/config'
@@ -278,6 +279,7 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
     },
     {
       name: 'categories',
+      filterOptions:choicesFor('products'),
       type: 'relationship',
       admin: {
         position: 'sidebar',

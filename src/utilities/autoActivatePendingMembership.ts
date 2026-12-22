@@ -97,6 +97,7 @@ export async function autoActivatePendingMembership(
           try {
             await payload.create({
               collection: 'space-memberships',
+            context:{guardianEnrollment:'activation'},
               data: {
                 user: Number(userId),
                 space: Number(space.id),

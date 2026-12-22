@@ -175,6 +175,7 @@ export const tenantInviteAcceptHandler: PayloadHandler = async (req) => {
               try {
                 await payload.create({
                   collection: 'space-memberships',
+            context:{guardianEnrollment:'invitation'},
                   data: {
                     user: userId as number,
                     space: space.id as number,

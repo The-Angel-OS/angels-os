@@ -57,3 +57,15 @@ export function deliveryPreview(quotes: DeliveryCard[]) {
     ),
   }
 }
+
+export function deliveryRange(card: DeliveryCard) {
+  const rates = compareDelivery(card)
+  if (!rates.length || !card.price) return null
+  const values = rates.map((r) => r.remainder)
+  return {
+    low: Math.min(...values),
+    high: Math.max(...values),
+    floor: Math.max(...rates.map((r) => r.delivered)),
+    bestPercent: Math.round((1000 * Math.max(...values)) / card.price) / 10,
+  }
+}
