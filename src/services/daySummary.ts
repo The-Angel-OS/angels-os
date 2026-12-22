@@ -19,7 +19,10 @@ export async function summaryForDay(
   }
   // Only a count of the viewer's own sync events. Never pull private message bodies into the draft.
   const { rows } = await pool(db).query(
-    `select count(*)::int activity from messages m
+    `select count(*)::int activity,count(*) filter(where m.channel='receipts')::int receipts,
+ (select count(*)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date and video_id is null) trips,
+ (select coalesce(sum(end_tenths-start_tenths),0)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date) tenths,
+ (select count(*)::int from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$4::date and video_id is not null) linked from messages m
  where m.tenant_id=$1 and m.author_id=$2 and m.space_id=$3 and m.status='active'
  and m.content->'metadata'->>'autoRouted'='true'
  and m.created_at >= ($4::date::timestamp at time zone $5) and m.created_at < (($4::date + 1)::timestamp at time zone $5)`,
@@ -38,7 +41,15 @@ export async function summaryForDay(
       videos.push({ id, title: String(p.title || 'Video').slice(0, 120) })
     if (videos.length === 8) break
   }
-  return { periods, activity: rows[0]?.activity ?? 0, videos }
+  return {
+    periods,
+    receipts: rows[0]?.receipts,
+    trips: rows[0]?.trips,
+    tenths: rows[0]?.tenths,
+    linked: rows[0]?.linked,
+    activity: rows[0]?.activity ?? 0,
+    videos,
+  }
 }
 
 export function journalLayout(story: Story, order: number[]) {

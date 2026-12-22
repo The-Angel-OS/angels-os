@@ -1,5 +1,13 @@
 export type Video = { id: string; title: string }
-export type DaySummary = { activity: number; videos: Video[]; periods: number[] }
+export type DaySummary = {
+  receipts?: number
+  trips?: number
+  tenths?: number
+  linked?: number
+  activity: number
+  videos: Video[]
+  periods: number[]
+}
 export type Story = { title: string; intro: string; stops: string[]; video: string }
 export const blankStory = (): Story => ({ title: '', intro: '', stops: [], video: '' })
 export function videoId(value: string) {
@@ -45,6 +53,7 @@ export function readSummary(value: unknown): DaySummary | null {
   const count = (n: number) => Number.isSafeInteger(n) && n >= 0
   if (
     !count(s?.activity) ||
+    [s.receipts, s.trips, s.tenths, s.linked].some((n) => n !== undefined && !count(n)) ||
     !Array.isArray(s.periods) ||
     s.periods.length !== 3 ||
     !s.periods.every(count) ||

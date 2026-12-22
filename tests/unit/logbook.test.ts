@@ -33,7 +33,7 @@ beforeEach(() => {
   target.mockResolvedValue(true)
   home.mockResolvedValue(23)
   query.mockImplementation(async (sql: string) => ({
-    rows: sql.includes('sum(end_tenths-start_tenths)') ? [{ today: '0', month: '0' }] : [],
+    rows: sql.includes('as today,') ? [{ today: '0', month: '0' }] : [],
   }))
 })
 it('uses exact odometer tenths and rejects invalid distances', () => {
@@ -87,12 +87,18 @@ it('ignores supplied read identities, returns day and month totals without cachi
   const r = await call({ ...scope, owner: 145, site: 46, action: 'view' })
   expect(r.headers.get('cache-control')).toContain('no-store')
   expect(
-    query.mock.calls.every((c) => JSON.stringify(c[1]) === JSON.stringify([5, 9, scope.day])),
+    query.mock.calls.every(
+      (c) =>
+        JSON.stringify(c[1]) ===
+        JSON.stringify(c[0].includes('select slot,name') ? [5, 9] : [5, 9, scope.day]),
+    ),
   ).toBe(true)
   expect(decodeBook(await r.json(), scope.day)).toEqual({
     ...scope,
     today: 102,
     month: 456,
+    profiles: {},
+    report: [],
     rows: [entry(item)],
   })
 })
@@ -119,8 +125,10 @@ it('requires playback attestation, ignores clip paths and only unlinks the scope
     'abcdefghijk',
   ])
   expect((await call({ ...scope, action: 'remove', key: 'v-abcdefghijk' })).status).toBe(200)
-  expect(query.mock.calls[3][0]).toContain('delete from angel_journal.entries')
-  expect(query.mock.calls[3][1]).toEqual([5, 9, scope.day, 'v-abcdefghijk'])
+  const removal = query.mock.calls.find(([sql]) =>
+    sql.includes('delete from angel_journal.entries'),
+  )!
+  expect(removal[1]).toEqual([5, 9, scope.day, 'v-abcdefghijk'])
 })
 it('supports precise local changes without invalidating the last photo or sending commands', () => {
   const story = {
@@ -214,3 +222,52 @@ it('offers labels in entry order and declines to guess between videos', () => {
   })
   expect(outline([v, v]).video).toBe('')
 })
+
+import { validBatch, noteSQL } from '../../src/services/legacyReview'
+import { profileName } from '../../src/components/road'
+it('keeps review actions scoped and refuses stale or conflicting batches', async () => {
+  for (const ids of [[], [0], [1, 1], ['2'], Array.from({ length: 201 }, (_, i) => i + 1)])
+    expect(validBatch(ids)).toBe(false)
+  const request = { ...scope, action: 'note', ids: [34, 46] }
+  expect((await call({ ...request, owner: 23 })).status).toBe(403)
+  expect((await call({ ...request, ids: [1, 1] })).status).toBe(400)
+  expect(query).not.toHaveBeenCalled()
+  expect((await call(request)).status).toBe(409)
+  expect(query).toHaveBeenCalledWith(noteSQL, [5, 9, 23, [34, 46]])
+  expect(noteSQL).toContain('where eligible and not noted')
+  expect(noteSQL).not.toMatch(/update media|delete from media/i)
+})
+it('reads review on demand and allows undo only in the personal space', async () => {
+  const res = await call({ ...scope, action: 'review' })
+  expect((await res.json()).review).toEqual([])
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining('msg.space_id is distinct from $3'),
+    [5, 9, 23],
+  )
+  query.mockResolvedValueOnce({ rows: [{}] })
+  expect((await call({ ...scope, action: 'undo', ids: [3] })).status).toBe(200)
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining('delete from angel_journal.legacy_notes'),
+    [5, 9, 23, [3]],
+  )
+})
+it('validates profile names, prevents reserved collisions and keeps CSV names quoted', async () => {
+  for (const name of ['', ' =foo', '@bar', 'x'.repeat(41)]) expect(profileName(name)).toBe(false)
+  const req = { ...scope, action: 'profile', slot: 'v1', name: 'New, Van' }
+  expect((await call({ ...req, slot: 'none' })).status).toBe(400)
+  expect((await call({ ...req, name: 'ESCAPE' })).status).toBe(409)
+  expect((await call(req)).status).toBe(200)
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining('insert into angel_journal.vehicles'),
+    [5, 9, 'v1', 'New, Van'],
+  )
+  const trip = entry({ ...item, vehicle: 'v1' })!
+  expect(vehicleOf(trip.key)).toBe('v1')
+  query
+    .mockResolvedValueOnce({ rows: [{ ...trip, day: scope.day }] })
+    .mockResolvedValueOnce({ rows: [req] })
+  expect((await (await call({ ...scope, action: 'export' })).json()).csv).toContain('"New, Van"')
+  expect((await call({ ...item, vehicle: 'v1' })).status).toBe(400)
+})
+it('understands a daily briefing request', () =>
+  expect(dayIntent('Show my daily briefing for today')).toBe('today'))

@@ -1,4 +1,5 @@
 import type { Payload, PayloadHandler } from 'payload'
+import { reviewSQL } from './legacyReview'
 import { pool } from './guardianTurn'
 import { lookupHome } from './myNimue'
 
@@ -13,7 +14,7 @@ export async function personalPulse(payload: Payload, site: number, user: number
   if (!space) return { space: null, entries: 0, review: 0, latest: null }
   const { rows } = await db.query(
     `select count(distinct m.id) filter(where m.created_at>=now()-interval '24 hours')::int entries,
- count(distinct f.id) filter(where f.created_by_id is null)::int review,max(m.created_at) latest
+ (select count(*)::int from (${reviewSQL}) checks where not (coalesce(eligible,false) and noted)) review,max(m.created_at) latest
  from messages m join channels c on c.id=m.channel_ref_id and c.space_id=m.space_id and c.tenant_id=m.tenant_id
  join messages_attachments a on a._parent_id=m.id
  join media f on f.id=a.media_id and f.tenant_id=m.tenant_id and f.id::text=m.content->'metadata'->>'mediaId'

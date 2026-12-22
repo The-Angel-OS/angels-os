@@ -1,11 +1,19 @@
 import type { Entry } from './journeyMath'
 export const miles = (tenths: number) => (tenths / 10).toFixed(1)
-export const vehicles = { none: 'Unassigned', van: 'Soul Van', escape: 'Escape' } as const
+export const vehicles = {
+  none: 'Unassigned',
+  van: 'Soul Van',
+  escape: 'Escape',
+  v1: 'Vehicle 3',
+  v2: 'Vehicle 4',
+  v3: 'Vehicle 5',
+  v4: 'Vehicle 6',
+} as const
 export type Vehicle = keyof typeof vehicles
 export const vehicleOf = (key: string): Vehicle =>
-  key.endsWith('-van') ? 'van' : key.endsWith('-escape') ? 'escape' : 'none'
+  (key.match(/-(van|escape|v[1-4])$/)?.[1] as Vehicle) || 'none'
 export const suffix = (v: Vehicle) => (v === 'none' ? '' : '-' + v)
-export const journeyKey = /^(?:t-\d{1,8}-\d{1,8}|g-[a-f0-9]{32})(?:-van|-escape)?$/
+export const journeyKey = /^(?:t-\d{1,8}-\d{1,8}|g-[a-f0-9]{32})(?:-van|-escape|-v[1-4])?$/
 export const distance = (r: Entry) => Number(r.end) - Number(r.start)
 export type Fix = { latitude: number; longitude: number; accuracy: number; time: number }
 export function advance(prev: Fix | null, next: Fix) {
@@ -32,7 +40,10 @@ export function advance(prev: Fix | null, next: Fix) {
   if (meters < Math.max(10, a + prev.accuracy) || meters > seconds * 65) return null
   return { last: next, meters }
 }
-export function mileageCSV(rows: (Entry & { day: string })[]) {
+export function mileageCSV(
+  rows: (Entry & { day: string })[],
+  names: Record<Vehicle, string> = vehicles,
+) {
   const quote = (s: string) =>
     '"' + (/^[\s\uFEFF]*[=+@-]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"'
   return (
@@ -44,7 +55,7 @@ export function mileageCSV(rows: (Entry & { day: string })[]) {
           const gps = r.key.startsWith('g-')
           return [
             r.day,
-            vehicles[vehicleOf(r.key)],
+            quote(names[vehicleOf(r.key)]),
             quote(r.label),
             gps ? 'GPS estimate' : 'Odometer',
             gps ? '' : miles(Number(r.start)),
@@ -64,3 +75,14 @@ export function outline(rows: Entry[]) {
     .slice(0, 12)
   return { stops, video: videos.length === 1 ? 'https://youtu.be/' + videos[0].video : '' }
 }
+
+export type Report = { slot: Vehicle; trips: number; manual: number; gps: number }
+export type Review = { id: number; channel: string; eligible: boolean; noted: boolean }
+export const profileName = (name: unknown) =>
+  typeof name === 'string' &&
+  name.trim().length > 0 &&
+  name.length <= 40 &&
+  !/[\x00-\x1f]/.test(name) &&
+  !/^\s*[-+=@]/.test(name)
+export const isSlot = (v: unknown): v is Vehicle =>
+  typeof v === 'string' && Object.hasOwn(vehicles, v)
