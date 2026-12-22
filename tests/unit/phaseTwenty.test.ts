@@ -60,3 +60,38 @@ describe('Optional feedback', () => {
     expect(brief).toContain('does not prove demand')
   })
 })
+
+import { sandboxCycle } from '../../src/services/sandboxCycle'
+it('fails closed without sandbox credentials and validates a simulated sandbox payment and refund', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  const money = { amount: 2500, currency: 'USD' }
+  try {
+    globalThis.fetch = async (url, init) => {
+      urls.push(String(url))
+      const body = JSON.parse(String(init?.body || '{}'))
+      if (String(url).includes('/locations/'))
+        return Response.json({
+          location: { id: 'demo', status: 'ACTIVE', capabilities: ['CREDIT_CARD_PROCESSING'] },
+        })
+      if (String(url).endsWith('/payments')) {
+        expect(body.source_id).toBe('cnon:card-nonce-ok')
+        return Response.json({ payment: { ...body, id: 'pay', status: 'COMPLETED' } })
+      }
+      return Response.json({
+        refund: { id: 'ref', payment_id: 'pay', amount_money: money, status: 'COMPLETED' },
+      })
+    }
+    const env = { SQUARE_SANDBOX_ACCESS_TOKEN: 'test', SQUARE_SANDBOX_LOCATION_ID: 'demo' }
+    expect((await sandboxCycle('guardian-34', {})).providerVerified).toBe(false)
+    expect(
+      (await sandboxCycle('guardian-34', { ...env, SQUARE_ACCESS_TOKEN: 'test' })).providerVerified,
+    ).toBe(false)
+    expect(urls).toHaveLength(0)
+    expect((await sandboxCycle('guardian-34', env)).providerVerified).toBe(true)
+    expect(urls).toHaveLength(4)
+    expect(urls.every((url) => new URL(url).hostname === 'connect.squareupsandbox.com')).toBe(true)
+  } finally {
+    globalThis.fetch = original
+  }
+})

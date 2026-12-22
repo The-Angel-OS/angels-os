@@ -487,3 +487,52 @@ it('uses the highest listed shipping cost for an all-rate floor', () => {
   expect(deliveryRange(card)).toEqual({ low: -517, high: -117, floor: 1928, bestPercent: -8.3 })
   expect(deliveryRange({ ...card, issue: 'Check supplier' })).toBeNull()
 })
+
+import { priceCheck, validPolicy, merchantIntent } from '../../src/components/merchantPlan'
+import { merchantDesk } from '../../src/services/merchantDesk'
+it('models the lowest sustainable price at cent precision', () => {
+  const p = { target: 500, fixed: 30, rate: 300, reserve: 50 }
+  const out = priceCheck(p, 1129, 799, 2495)!
+  expect(out.left).toBe(412)
+  expect(out.meets).toBe(false)
+  expect(priceCheck(p, 1129, 799, out.floor)!.meets).toBe(true)
+  expect(priceCheck(p, 1129, 799, out.floor - 1)!.meets).toBe(false)
+  expect(validPolicy({ ...p, rate: 10000 })).toBe(false)
+  expect(validPolicy({ ...p, reserve: -1 })).toBe(false)
+})
+it('recognizes bounded merchant proposals and rejects publication or order requests', () => {
+  expect(merchantIntent('Preview product 42 at $24.95')).toMatchObject({ id: 42, amount: 2495 })
+  expect(merchantIntent('Set category 3 to products')).toMatchObject({
+    kind: 'scope',
+    value: 'products',
+  })
+  expect(merchantIntent('Label media 17 with category 3')).toMatchObject({ id: 17, value: '3' })
+  expect(merchantIntent('Preview product 42 at $24.95 and publish')).toBeNull()
+  expect(merchantIntent('Order product 42')).toBeNull()
+})
+it('rejects guest, cross-origin and unauthorized merchant writes before data changes', async () => {
+  const guest = await merchantDesk({} as never)
+  expect(guest.status).toBe(401)
+  expect(guest.headers.get('cache-control')).toContain('no-store')
+  const request = {
+    user: { collection: 'users', id: 9 },
+    headers,
+    data: { question: 'Show merchant desk', action: 'load' },
+    payload: {},
+  }
+  expect(
+    (
+      await merchantDesk({
+        ...request,
+        headers: new Headers({
+          'content-type': 'application/json',
+          host: 'clearwater-cruisin.spacesangels.com',
+          origin: 'https://other.example',
+        }),
+      } as never)
+    ).status,
+  ).toBe(403)
+  query.mockResolvedValueOnce({ rows: [{ id: 5 }] })
+  expect((await merchantDesk(request as never)).status).toBe(403)
+  expect(query.mock.calls.every(([sql]) => sql.startsWith('select'))).toBe(true)
+})

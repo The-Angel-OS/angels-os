@@ -395,7 +395,7 @@ export const podStatusHandler: PayloadHandler = async (req) => {
       }
       if(view==='merchant-summary')return Response.json({version:data.version,summary:data.summary,checked:data.checked},{headers})
       const sandbox=(req.user as {roles?:string[]}).roles?.includes('super_admin')?await import('@/services/sandboxStatus').then(m=>m.sandboxStatus()):undefined
-      return Response.json({...data,sandbox},{headers})
+      const {productIds: _ids,...report}=data;return Response.json({...report,sandbox},{headers})
     }catch{return Response.json({error:'Cannot verify supplier costs. Retry later.'},{status:503,headers})}
   }
   const settings = await getTenantPODSettings(req.payload, tenantId)

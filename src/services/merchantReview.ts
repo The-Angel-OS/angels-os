@@ -10,7 +10,7 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1) 
   if (account?.provider !== 'printify' || !account.shopId || !account.apiToken) return null
   const shop = String(account.shopId)
   const { rows } = await pool(payload).query(
-    `select title,price_in_u_s_d cents,configurator_options->'pod' pod from products
+    `select id,title,price_in_u_s_d cents,configurator_options->'pod' pod from products
  where tenant_id=$1 and deleted_at is null and _status='draft' and configurator_options->'pod'->>'provider'='printify'
  order by updated_at desc,id desc limit 20`,
     [tenant],
@@ -36,7 +36,7 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1) 
       return result
     }),
   )
-  return { version: 1, quotes, summary: readiness(quotes), page, checked: new Date().toISOString() }
+  return { version: 1,productIds:rows.map(r=>r.id), quotes, summary: readiness(quotes), page, checked: new Date().toISOString() }
 }
 
 type Actor = {
