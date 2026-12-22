@@ -159,6 +159,7 @@ export async function fetchPrintifyShippingRates(
   recipient: PODRecipientAddress,
   items: PODShippingRateRequestItem[],
   productIdMap?: Record<string, string>,
+  preview = false,
 ): Promise<PODShippingRateOption[]> {
   if (!items.length) return []
   const lineItems = items.map(i => ({
@@ -179,6 +180,8 @@ export async function fetchPrintifyShippingRates(
     standard?: number
     express?: number
     priority?: number
+    economy?: number
+    printify_express?: number
   }>(apiToken, `/shops/${encodeURIComponent(shopId)}/orders/shipping.json`, {
     method: 'POST',
     body: {
@@ -187,6 +190,7 @@ export async function fetchPrintifyShippingRates(
         first_name: firstName,
         last_name: lastName,
         email: recipient.email,
+        ...(preview ? {phone:'+12025550123'} : {}),
         country: recipient.countryCode || 'US',
         region: recipient.stateCode || '',
         address1: recipient.address1,
@@ -216,6 +220,12 @@ export async function fetchPrintifyShippingRates(
       rateCents: res.data.express,
       currency: 'USD',
     })
+  }
+  if(preview){
+    for(const id of ['economy','priority','printify_express'] as const){
+      const cost=res.data?.[id]
+      if(typeof cost==='number') options.push({id,name:id,rateCents:cost,currency:'USD'})
+    }
   }
   return options
 }

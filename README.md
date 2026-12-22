@@ -135,3 +135,5 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 [Guardian 35 — Review a Printify draft and rehearse Square checkout](docs/guardian-phase-thirty-five.md)
 
 [Guardian 36 — Price approval, buyer preview and commerce activity](docs/guardian-phase-thirty-six.md)
+
+[Guardian 37 — Compare shipping without placing an order](docs/guardian-phase-thirty-seven.md)

@@ -408,7 +408,7 @@ export const podStatusHandler: PayloadHandler = async (req) => {
     ])
     const provider=storefront(settings.storefrontUrl)?.provider||sanitizePODSettingsForClient(settings).activeProvider||'Local'
     return Response.json({studio:{designs:live.totalDocs,drafts:drafts.totalDocs,orders:orders.totalDocs,provider,
-      ...(sanitizePODSettingsForClient(settings).printify.connected ? {printifyMode:'Catalog only · orders disabled'} : {})}},
+      ...(sanitizePODSettingsForClient(settings).printify.connected ? {printifyMode:'Printify · order submission disabled'} : {})}},
       {headers:{'Cache-Control':'private, no-store','Vary':'Authorization, Cookie'}})
   }
   const creds = await getConnectedPODCredentials(req.payload, tenantId).catch(() => null)
