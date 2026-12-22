@@ -1,3 +1,5 @@
+import { journeyKey, vehicleOf, suffix } from './road'
+export { miles } from './road'
 export type Entry = {
   key: string
   label: string
@@ -35,13 +37,28 @@ export function entry(input: unknown): Entry | null {
     /^[\w-]{11}$/.test(b.video)
   )
     return { key: 'v-' + b.video, label, video: b.video, start: null, end: null }
+  const v = b.vehicle === undefined ? 'none' : b.vehicle
+  if (v !== 'van' && v !== 'escape' && v !== 'none') return null
+  if (b.action === 'gps') {
+    const { tenths, id } = b
+    if (
+      typeof tenths !== 'number' ||
+      !Number.isInteger(tenths) ||
+      tenths < 1 ||
+      tenths > 30000 ||
+      typeof id !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(id)
+    )
+      return null
+    return { key: 'g-' + id + suffix(v), label, start: 0, end: tenths, video: null }
+  }
   const start = odometer(b.start),
     end = odometer(b.end)
   if (b.action !== 'trip' || start === null || end === null || end <= start || end - start > 30000)
     return null
-  return { key: 't-' + start + '-' + end, label, start, end, video: null }
+  return { key: 't-' + start + '-' + end + suffix(v), label, start, end, video: null }
 }
-export const miles = (tenths: number) => (tenths / 10).toFixed(1)
+
 export function decodeBook(raw: unknown, day: string): Book {
   const b = raw as Book
   if (
@@ -67,7 +84,11 @@ export function decodeBook(raw: unknown, day: string): Book {
       !Number.isSafeInteger(r.end) ||
       r.end <= r.start ||
       r.start < 0 ||
-      r.key !== 't-' + r.start + '-' + r.end
+      !journeyKey.test(r.key) ||
+      r.end - r.start > 30000 ||
+      (r.key.startsWith('g-')
+        ? r.start !== 0
+        : r.key !== 't-' + r.start + '-' + r.end + suffix(vehicleOf(r.key)))
     )
       throw Error()
   }

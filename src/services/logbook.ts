@@ -3,6 +3,7 @@ import { pool } from './guardianTurn'
 import { lookupHome } from './myNimue'
 import { verifyTarget } from './portalDirectory'
 import { applyRateLimit } from '@/utilities/apiRateLimiter'
+import { journeyKey, mileageCSV } from '@/components/road'
 import { entry } from '@/components/journeyMath'
 
 export const logbook: PayloadHandler = async (req) => {
@@ -58,8 +59,22 @@ export const logbook: PayloadHandler = async (req) => {
     const args = [site, owner, day]
     if (body.action !== 'view') {
       if (body.owner !== owner || body.site !== site) return fail(403)
+      if (body.action === 'export') {
+        const result = await store.query(
+          `select day::text as day,entry_key as key,label,start_tenths as "start",end_tenths as "end",video_id as video
+ from angel_journal.entries where tenant_id=$1 and owner_id=$2 and video_id is null
+ and day>=date_trunc('month',$3::date::timestamp) and day<date_trunc('month',$3::date::timestamp)+interval '1 month'
+ order by day,created_at,entry_key limit 5001`,
+          args,
+        )
+        if (result.rows.length > 5000) return fail(413)
+        return Response.json({ site, owner, day, csv: mileageCSV(result.rows) }, { headers })
+      }
       if (body.action === 'remove') {
-        if (typeof body.key !== 'string' || !/^(?:t-\d{1,8}-\d{1,8}|v-[\w-]{11})$/.test(body.key))
+        if (
+          typeof body.key !== 'string' ||
+          (!journeyKey.test(body.key) && !/^v-[\w-]{11}$/.test(body.key))
+        )
           return fail(400)
         await store.query(
           'delete from angel_journal.entries where tenant_id=$1 and owner_id=$2 and day=$3 and entry_key=$4',

@@ -27,6 +27,9 @@ type Task = {
 const GUARDIAN: Task[] = [
   {q:'How do I record mileage and link a verified video?',steps:[
     'Open My Nimue or Camera Sync. Select Journeys & verified videos and check the date and portal.',
+    'Select Soul Van, Escape or Unassigned. Export CSV saves the selected month for all vehicles, including private labels.',
+    'For an optional GPS estimate, start while parked and keep today’s log visible. Stop while parked and save once. Leaving discards unsaved tracking. Coordinates stay on the device.',
+    'With stops and video empty, Preview brings journey labels and a single linked video into the story. Check labels for private details before saving.',
     'Enter a journey label and both odometer readings. Record journey updates the day and month totals. No GPS permission is required.',
     'After checking playback in Video Stitch, select a date and Link to my journal. In the private journal, Use video adds it to the preview. Add stop copies only the label.',
     'Try Swap photos 1 and 2 or Remove paragraph 2 in Edit request. Create draft saves a separate post for review.',

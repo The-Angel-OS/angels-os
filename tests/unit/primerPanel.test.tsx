@@ -170,6 +170,7 @@ it('records only an explicitly submitted trip and clears it on portal switch', a
     site: 5,
     owner: 9,
     day,
+    vehicle: 'none',
     action: 'trip',
     start: '10',
     end: '11.2',
@@ -177,4 +178,40 @@ it('records only an explicitly submitted trip and clears it on portal switch', a
   })
   fireEvent(window, new Event('nimue:portal'))
   expect(screen.queryByText('Test drive')).toBeNull()
+})
+it('requests location only on tap and releases the watch on portal change', async () => {
+  const clearWatch = vi.fn()
+  const watchPosition = vi.fn(() => 7)
+  vi.stubGlobal('isSecureContext', true)
+  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true,
+    value: { clearWatch, watchPosition },
+  })
+  try {
+    const fetcher = vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        ...JSON.parse(String(init.body)),
+        site: 5,
+        owner: 9,
+        today: 0,
+        month: 0,
+        rows: [],
+      }),
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<TripBook />)
+    fireEvent.click(screen.getByText('Journeys & verified videos'))
+    const button = await screen.findByText('Start GPS estimate')
+    expect(watchPosition).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(watchPosition).toHaveBeenCalledTimes(1)
+    fireEvent(window, new Event('nimue:portal'))
+    expect(clearWatch).toHaveBeenCalledWith(7)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  } finally {
+    if (original) Object.defineProperty(navigator, 'geolocation', original)
+    else Reflect.deleteProperty(navigator, 'geolocation')
+  }
 })

@@ -2,7 +2,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { decodeBook, miles, entry, type Book } from './journeyMath'
 import { localDay } from './photoDay'
+import { Tracker } from './Tracker'
+import { vehicles, vehicleOf, outline, distance, type Vehicle } from './road'
+import { saveMileage } from './saveMileage'
 type Props = {
+  useOutline?: (plan: ReturnType<typeof outline>) => void
   expectedOwner?: number
   expectedSite?: number
   day?: string
@@ -62,8 +66,10 @@ function Ledger({
   archive,
   useVideo,
   useStop,
+  useOutline,
 }: Props & { day: string }) {
   const [book, show] = useState<Book | null>(null)
+  const [vehicle, pick] = useState<Vehicle>('none')
   const [label, name] = useState('')
   const [start, begin] = useState('')
   const [end, finish] = useState('')
@@ -77,6 +83,7 @@ function Ledger({
     pending.current = null
     session.current = null
     show(null)
+    pick('none')
     begin('')
     finish('')
     name('')
@@ -132,7 +139,29 @@ function Ledger({
         }
         throw Error()
       }
-      const result = decodeBook(await res.json(), day)
+      const data = await res.json()
+      if (action === 'export') {
+        if (abort.signal.aborted || document.hidden) return
+        if (
+          !book ||
+          token?.() !== jwt ||
+          data.owner !== book.owner ||
+          data.site !== book.site ||
+          data.day !== day ||
+          typeof data.csv !== 'string' ||
+          !data.csv.startsWith('Date,Vehicle,')
+        )
+          throw Error()
+        try {
+          await saveMileage(day.slice(0, 7), data.csv)
+          if (!abort.signal.aborted) say('CSV export requested. Check your chosen destination.')
+        } catch {
+          if (!abort.signal.aborted)
+            say('Export canceled or unavailable. Try My Nimue in your browser.')
+        }
+        return
+      }
+      const result = decodeBook(data, day)
       if (abort.signal.aborted || document.hidden) return
       if (
         token?.() !== jwt ||
@@ -148,7 +177,7 @@ function Ledger({
         say(
           action === 'remove'
             ? 'Removed from this journal.'
-            : action === 'trip'
+            : action === 'trip' || action === 'gps'
               ? 'Journey saved.'
               : 'Linked to this day.',
         )
@@ -164,7 +193,8 @@ function Ledger({
       }
     }
   }
-  const trip = { action: 'trip', label, start, end }
+  const trip = { action: 'trip', label, start, end, vehicle }
+  const plan = outline(book?.rows || [])
   const valid = entry(trip)
   const linked = archive && book?.rows.some((r) => r.video === archive.id)
   return (
@@ -216,13 +246,44 @@ function Ledger({
                 </strong>
                 <span>{miles(book.month)} mi this month</span>
               </div>
+              <div style={row}>
+                <label>
+                  Vehicle{' '}
+                  <select
+                    style={field}
+                    value={vehicle}
+                    onChange={(e) => pick(e.target.value as Vehicle)}
+                  >
+                    {Object.entries(vehicles).map(([key, title]) => (
+                      <option key={key} value={key}>
+                        {title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" style={field} onClick={() => send('export')}>
+                  Export {day.slice(0, 7)} CSV · all vehicles
+                </button>
+              </div>
+              <small>Includes private labels and readings. Choose a trusted destination.</small>
+              {book.rows.length < 100 && (
+                <p>
+                  {vehicles[vehicle]} ·{' '}
+                  {miles(
+                    book.rows
+                      .filter((r) => !r.video && vehicleOf(r.key) === vehicle)
+                      .reduce((sum, r) => sum + distance(r), 0),
+                  )}{' '}
+                  mi this day
+                </p>
+              )}
               <label>
                 Journey label
                 <input
                   style={{ ...field, width: '100%' }}
                   maxLength={120}
                   value={label}
-                  placeholder="Soul Van · morning drive"
+                  placeholder="Morning drive"
                   onChange={(e) => name(e.target.value)}
                 />
               </label>
@@ -255,6 +316,25 @@ function Ledger({
                 Use the odometer to one decimal place. Only labels or videos you choose go into the
                 editor.
               </p>
+              {day === localDay('today') && (
+                <Tracker
+                  key={JSON.stringify(book.rows.map((r) => r.key))}
+                  ready={!!label.trim()}
+                  save={(tenths, id) => send('gps', { label, vehicle, tenths, id })}
+                />
+              )}
+              {useOutline && (plan.stops.length > 0 || plan.video) && (
+                <button
+                  type="button"
+                  style={field}
+                  onClick={() => {
+                    useOutline(plan)
+                    say('Review the order and select photos before saving.')
+                  }}
+                >
+                  Preview {plan.stops.length} stops{plan.video ? ' + one video' : ''} in story
+                </button>
+              )}
               {book.rows.map((r) => (
                 <div
                   key={r.key}
@@ -264,16 +344,21 @@ function Ledger({
                     overflowWrap: 'anywhere',
                   }}
                 >
-                  <strong>{r.label}</strong>
+                  <strong>
+                    {!r.video && vehicles[vehicleOf(r.key)] + ' · '}
+                    {r.label}
+                  </strong>
                   <div>
                     {r.video
                       ? 'Playback marked verified'
-                      : miles(Number(r.start)) +
-                        ' → ' +
-                        miles(Number(r.end)) +
-                        ' · ' +
-                        miles(Number(r.end) - Number(r.start)) +
-                        ' mi'}
+                      : r.key.startsWith('g-')
+                        ? 'GPS estimate · ' + miles(distance(r)) + ' mi'
+                        : miles(Number(r.start)) +
+                          ' → ' +
+                          miles(Number(r.end)) +
+                          ' · ' +
+                          miles(Number(r.end) - Number(r.start)) +
+                          ' mi'}
                   </div>
                   <div style={row}>
                     {r.video && (
