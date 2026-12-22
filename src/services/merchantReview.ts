@@ -26,6 +26,8 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1) 
       const a = item?.blueprintId,
         b = item?.printProviderId
       if (!a || !b) return result
+      const saved = row.pod.variants?.[0]
+      if (!saved?.sku?.trim()) return {...result, issue: 'Confirm saved SKU before rehearsal'}
       const key = a + '/' + b
       if (!rates.has(key) && rates.size < 6)
         rates.set(

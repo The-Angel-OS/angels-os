@@ -131,3 +131,5 @@ Review a signed-off lab export with `node tools/review-guardian.mjs review.json 
 ### Guardian dashboard navigation
 
 Studio includes Field notes for signed-in readers, Guardian quests for active members, and Research desk on UAP. Super admins can open Captain’s briefing, Engineering queue and patch reviews under Platform Ops. Use Overview to return. Changes to platform tools still require the flagship.
+
+[Guardian 35 — Review a Printify draft and rehearse Square checkout](docs/guardian-phase-thirty-five.md)
