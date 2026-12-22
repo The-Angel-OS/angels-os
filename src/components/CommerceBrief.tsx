@@ -1,5 +1,6 @@
-import {FeedbackCheck} from './FeedbackCheck'
-import {nextCheck} from '@/services/nextCheck'
+import { shopActivity } from '@/services/shopActivity'
+import { FeedbackCheck } from './FeedbackCheck'
+import { nextCheck } from '@/services/nextCheck'
 import { summary } from '@/services/engagement'
 import type { Payload } from 'payload'
 import Link from 'next/link'
@@ -13,7 +14,7 @@ export async function CommerceBrief({
   full?: boolean
 }) {
   const { traffic: t, orders, edge, metrics } = await summary(payload, site)
-  const action=nextCheck(metrics)
+  const action = nextCheck(metrics)
   return (
     <div className="my-4 space-y-2 rounded-xl border p-4 text-sm">
       <h3 className="font-semibold">This portal · last seven days</h3>
@@ -38,14 +39,39 @@ export async function CommerceBrief({
         · last 24 hours
       </p>
       <p>{metrics ? action : 'Optional feedback unavailable.'}</p>
-      {!full&&<p><Link className="underline" href="/dashboard/products#supplier-check">Can we cover shipping? Check delivered costs</Link></p>}
+      {!full && (
+        <p>
+          <Link className="underline" href="/dashboard/products#supplier-check">
+            Can we cover shipping? Check delivered costs
+          </Link>
+        </p>
+      )}
       {!full ? (
         <Link className="underline" href="/dashboard/admin/site-log">
           Inspect journeys and feedback
         </Link>
       ) : (
         <>
-          <FeedbackCheck/>
+          <FeedbackCheck />
+          <h4 className="font-semibold">Product views to checkout · seven UTC dates</h4>
+          {metrics?.length ? (
+            (['direct', 'sign'] as const).map((source) => {
+              const m = shopActivity(metrics, source)
+              return (
+                <p key={source}>
+                  {source === 'direct' ? 'Direct' : 'Street Sign'} · {m.views} product views →{' '}
+                  {m.adds} cart adds → {m.starts} checkout starts ·{' '}
+                  {m.per100 === null ? 'No view baseline' : m.per100 + ' starts per 100 views'}
+                </p>
+              )
+            })
+          ) : (
+            <p>No optional activity recorded.</p>
+          )}
+          <p>
+            Consented events only. Counts can include repeat visits and skips. They do not identify
+            individual buyers or prove a purchase.
+          </p>
           <h4 className="font-semibold">Optional feedback · seven UTC dates</h4>
           <p>
             Events after a Street Sign click in the same tab for 30 minutes are grouped under Sign.

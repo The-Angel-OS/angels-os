@@ -42,7 +42,11 @@ vi.mock('@/utilities/apiRateLimiter', () => ({ applyRateLimit: () => null }))
 vi.mock('@/services/guardianTurn', () => ({
   pool: () => ({
     query: async (sql: string) => ({
-      rows: sql.includes('from tenants') || sql.includes('tenant_memberships') ? [{ id: 5 }] : [],
+      rows: sql.includes('insert into angel_journal.price_reviews')
+        ? [{ product_id: 125 }]
+        : sql.includes('from tenants') || sql.includes('tenant_memberships')
+          ? [{ id: 5 }]
+          : [],
     }),
   }),
 }))
@@ -75,4 +79,23 @@ it('requires an unchanged reloaded quote and web administrator for sandbox acces
   expect(response.headers.get('cache-control')).toContain('no-store')
   expect(cycle.mock.calls[0][0]).toBe(key)
   expect(cycle.mock.calls[0][2]).toBe(2695)
+})
+it('requires explicit review and rejects stale proposals without a payment', async () => {
+  cycle.mockClear()
+  cards.mockResolvedValue({ productIds: [125], quotes: [tee], draftBindings: ['shirt-M'] })
+  const view = await (await request({ action: 'load' })).json()
+  const submission = {
+    action: 'approve',
+    site: 5,
+    owner: 7,
+    product: 125,
+    revision: '0',
+    proposal: view.baskets[0].proposal,
+  }
+  expect((await request(submission)).status).toBe(400)
+  const approved = await (await request({ ...submission, reviewed: true })).json()
+  expect(approved.baskets[0].approved).toBe(true)
+  cards.mockResolvedValue({ productIds: [125], quotes: [tee], draftBindings: ['shirt-L'] })
+  expect((await request({ ...submission, reviewed: true })).status).toBe(409)
+  expect(cycle).not.toHaveBeenCalled()
 })

@@ -5,7 +5,7 @@ import { pool } from './guardianTurn'
 import { compareDraft, type Saved } from './supplierQuotes'
 import { compareDelivery, readiness, usRates, type DeliveryCard } from './merchantMath'
 
-export async function merchantCards(payload: Payload, tenant: number, page = 1) {
+export async function merchantCards(payload: Payload, tenant: number, page = 1, internal = false) {
   const account = await getConnectedPODCredentials(payload, tenant, 'printify')
   if (account?.provider !== 'printify' || !account.shopId || !account.apiToken) return null
   const shop = String(account.shopId)
@@ -27,7 +27,7 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1) 
         b = item?.printProviderId
       if (!a || !b) return result
       const saved = row.pod.variants?.[0]
-      if (!saved?.sku?.trim()) return {...result, issue: 'Confirm saved SKU before rehearsal'}
+      if (!saved?.sku?.trim()) return { ...result, issue: 'Confirm saved SKU before rehearsal' }
       const key = a + '/' + b
       if (!rates.has(key) && rates.size < 6)
         rates.set(
@@ -38,7 +38,22 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1) 
       return result
     }),
   )
-  return { version: 1,productIds:rows.map(r=>r.id), quotes, summary: readiness(quotes), page, checked: new Date().toISOString() }
+  return {
+    version: 1,
+    productIds: rows.map((r) => r.id),
+    draftBindings: !internal ? undefined : rows.map((r) =>
+      JSON.stringify([
+        r.pod?.account,
+        r.pod?.externalProductId,
+        r.pod?.variants?.[0]?.externalVariantId,
+        r.pod?.variants?.[0]?.sku,
+      ]),
+    ),
+    quotes,
+    summary: readiness(quotes),
+    page,
+    checked: new Date().toISOString(),
+  }
 }
 
 type Actor = {

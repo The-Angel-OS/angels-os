@@ -31,6 +31,8 @@ type Basket = {
   left: number
   example: boolean
   key?: string
+  approved?: boolean
+  proposal?: string
 }
 type Result = {
   baskets?: Basket[]
@@ -76,9 +78,10 @@ export function MerchantDesk({
     }
   }, [])
   async function run(
-    action: 'load' | 'save' | 'confirm' | 'rehearse',
+    action: 'load' | 'save' | 'confirm' | 'rehearse' | 'approve' | 'quote',
     policy?: Policy,
     basket?: Basket,
+    destination?: 'dc' | 'ny',
   ) {
     if (pending.current) return
     const jwt = token?.()
@@ -109,6 +112,9 @@ export function MerchantDesk({
           action,
           product: basket?.id,
           key: basket?.key,
+          proposal: basket?.proposal,
+          reviewed: action === 'approve',
+          destination,
           question,
           space,
           channel,
@@ -184,7 +190,7 @@ export function MerchantDesk({
           )}
           {data.baskets?.map((b) => (
             <details
-              key={b.key || b.id}
+              key={b.proposal || b.key || b.id}
               style={{
                 border: '1px solid #557d85',
                 borderRadius: 10,
@@ -235,22 +241,75 @@ export function MerchantDesk({
                 No price changes or supplier orders. Shipping uses the highest listed US first-item
                 rate.
               </p>
-              {b.key && !token && !origin && (
-                <>
-                  <p>
-                    Square Sandbox uses a test card and refunds the full amount. Repeating this
-                    quote today rechecks the same test (UTC).
-                  </p>
-                  <button
-                    type="button"
-                    style={input}
-                    disabled={status === 'Checking…'}
-                    onClick={() => run('rehearse', undefined, b)}
-                  >
-                    Test {usd(b.amount)} and refund in Sandbox
-                  </button>
-                </>
+              {b.proposal && (
+                <div style={{ borderTop: '1px solid #557d85', paddingBlock: 10 }}>
+                  {b.approved ? (
+                    <strong>Reviewed {usd(b.amount)} · draft price unchanged</strong>
+                  ) : (
+                    <details key={b.proposal}>
+                      <summary style={{ cursor: 'pointer' }}>
+                        Review Leo’s proposed {usd(b.amount)}
+                      </summary>
+                      <p>
+                        Record approval for draft #{b.id} at {usd(b.amount)}. This only saves a
+                        review. Nothing will be repriced or published.
+                      </p>
+                      <button
+                        type="button"
+                        style={input}
+                        disabled={status === 'Checking…'}
+                        onClick={() => run('approve', undefined, b)}
+                      >
+                        Approve proposal only · {usd(b.amount)}
+                      </button>
+                    </details>
+                  )}
+                </div>
               )}
+              <details
+                style={{ background: '#f5f6ef', color: '#123138', padding: 14, borderRadius: 10 }}
+              >
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                  Buyer preview · Sandbox
+                </summary>
+                <h3>Order summary</h3>
+                <p>{b.title} × 1</p>
+                <p>Standard US shipping included · Tax excluded</p>
+                <strong>Test total {usd(b.amount)}</strong>
+                <p>No real payment or shipment. Use a sample address to check rates.</p>
+                {b.proposal && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(['dc', 'ny'] as const).map((code) => (
+                      <button
+                        type="button"
+                        key={code}
+                        style={input}
+                        disabled={status === 'Checking…'}
+                        onClick={() => run('quote', undefined, b, code)}
+                      >
+                        {code === 'dc' ? 'Quote Washington DC 20500' : 'Quote New York NY 10018'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {b.key && !token && !origin && (
+                  <>
+                    <p>
+                      Square Sandbox uses a test card and refunds the full amount. Repeating this
+                      quote today rechecks the same test (UTC).
+                    </p>
+                    <button
+                      type="button"
+                      style={input}
+                      disabled={status === 'Checking…'}
+                      onClick={() => run('rehearse', undefined, b)}
+                    >
+                      Test {usd(b.amount)} and refund in Sandbox
+                    </button>
+                  </>
+                )}
+                {status.includes('#' + b.id + ' ·') && <p role="note">{status}</p>}
+              </details>
             </details>
           ))}
           {data.lines.map((line, i) => (
@@ -290,8 +349,9 @@ export function MerchantDesk({
             </button>
           </details>
           <small>
-            Try “Preview product 42 at $24.95”, “Set category 3 to media” or “Label media 17 with
-            category 3” in your private Leo chat. Use the IDs shown for your portal.
+            Try “Propose draft prices”, “Preview product 42 at $24.95”, “Set category 3 to media” or
+            “Label media 17 with category 3” in your private Leo chat. Use the IDs shown for your
+            portal.
           </small>
         </>
       )}

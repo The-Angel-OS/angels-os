@@ -26,6 +26,7 @@ type Task = {
 
 const GUARDIAN: Task[] = [
   {q:'How do I use the merchant desk?',steps:[
+    'Ask Leo to Propose draft prices. Approve proposal only records your review. No listing changes. Buyer preview uses sample destinations. A catalog estimate is not an address quote. Check Site Log for optional commerce counts.',
     'Under Products, open the merchant desk and choose Review checkout. The suggested price rounds up to .95. Example fees are illustrative. Only platform admins on the web dashboard can run a test payment and refund. Supplier events are simulated.',
     'Open Products and save portal targets for contribution, processing and reserves. Estimates assume one item and the highest listed US shipping.',
     'In private Leo chat, try Show merchant desk and Preview product 42 at $24.95 using a real draft ID. No price is changed.',
