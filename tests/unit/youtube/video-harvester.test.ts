@@ -41,6 +41,11 @@ describe('Track 1 — Video Duration, Clip Pointers & Harvester', () => {
     expect(getLengthBucketRange('clip')).toEqual({ minSec: 0, maxSec: 599 })
   })
 
+  it('ignores scalar CMS metadata and preserves a valid fallback duration', () => {
+    expect(normalizePostVideoMeta('unexpected')).toBeNull()
+    expect(normalizePostVideoMeta(false, 75)).toBeTruthy()
+  })
+
   it('normalizes PostVideoMeta and sorts clip pointers chronologically', () => {
     const meta = normalizePostVideoMeta(
       {
@@ -82,13 +87,13 @@ describe('Track 1 — Video Duration, Clip Pointers & Harvester', () => {
   it('normalizes HarvesterConfig with safe bounds and playlist defaults', () => {
     const cfg = normalizeHarvesterConfig({
       enabled: true,
-      maxVideosPerRun: 99,
+      maxVideosPerRun: 101,
       lookbackHours: 2,
       playlistPrivacy: 'unlisted',
       categoryPlaylists: { 'UAP Clips': 'PL12345' },
     })
     expect(cfg.enabled).toBe(true)
-    expect(cfg.maxVideosPerRun).toBe(15)
+    expect(cfg.maxVideosPerRun).toBe(100)
     expect(cfg.lookbackHours).toBe(6)
     expect(cfg.playlistPrivacy).toBe('unlisted')
     expect(cfg.categoryPlaylists['UAP Clips']).toBe('PL12345')

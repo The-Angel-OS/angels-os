@@ -11,7 +11,6 @@ import {
   classifyVideoLength,
   formatDurationLabel,
   normalizePostVideoMeta,
-  type PostVideoMeta,
 } from '@/utilities/videoMeta'
 
 export type PostCardData = Pick<
@@ -21,7 +20,8 @@ export type PostCardData = Pick<
   id?: number | string
   access?: string | null
   durationSeconds?: number | null
-  videoMeta?: PostVideoMeta | Record<string, unknown> | null
+  // Payload JSON may be scalar. normalizePostVideoMeta validates it before rendering.
+  videoMeta?: unknown
   hero?: { media?: number | Post['hero']['media'] }
 }
 
