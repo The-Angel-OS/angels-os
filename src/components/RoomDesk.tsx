@@ -1,4 +1,5 @@
 'use client'
+import { Week, monday, localStamp, moveDay, type Entry } from './RoomWeek'
 import { useEffect, useRef, useState } from 'react'
 
 type Context = {
@@ -11,7 +12,10 @@ type Schedule = {
   site: number
   owner: number
   rooms: { id: number; name: string; capacity: number }[]
+  sources: Entry[]
+  truncated: boolean
   bookings: {
+    source_id: number | null
     id: number
     title: string
     kind: string
@@ -37,6 +41,31 @@ export function RoomDesk({
   before?: string
   after?: string
 }) {
+  const [week, setWeek] = useState(monday)
+  const [linked, attach] = useState<Entry>()
+  const [choices, suggest] = useState<{ id: number; name: string; start: string }[]>([])
+  const form = useRef<HTMLDivElement>(null)
+  function link(e: Entry) {
+    invalidate()
+    const length = (Date.parse(e.finish) - Date.parse(e.start)) / 60000
+    if (
+      !Number.isInteger(length) ||
+      length < 1 ||
+      length > 1440 ||
+      new Date(e.start).getUTCSeconds() !== 0 ||
+      new Date(e.start).getUTCMilliseconds() !== 0
+    ) {
+      say('Linked entries require whole minutes and a duration of at most one day.')
+      return
+    }
+    attach(e)
+    choose(e.kind)
+    name(e.title)
+    time(localStamp(e.start))
+    minutes(String(length))
+    count(String(e.guests || 1))
+    form.current?.scrollIntoView?.({ block: 'nearest' })
+  }
   const [schedule, set] = useState<Schedule>()
   const [message, say] = useState('')
   const [busy, wait] = useState(false)
@@ -55,6 +84,7 @@ export function RoomDesk({
   const ref = useRef<AbortController | null>(null)
   const { origin = '', token, space, channel } = context || {}
   const invalidate = () => {
+    suggest([])
     show(undefined)
     say('')
   }
@@ -63,6 +93,9 @@ export function RoomDesk({
       ref.current?.abort()
       ref.current = null
       set(undefined)
+      suggest([])
+      attach(undefined)
+      setWeek(monday())
       show(undefined)
       ask(undefined)
       wait(false)
@@ -79,7 +112,7 @@ export function RoomDesk({
       window.removeEventListener('pagehide', reset)
     }
   }, [origin, space, channel])
-  async function send(action: string, id?: number) {
+  async function send(action: string, id?: number, target = week) {
     if (ref.current) return
     const jwt = token?.()
     if (
@@ -91,11 +124,13 @@ export function RoomDesk({
     const controller = new AbortController()
     ref.current = controller
     wait(true)
+    suggest([])
     say('')
     ask(undefined)
     try {
       const body: Record<string, unknown> = {
         action,
+        week: target,
         space,
         channel,
         site: schedule?.site,
@@ -117,7 +152,8 @@ export function RoomDesk({
           room: Number(room),
           title,
           kind: purpose,
-          start: date.toISOString(),
+          source: linked?.id,
+          start: linked?.start ?? date.toISOString(),
           guests: Number(guests),
           duration: Number(length),
           before: Number(setup),
@@ -142,6 +178,8 @@ export function RoomDesk({
       if (controller.signal.aborted || token?.() !== jwt) return
       show(undefined)
       if (!res.ok) {
+        if (action === 'preview' && res.status === 409 && Array.isArray(data.choices))
+          suggest(data.choices)
         say(data.error || 'Check manager access.')
         return
       }
@@ -150,10 +188,17 @@ export function RoomDesk({
         return
       }
       if (action === 'confirm') {
+        attach(undefined)
+        pick('')
+        name('')
+        time('')
         say('Room reserved · #' + data.reserved + '. Refresh to see the updated schedule.')
         set(undefined)
         return
       }
+      if (linked) { name(''); time(''); pick('') }
+      setWeek(target)
+      attach(undefined)
       set(data)
       if (action === 'add') {
         rename('')
@@ -183,8 +228,8 @@ export function RoomDesk({
       </style>
       <strong>Shared rooms</strong>
       <p>
-        Check room time in your device’s time zone. Provider hours and event registration are
-        separate.
+        Check room time, appointments and events together. A linked room follows the original
+        schedule.
       </p>
       <button type="button" disabled={busy} onClick={() => void send('load')}>
         {schedule ? 'Refresh schedule' : 'Check room availability'}
@@ -192,6 +237,17 @@ export function RoomDesk({
       <div aria-live="polite">{busy ? 'Checking…' : message}</div>
       {schedule && (
         <fieldset disabled={busy}>
+          {schedule.sources && (
+            <Week
+              week={week}
+              entries={schedule.sources}
+              blocks={schedule.bookings}
+              truncated={schedule.truncated}
+              roomName={roomName}
+              link={link}
+              go={(day) => void send('load', undefined, day)}
+            />
+          )}
           {!context && (
             <details>
               <summary>Add a room</summary>
@@ -223,6 +279,23 @@ export function RoomDesk({
             <p>No rooms here yet. A portal manager can add one in Scheduling.</p>
           ) : (
             <>
+              <div ref={form}>
+                {linked && (
+                  <p>
+                    Linking {linked.kind === 'Event' ? 'event' : 'appointment'} #{linked.id} ·{' '}
+                    {linked.title}.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        attach(undefined)
+                        invalidate()
+                      }}
+                    >
+                      Unlink draft
+                    </button>
+                  </p>
+                )}
+              </div>
               <div className="facility-fields" onChange={invalidate}>
                 <label>
                   Room
@@ -237,7 +310,11 @@ export function RoomDesk({
                 </label>
                 <label>
                   Use
-                  <select value={purpose} onChange={(e) => choose(e.target.value)}>
+                  <select
+                    disabled={!!linked}
+                    value={purpose}
+                    onChange={(e) => choose(e.target.value)}
+                  >
                     {['Space', 'Service', 'Event'].map((k) => (
                       <option key={k}>{k}</option>
                     ))}
@@ -245,12 +322,18 @@ export function RoomDesk({
                 </label>
                 <label>
                   Reservation name
-                  <input value={title} maxLength={80} onChange={(e) => name(e.target.value)} />
+                  <input
+                    disabled={!!linked}
+                    value={title}
+                    maxLength={80}
+                    onChange={(e) => name(e.target.value)}
+                  />
                 </label>
                 <label>
                   Local start
                   <input
                     type="datetime-local"
+                    disabled={!!linked}
                     value={start}
                     onChange={(e) => time(e.target.value)}
                   />
@@ -268,6 +351,7 @@ export function RoomDesk({
                     <input
                       type="number"
                       min={0}
+                      disabled={!!linked && k === 'Duration (min)'}
                       value={v}
                       onChange={(e) => change(e.target.value)}
                     />
@@ -281,6 +365,24 @@ export function RoomDesk({
               >
                 Check this time
               </button>
+              {choices.length > 0 && (
+                <div aria-label="Other openings">
+                  <p>Choose an opening, then check it again before confirming.</p>
+                  {choices.map((c) => (
+                    <button
+                      type="button"
+                      key={c.id + c.start}
+                      onClick={() => {
+                        pick(String(c.id))
+                        time(localStamp(c.start))
+                        invalidate()
+                      }}
+                    >
+                      {c.name} · {clock(c.start)}
+                    </button>
+                  ))}
+                </div>
+              )}
               {proposal && (
                 <article>
                   <strong>
@@ -303,36 +405,41 @@ export function RoomDesk({
                 </article>
               )}
               <details>
-                <summary>Next reservations · {schedule.bookings.length} of up to 50 shown</summary>
-                {schedule.bookings.map((b) => (
-                  <article key={b.id}>
-                    <strong>
-                      {roomName(b.room_id)} · {b.title}
-                    </strong>
-                    <div>
-                      {b.kind} · {b.guests} people
-                    </div>
-                    {clock(b.booked_from)} – {clock(b.booked_until)}
-                    {!context && (
+                <summary>
+                  Room blocks this week ·{' '}
+                  {schedule.bookings.filter((b) => b.booked_from < moveDay(week, 7)).length}
+                </summary>
+                {schedule.bookings
+                  .filter((b) => b.booked_from < moveDay(week, 7))
+                  .map((b) => (
+                    <article key={b.id}>
+                      <strong>
+                        {roomName(b.room_id)} · {b.title}
+                      </strong>
                       <div>
-                        {cancel === b.id ? (
-                          <>
-                            <button type="button" onClick={() => void send('cancel', b.id)}>
-                              Confirm release
-                            </button>
-                            <button type="button" onClick={() => ask(undefined)}>
-                              Keep
-                            </button>
-                          </>
-                        ) : (
-                          <button type="button" onClick={() => ask(b.id)}>
-                            Release room
-                          </button>
-                        )}
+                        {b.kind} · {b.guests} people
                       </div>
-                    )}
-                  </article>
-                ))}
+                      {clock(b.booked_from)} – {clock(b.booked_until)}
+                      {!context && Date.parse(b.booked_until) > Date.now() && (
+                        <div>
+                          {cancel === b.id ? (
+                            <>
+                              <button type="button" onClick={() => void send('cancel', b.id)}>
+                                Confirm release
+                              </button>
+                              <button type="button" onClick={() => ask(undefined)}>
+                                Keep
+                              </button>
+                            </>
+                          ) : (
+                            <button type="button" onClick={() => ask(b.id)}>
+                              Release room
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  ))}
               </details>
             </>
           )}
