@@ -54,6 +54,7 @@ jobs:
           tests/unit/phaseThirtyNine.test.ts
           tests/unit/phaseForty.test.ts
           tests/unit/phaseFortyOne.test.ts
+          tests/unit/phaseFortyFive.test.tsx
           tests/unit/phaseFortyFour.test.tsx
           tests/unit/phaseFortyThree.test.tsx
           tests/unit/phaseFortyTwo.test.tsx

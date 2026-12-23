@@ -7,9 +7,11 @@ const today = () => localStamp(new Date().toISOString()).slice(0, 10)
 export function ProviderOpenings({
   origin = '',
   minutes = '60',
+  compare,
 }: {
   origin?: string
   minutes?: string
+  compare?: (local: string, minutes: string, seats: number) => void
 }) {
   const [day, date] = useState(today)
   const [duration, setDuration] = useState(minutes)
@@ -145,7 +147,19 @@ export function ProviderOpenings({
         <ul style={{ display: 'flex', gap: 8, flexWrap: 'wrap', listStyle: 'none', padding: 0 }}>
           {slots.map((s) => (
             <li key={s.time} style={{ border: '1px solid #7798aa', padding: 8, borderRadius: 8 }}>
-              {s.time} · {s.seatsLeft} left
+              <span>
+                {s.time} · {s.seatsLeft} left
+              </span>
+              {compare && (
+                <button
+                  type="button"
+                  style={{ marginLeft: 8 }}
+                  aria-label={'Compare rooms at ' + s.time}
+                  onClick={() => compare(day + 'T' + s.time, duration, s.seatsLeft)}
+                >
+                  Compare rooms
+                </button>
+              )}
             </li>
           ))}
         </ul>

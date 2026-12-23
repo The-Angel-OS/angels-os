@@ -157,3 +157,7 @@ See [Finding a room that fits](docs/guardian-phase-forty-three.md).
 ## Phase 44 · Provider hours and weekly rooms
 
 See [Provider hours and weekly rooms](docs/guardian-phase-forty-four.md).
+
+## Phase 45 · Coordinated planning
+
+See [The lesson and the room](docs/guardian-phase-forty-five.md) for provider and room matching, series changes and deployment.

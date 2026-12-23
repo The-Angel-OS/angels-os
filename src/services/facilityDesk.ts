@@ -122,7 +122,11 @@ export const facilities: PayloadHandler = async (req) => {
   if (limited) return limited
   try {
     const b: any = req.data ?? (await (req as Request).json().catch(() => null))
-    if (!b || !['load', 'add', 'preview', 'confirm', 'cancel'].includes(b.action)) return fail(400)
+    if (
+      !b ||
+      !['load', 'add', 'preview', 'confirm', 'cancel', 'manage', 'apply'].includes(b.action)
+    )
+      return fail(400)
     const db = pool(req.payload)
     const sites = await db.query('SELECT id FROM tenants WHERE domain=$1', [
       host === 'spacesangels.com' ? 'www.spacesangels.com' : host,
@@ -159,6 +163,112 @@ export const facilities: PayloadHandler = async (req) => {
     )
       return fail(403)
     if (b.action !== 'load' && (b.owner !== owner || b.site !== site)) return fail(403)
+    if (b.action === 'manage' || b.action === 'apply') {
+      if (
+        dm ||
+        !positive(b.id) ||
+        !['one', 'following'].includes(b.scope) ||
+        !['move', 'release'].includes(b.operation)
+      )
+        return fail(403)
+      const change = b.operation === 'move'
+      const current = await db.query(
+        `SELECT r.id,r.starts_at,r.ends_at,r.series_id,lower(r.occupied) AS lo,upper(r.occupied) AS hi,r.room_id,r.title,r.guests
+        FROM guardian_reservations a JOIN guardian_reservations r ON r.tenant_id=a.tenant_id AND
+        (r.id=a.id OR ($3 AND r.series_id=a.series_id AND r.starts_at>=a.starts_at))
+        WHERE a.id=$2 AND a.tenant_id=$1 AND a.source_id IS NULL AND a.cancelled_at IS NULL AND lower(a.occupied)>now()
+        AND r.source_id IS NULL AND r.cancelled_at IS NULL AND lower(r.occupied)>now() ORDER BY r.starts_at,r.id`,
+        [site, b.id, b.scope === 'following'],
+      )
+      if (
+        !current.rows.length ||
+        current.rows.length > 12 ||
+        (b.scope === 'following' && !current.rows[0].series_id)
+      )
+        return fail(409, 'Refresh the calendar. Only upcoming independent room dates can change.')
+      if (change && (!Array.isArray(b.starts) || b.starts.length !== current.rows.length)) {
+        if (b.action === 'apply' || b.starts !== undefined)
+          return fail(409, 'The dates changed. Refresh the calendar.')
+        return reply({ dates: current.rows })
+      }
+      const ids: number[] = [],
+        prior: string[] = [],
+        next: string[] = [],
+        lo: string[] = [],
+        hi: string[] = []
+      for (const row of current.rows) {
+        const start = change ? b.starts[ids.length] : row.starts_at.toISOString()
+        if (
+          typeof start !== 'string' ||
+          !Number.isFinite(Date.parse(start)) ||
+          new Date(start).toISOString() !== start ||
+          !start.endsWith(':00.000Z')
+        )
+          return fail(400, 'Choose a valid start.')
+        const delta = Date.parse(start) - Number(row.starts_at)
+        const from = Number(row.lo) + delta,
+          until = Number(row.hi) + delta
+        if (
+          from <= Date.now() ||
+          from > Date.now() + 366 * 86400000 ||
+          (hi.length && from < Date.parse(hi[hi.length - 1]))
+        )
+          return fail(400, 'Keep dates in order, within a year and clear of each other.')
+        ids.push(row.id)
+        prior.push(row.starts_at.toISOString())
+        next.push(start)
+        lo.push(new Date(from).toISOString())
+        hi.push(new Date(until).toISOString())
+      }
+      const proof = (expires: number) =>
+        createHmac('sha256', req.payload.secret)
+          .update(
+            JSON.stringify([
+              'room-change-v1',
+              site,
+              owner,
+              b.id,
+              b.scope,
+              b.operation,
+              current.rows,
+              next,
+              expires,
+            ]),
+          )
+          .digest('hex')
+      if (b.action === 'manage') {
+        if (change) {
+          const busy = await db.query(
+            `SELECT 1 FROM guardian_reservations r JOIN unnest($3::timestamptz[],$4::timestamptz[]) d(a,z) ON r.occupied && tstzrange(a,z,'[)')
+          WHERE r.tenant_id=$1 AND r.room_id=$2 AND r.cancelled_at IS NULL AND NOT(r.id=ANY($5::int[])) LIMIT 1`,
+            [site, current.rows[0].room_id, lo, hi, ids],
+          )
+          if (busy.rows.length) return fail(409, 'The room is busy. No dates changed.')
+        }
+        const expires = Date.now() + 300000
+        return reply({ prior, next, lo, hi, expires, proof: proof(expires) })
+      }
+      if (
+        !Number.isSafeInteger(b.expires) ||
+        b.expires < Date.now() ||
+        proof(b.expires) !== b.proof
+      )
+        return fail(409, 'Preview the current dates again.')
+      const result = await db.query(
+        `WITH dates AS (SELECT * FROM unnest($2::int[],$3::timestamptz[],$4::timestamptz[]) AS d(id,old_time,new_time)),
+      locked AS MATERIALIZED (SELECT r.id FROM guardian_reservations r JOIN dates d ON d.id=r.id AND r.starts_at=d.old_time
+        WHERE tenant_id=$1 AND source_id IS NULL AND cancelled_at IS NULL AND lower(occupied)>now()
+        AND lower(occupied)+(d.new_time-d.old_time)>now() ORDER BY r.id FOR UPDATE OF r)
+      UPDATE guardian_reservations r SET starts_at=d.new_time,ends_at=r.ends_at+(d.new_time-d.old_time),
+        occupied=tstzrange(lower(r.occupied)+(d.new_time-d.old_time),upper(r.occupied)+(d.new_time-d.old_time),'[)'),
+        cancelled_at=CASE WHEN $5::boolean THEN NULL ELSE now() END,cancelled_by=CASE WHEN $5 THEN NULL ELSE $6::int END
+        FROM dates d WHERE r.id=d.id AND (SELECT count(*) FROM locked)=cardinality($2::int[]) RETURNING r.id`,
+        [site, ids, prior, next, change, owner],
+      )
+      if (!result.rows.length) return fail(409, 'Dates changed. Refresh the calendar.')
+      return reply({ updated: result.rows.length })
+    }
+
     if (b.action === 'add') {
       const name = label(b.name)
       if (!name || !positive(b.capacity, 100000))
@@ -248,9 +358,9 @@ export const facilities: PayloadHandler = async (req) => {
           return fail(409, 'Check the full series again.')
         // One insert. The exclusion constraint rolls back every occurrence on any conflict.
         const saved = await db.query(
-          `INSERT INTO guardian_reservations(tenant_id,room_id,created_by,kind,title,guests,starts_at,ends_at,occupied)
-        SELECT $1,$2,$5,'Space',$6,$7,dt,finish,tstzrange(lo,hi,'[)')
-        FROM unnest($3::timestamptz[], $4::timestamptz[], $8::timestamptz[], $9::timestamptz[]) AS d(lo,hi,dt,finish)
+          `INSERT INTO guardian_reservations(tenant_id,room_id,created_by,kind,title,guests,starts_at,ends_at,occupied,series_id)
+        SELECT $1,$2,$5,'Space',$6,$7,dt,finish,tstzrange(lo,hi,'[)'),series.key
+        FROM unnest($3::timestamptz[], $4::timestamptz[], $8::timestamptz[], $9::timestamptz[]) AS d(lo,hi,dt,finish) CROSS JOIN (SELECT gen_random_uuid() AS key) series
         WHERE $10::timestamptz>now() RETURNING id`,
           [...args, owner, title, guests, dates, series.map((s) => s.end), from],
         )
@@ -326,7 +436,7 @@ export const facilities: PayloadHandler = async (req) => {
     ).rows
     const bookings = (
       await db.query(
-        "SELECT id,room_id,source_id,kind,title,guests,lower(occupied) AS booked_from,upper(occupied) AS booked_until FROM guardian_reservations WHERE tenant_id=$1 AND cancelled_at IS NULL AND occupied && tstzrange($2,$3,'[)') ORDER BY lower(occupied) LIMIT 501",
+        "SELECT id,room_id,source_id,series_id,starts_at,kind,title,guests,lower(occupied) AS booked_from,upper(occupied) AS booked_until FROM guardian_reservations WHERE tenant_id=$1 AND cancelled_at IS NULL AND occupied && tstzrange($2,$3,'[)') ORDER BY lower(occupied) LIMIT 501",
         range,
       )
     ).rows
