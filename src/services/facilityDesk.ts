@@ -126,6 +126,9 @@ export const facilities: PayloadHandler = async (req) => {
       if (!changed.rows.length) return fail(409, 'Refresh the schedule.')
     }
     if (b.action === 'preview' || b.action === 'confirm') {
+      const source = b.source ?? null
+      if (source !== null && (!positive(source) || !['Event', 'Service'].includes(b.kind)))
+        return fail(400)
       const slot = interval(b)
       if (!slot) return fail(400, 'Choose a future time within a year, a title and valid minutes.')
       const { room, guests, kind, title, start, end, from, until } = slot
@@ -134,29 +137,66 @@ export const facilities: PayloadHandler = async (req) => {
         [site, room, guests],
       )
       if (!rooms.rows.length) return fail(400, 'Check room and occupancy limit.')
+      const table = kind === 'Event' ? 'events' : 'bookings'
+      const eligible =
+        kind === 'Event'
+          ? "status='upcoming' AND capacity_max_attendees BETWEEN 1 AND $6"
+          : "status='confirmed' AND $6::int>=1"
+      const match = `SELECT id FROM ${table} WHERE id=$1 AND tenant_id=$2 AND start_date_time=$3 AND end_date_time=$4 AND left(regexp_replace(trim(title),'[[:space:]]+',' ','g'),80)=$5 AND ${eligible}`
+      if (source && !(await db.query(match, [source, site, start, end, title, guests])).rows.length)
+        return fail(
+          409,
+          'The linked item changed or exceeds the guest count. Refresh the calendar.',
+        )
       const secret = req.payload.secret
       if (!secret) throw Error('Unavailable')
       const sign = (expires: number) =>
         createHmac('sha256', secret)
-          .update(JSON.stringify(['facility-v1', site, owner, b.space, b.channel, slot, expires]))
+          .update(
+            JSON.stringify(['facility-v1', site, owner, b.space, b.channel, slot, source, expires]),
+          )
           .digest('hex')
       if (b.action === 'preview') {
         const busy = await db.query(
           "SELECT 1 FROM guardian_reservations WHERE tenant_id=$1 AND room_id=$2 AND cancelled_at IS NULL AND occupied && tstzrange($3,$4,'[)') LIMIT 1",
           [site, room, from, until],
         )
-        if (busy.rows.length)
-          return fail(409, 'Already reserved during this block. Try another time or room.')
+        if (busy.rows.length) {
+          // A linked appointment cannot be shifted by changing its room.
+          const choices = await db.query(
+            `SELECT r.id,r.name,$3::timestamptz + n*interval '15 minutes' AS start
+            FROM guardian_rooms r CROSS JOIN generate_series(0,$7::int) AS g(n)
+            WHERE r.tenant_id=$1 AND r.capacity >= $2 AND (n=0 OR r.id=$6)
+            AND NOT EXISTS (SELECT 1 FROM guardian_reservations b WHERE b.tenant_id=$1 AND b.room_id=r.id
+              AND b.cancelled_at IS NULL AND b.occupied && tstzrange($4::timestamptz+n*interval '15 minutes',$5::timestamptz+n*interval '15 minutes','[)'))
+            ORDER BY n,r.name LIMIT 3`,
+            [site, guests, start, from, until, room, source ? 0 : 96],
+          )
+          return reply(
+            {
+              error: 'Already reserved during this block. Check another opening.',
+              choices: choices.rows,
+            },
+            409,
+          )
+        }
         const expires = Date.now() + 300000
         return reply({ slot, expires, proof: sign(expires) })
       }
       if (!Number.isSafeInteger(b.expires) || b.expires < Date.now() || b.proof !== sign(b.expires))
         return fail(409, 'Check availability again before confirming.')
+      const args = [site, room, owner, kind, title, guests, start, end, from, until, source]
+      // Revalidate inside the statement and lock the linked record against a concurrent reschedule.
+      const guard = source
+        ? ` FROM (SELECT id FROM ${table} WHERE id=$11 AND tenant_id=$1 AND start_date_time=$7 AND end_date_time=$8
+        AND left(regexp_replace(trim(title),'[[:space:]]+',' ','g'),80)=$5 AND ${eligible.replace('$6', '($6::int)')} FOR UPDATE) AS locked`
+        : ''
       const saved = await db.query(
-        "INSERT INTO guardian_reservations(tenant_id,room_id,created_by,kind,title,guests,starts_at,ends_at,occupied) SELECT $1,$2,$3,$4,$5,$6,$7,$8,tstzrange($9,$10,'[)') WHERE $9::timestamptz>now() RETURNING id",
-        [site, room, owner, kind, title, guests, start, end, from, until],
+        `INSERT INTO guardian_reservations(tenant_id,room_id,created_by,kind,title,guests,starts_at,ends_at,occupied,source_id)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,tstzrange($9,$10,'[)'),$11 ${guard} WHERE $9::timestamptz>now() RETURNING id`,
+        args,
       )
-      if (!saved.rows.length) return fail(409, 'Select a future time.')
+      if (!saved.rows.length) return fail(409, 'Refresh and check the linked item and start time.')
       return reply({ reserved: saved.rows[0].id })
     }
     const rooms = (
@@ -165,17 +205,41 @@ export const facilities: PayloadHandler = async (req) => {
         [site],
       )
     ).rows
-    const bookings = (
+    const first = b.week ? Date.parse(b.week) : Date.now()
+    if (!Number.isFinite(first) || Math.abs(first - Date.now()) > 380 * 86400000) return fail(400)
+    const range = [
+      site,
+      new Date(first).toISOString(),
+      new Date(first + 8 * 86400000).toISOString(),
+    ]
+    const sources = (
       await db.query(
-        'SELECT id,room_id,kind,title,guests,lower(occupied) AS booked_from,upper(occupied) AS booked_until FROM guardian_reservations WHERE tenant_id=$1 AND cancelled_at IS NULL AND upper(occupied)>now() ORDER BY lower(occupied) LIMIT 50',
-        [site],
+        `SELECT 'Event' AS kind,id,left(regexp_replace(trim(title),'[[:space:]]+',' ','g'),80) AS title,start_date_time AS start,end_date_time AS finish,capacity_max_attendees::int AS guests
+      FROM events WHERE tenant_id=$1 AND status='upcoming' AND start_date_time >= $2 AND start_date_time < $3
+      UNION ALL SELECT 'Service',id,left(regexp_replace(trim(title),'[[:space:]]+',' ','g'),80),start_date_time,end_date_time,1
+      FROM bookings WHERE tenant_id=$1 AND status='confirmed' AND start_date_time >= $2 AND start_date_time < $3
+      ORDER BY start LIMIT 501`,
+        range,
       )
     ).rows
-    return reply({ owner, site, rooms, bookings })
+    const bookings = (
+      await db.query(
+        "SELECT id,room_id,source_id,kind,title,guests,lower(occupied) AS booked_from,upper(occupied) AS booked_until FROM guardian_reservations WHERE tenant_id=$1 AND cancelled_at IS NULL AND occupied && tstzrange($2,$3,'[)') ORDER BY lower(occupied) LIMIT 501",
+        range,
+      )
+    ).rows
+    return reply({
+      owner,
+      site,
+      rooms,
+      bookings: bookings.slice(0,500),
+      sources:sources.slice(0,500),
+      truncated: sources.length > 500 || bookings.length > 500,
+    })
   } catch (e) {
     const code = (e as { code?: string }).code
     if (code === '23P01') return fail(409, 'Another reservation overlaps. Check a different time.')
-    if (code === '23505') return fail(409, 'That room name is already in use.')
+    if (code === '23505') return fail(409, 'Room name or linked reservation already in use.')
     return fail(503, 'Schedule unavailable. Refresh before retrying.')
   }
 }

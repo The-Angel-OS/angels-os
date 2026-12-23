@@ -145,3 +145,7 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 [Phase 40 - Startup recovery, planning and Guardian proposal history](docs/guardian-phase-forty.md)
 
 [Phase 41 — Shared rooms and collapsible reports](docs/guardian-phase-forty-one.md)
+
+## Phase 42 · Weekly room planning
+
+See [the room scheduling guide](docs/guardian-phase-forty-two.md) for linked appointments, events, conflict suggestions and deployment steps.
