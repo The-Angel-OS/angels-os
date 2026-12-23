@@ -9,3 +9,9 @@ A linked reservation follows time changes with its buffers intact. A collision b
 Apply scripts/guardian-links.sql after the facility tables exist and before deploying the updated service. Keep both triggers enabled. Test with isolated fixtures. Never use a customer booking as a test.
 
 Nimue 213 adds the weekly view and larger Home controls. The release candidate is for review. Live transactions remain on hold.
+
+## Captain’s Log cover checklist
+
+Before publishing a dispatch, look at the last twelve covers on that portal. Pick a specific moment from the new story that will still read at card size. Vary the subject, palette and viewpoint. Use fresh artwork for each log and check the image itself as well as its media ID.
+
+Upload a new media item with descriptive alt text. Set the post’s meta.image and check for an overriding hero.media. Preserve the original media record, bylines, dates and article text when refreshing an older cover. Verify the public homepage card, article and social image URL after publishing.
