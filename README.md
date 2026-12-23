@@ -149,3 +149,7 @@ Studio includes Field notes for signed-in readers, Guardian quests for active me
 ## Phase 42 · Weekly room planning
 
 See [the room scheduling guide](docs/guardian-phase-forty-two.md) for linked appointments, events, conflict suggestions and deployment steps.
+
+## Phase 43 · Room capacity
+
+See [Finding a room that fits](docs/guardian-phase-forty-three.md).

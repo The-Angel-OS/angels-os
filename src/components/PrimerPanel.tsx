@@ -1,4 +1,5 @@
 'use client'
+import {roomRequest} from './roomRequest'
 import { BookingPlan, planningIntent } from './BookingPlan'
 import { localDay } from './photoDay'
 import { questIntent, vehicleIntent } from './journalCommands'
@@ -88,8 +89,9 @@ type Props = {
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
-  const plan = planningIntent(question)
-  if (plan) return <BookingPlan key={JSON.stringify([origin, space, channel, question])} initial={plan} context={props} />
+  const request = roomRequest(question)
+  const plan = request ? 'Space' : planningIntent(question)
+  if (plan) return <BookingPlan key={JSON.stringify([origin, space, channel, question])} initial={plan} request={request} context={props} />
   if (merchantIntent(question))
     return <MerchantDesk key={JSON.stringify([origin, space, channel, question])} {...props} />
   const quest = questIntent(question)

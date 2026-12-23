@@ -21,8 +21,8 @@ export function moveDay(day: string, n: number) {
   date.setDate(date.getDate() + n)
   return date.toISOString()
 }
-export function monday() {
-  const date = new Date()
+export function monday(start?: string) {
+  const date = start ? new Date(start) : new Date()
   date.setHours(0, 0, 0, 0)
   return moveDay(date.toISOString(), -((date.getDay() + 6) % 7))
 }

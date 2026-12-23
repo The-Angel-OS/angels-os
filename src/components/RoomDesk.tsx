@@ -1,4 +1,5 @@
 'use client'
+import { fits, type RoomRequest } from './roomRequest'
 import { Week, monday, localStamp, moveDay, type Entry } from './RoomWeek'
 import { useEffect, useRef, useState } from 'react'
 
@@ -30,18 +31,20 @@ const clock = (iso: string) =>
   new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 export function RoomDesk({
   context,
+  request,
   kind = 'Space',
   duration = '60',
   before = '15',
   after = '15',
 }: {
+  request?: RoomRequest
   context?: Context
   kind?: string
   duration?: string
   before?: string
   after?: string
 }) {
-  const [week, setWeek] = useState(monday)
+  const [week, setWeek] = useState(() => monday(request?.start))
   const [linked, attach] = useState<Entry>()
   const [choices, suggest] = useState<{ id: number; name: string; start: string }[]>([])
   const form = useRef<HTMLDivElement>(null)
@@ -72,9 +75,9 @@ export function RoomDesk({
   const [proposal, show] = useState<Offer>()
   const [cancel, ask] = useState<number>()
   const [room, pick] = useState('')
-  const [start, time] = useState('')
+  const [start, time] = useState(request?.start ?? '')
   const [title, name] = useState('')
-  const [guests, count] = useState('1')
+  const [guests, count] = useState(request?.people ?? '1')
   const [newRoom, rename] = useState('')
   const [capacity, limit] = useState('')
   const [purpose, choose] = useState(kind)
@@ -102,6 +105,7 @@ export function RoomDesk({
       name('')
       pick('')
       time('')
+      count('1')
       say('')
     }
     window.addEventListener('nimue:portal', reset)
@@ -196,7 +200,11 @@ export function RoomDesk({
         set(undefined)
         return
       }
-      if (linked) { name(''); time(''); pick('') }
+      if (linked) {
+        name('')
+        time('')
+        pick('')
+      }
       setWeek(target)
       attach(undefined)
       set(data)
@@ -218,6 +226,11 @@ export function RoomDesk({
       }
     }
   }
+  const suitable =
+    schedule?.rooms
+      .filter((r) => fits(r.capacity, guests))
+      .sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name)) ?? []
+  const selectedFits = suitable.some((r) => String(r.id) === room)
   const roomName = (id: number) => schedule?.rooms.find((r) => r.id === id)?.name
   return (
     <section className="facility-desk" aria-label="Room calendar">
@@ -296,13 +309,36 @@ export function RoomDesk({
                   </p>
                 )}
               </div>
+              <div role="status">
+                {!fits(100000, guests) ? (
+                  'Enter a positive whole number of people.'
+                ) : suitable.length === 0 ? (
+                  'No room fits this group.'
+                ) : (
+                  <>
+                    {room && !selectedFits && 'Selected room is too small. '}
+                    {suitable.length} {suitable.length === 1 ? 'room fits' : 'rooms fit'} {guests}.{' '}
+                    <button
+                      type="button"
+                      disabled={room === String(suitable[0].id)}
+                      onClick={() => {
+                        invalidate()
+                        pick(String(suitable[0].id))
+                      }}
+                    >
+                      Use smallest fit · {suitable[0].name} ({suitable[0].capacity})
+                    </button>
+                    <small> Capacity only. Check the time for availability.</small>
+                  </>
+                )}
+              </div>
               <div className="facility-fields" onChange={invalidate}>
                 <label>
                   Room
                   <select value={room} onChange={(e) => pick(e.target.value)}>
                     <option value="">Select room</option>
                     {schedule.rooms.map((r) => (
-                      <option key={r.id} value={r.id}>
+                      <option key={r.id} value={r.id} disabled={!fits(r.capacity, guests)}>
                         {r.name} · {r.capacity} max
                       </option>
                     ))}
@@ -360,7 +396,7 @@ export function RoomDesk({
               </div>
               <button
                 type="button"
-                disabled={!room || !title.trim() || !start || !setup || !cleanup}
+                disabled={!selectedFits || !title.trim() || !start || !setup || !cleanup}
                 onClick={() => void send('preview')}
               >
                 Check this time

@@ -1,5 +1,6 @@
 'use client'
 
+import type {RoomRequest} from './roomRequest'
 import { RoomDesk } from './RoomDesk'
 import { useState } from 'react'
 
@@ -14,9 +15,9 @@ export function planningIntent(text: string): Kind | undefined {
   return name === 'space' || name === 'room' ? 'Space' : 'Service'
 }
 
-export function BookingPlan({ initial, context }: { initial: Kind; context?: {origin:string;space:string;channel:string;token?:()=>string|null|undefined} }) {
+export function BookingPlan({ initial, context, request }: { initial: Kind; request?: RoomRequest; context?: {origin:string;space:string;channel:string;token?:()=>string|null|undefined} }) {
   const [kind, select] = useState(initial)
-  const [duration, setDuration] = useState('60')
+  const [duration, setDuration] = useState(request?.minutes ?? '60')
   const [before, setBefore] = useState('15')
   const [after, setAfter] = useState('15')
   const room = kind !== 'Service'
@@ -31,6 +32,7 @@ export function BookingPlan({ initial, context }: { initial: Kind; context?: {or
   return (
     <section aria-label="Booking planner" style={{ padding: 12, maxHeight: '45vh', overflowY: 'auto', flexShrink: 0 }}>
       <strong>Plan a booking</strong>
+      {request && <p>Requested for {request.people} people · {new Date(request.start).toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Review the details before confirming.</p>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0' }}>
         {kinds.map(k => (
           <button type="button" key={k} aria-pressed={k === kind} onClick={() => select(k)}
@@ -52,7 +54,7 @@ export function BookingPlan({ initial, context }: { initial: Kind; context?: {or
         kind === 'Space' ? 'Confirm the full time block and occupancy limit with the facility.' :
         'Confirm the room once. Count guests separately and cap registrations at the approved occupancy.'}</p>
       <small>The estimate alone does not reserve anything.</small>
-      {valid && context && <RoomDesk key={[kind,duration,before,after].join('-')} kind={kind} duration={duration} before={room?before:'0'} after={room?after:'0'} context={context} />}
+      {valid && context && <RoomDesk request={request} key={[kind,duration,before,after].join('-')} kind={kind} duration={duration} before={room?before:'0'} after={room?after:'0'} context={context} />}
     </section>
   )
 }
