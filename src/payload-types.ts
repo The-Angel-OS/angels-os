@@ -262,6 +262,7 @@ export interface Config {
   user: User | PayloadMcpApiKey;
   jobs: {
     tasks: {
+      'guardian-seo': TaskGuardianSeo;
       'heal-stalled-messages': TaskHealStalledMessages;
       'sequence-tick': TaskSequenceTick;
       'federation-heartbeat': TaskFederationHeartbeat;
@@ -269,10 +270,14 @@ export interface Config {
       'connector-health': TaskConnectorHealth;
       'events-complete': TaskEventsComplete;
       'youtube-poll': TaskYoutubePoll;
+      'video-harvester': TaskVideoHarvester;
+      'spaces-digest': TaskSpacesDigest;
       'verify-onboarding': TaskVerifyOnboarding;
       'log-consolidate': TaskLogConsolidate;
       'solvency-briefing': TaskSolvencyBriefing;
+      'chronicler-batch': TaskChroniclerBatch;
       'visitor-sweep': TaskVisitorSweep;
+      'guardian-cloudflare': TaskGuardianCloudflare;
       inline: {
         input: unknown;
         output: unknown;
@@ -1668,12 +1673,17 @@ export interface Page {
     | FeaturedEndeavorsBlock
     | MerlinControlBlock
     | GalleryBlock
+    | GlobeAtlasBlock
     | GoogleReviewsBlock
     | MediaTextBlock
     | TicketFormBlock
     | TrustRowBlock
     | FaqBlock
     | VideoBlock
+    | TranscriptBlock
+    | EpisodeNavigatorBlock
+    | YouTubeControlsBlock
+    | UserPortalsBlock
     | ShowcaseBlock
     | ProductPanelBlock
     | WorkQuizBlock
@@ -1771,6 +1781,9 @@ export interface Post {
      */
     mediaFit?: ('cover' | 'contain' | 'fill') | null;
   };
+  /**
+   * For an interactive player, name a Content block interactive-player. Link the title to an itch.io embed-upload URL, then link the creator and optional download. Other sites open separately.
+   */
   layout: (
     | CallToActionBlock
     | ContentBlock
@@ -1786,6 +1799,9 @@ export interface Post {
     | GoogleReviewsBlock
     | MediaTextBlock
     | VideoBlock
+    | TranscriptBlock
+    | EpisodeNavigatorBlock
+    | YouTubeControlsBlock
   )[];
   meta?: {
     title?: string | null;
@@ -1808,6 +1824,59 @@ export interface Post {
    * Where this post was sourced from
    */
   sourceType?: ('youtube' | 'vimeo' | 'rss' | 'manual') | null;
+  /**
+   * Video duration in seconds (3h+ = 10800s+ Road Trip)
+   */
+  durationSeconds?: number | null;
+  /**
+   * Structured video framing metadata: featuredStartSec, lengthBucket, playlistId, and indexed clips[] pointers
+   */
+  videoMeta?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Optional WGS-84 coordinates. Any published post with latitude & longitude automatically plots as a pin on this portal’s 3D Globe Atlas.
+   */
+  geo?: {
+    /**
+     * WGS-84 Latitude (e.g. 34.0537)
+     */
+    latitude?: number | null;
+    /**
+     * WGS-84 Longitude (e.g. -105.3406)
+     */
+    longitude?: number | null;
+    /**
+     * Human-readable place name (e.g. Corona, NM, USA)
+     */
+    locationName?: string | null;
+    /**
+     * Event date, era, or recorded year (e.g. 1947-07-04 or 1700 CE)
+     */
+    eventDate?: string | null;
+    /**
+     * Atlas pin category (e.g. CRASH RETRIEVAL, NDE PAST-LIFE FLASH)
+     */
+    category?: string | null;
+    /**
+     * Flexible per-archive dossier metadata (blindness rating, scores, witnesses, anomalies)
+     */
+    meta?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+  };
   /**
    * When enabled, the slug will auto-generate from the title field on save and autosave.
    */
@@ -2088,6 +2157,9 @@ export interface Space {
  * via the `definition` "ContentBlock".
  */
 export interface ContentBlock {
+  /**
+   * Street Sign preset: name the block street-sign:house:classic (house, sponsored or affiliate / classic, coast or lunar). Add one column with a heading, paragraph and enabled custom link. Append :paused to hide.
+   */
   columns?:
     | {
         size?: ('oneThird' | 'half' | 'twoThirds' | 'full') | null;
@@ -2202,6 +2274,18 @@ export interface ArchiveBlock {
    * Three reads as a featured row; four as a listing. Narrow screens always stack.
    */
   columns?: ('3' | '4') | null;
+  /**
+   * Show a live ?q= keyword search input above the archive grid.
+   */
+  enableSearch?: boolean | null;
+  /**
+   * Render clickable ?category= filter pills from the selected Categories above.
+   */
+  enableCategoryTabs?: boolean | null;
+  /**
+   * Paginate results with ?page= links when total items exceed Limit.
+   */
+  enablePagination?: boolean | null;
   selectedDocs?:
     | (
         | {
@@ -2737,6 +2821,103 @@ export interface VideoBlock {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TranscriptBlock".
+ */
+export interface TranscriptBlock {
+  /**
+   * Header label shown on the collapsible transcript toggle bar.
+   */
+  heading?: string | null;
+  /**
+   * Optional primary video URL (YouTube/Vimeo). Leave blank to inherit the parent Post sourceUrl for [MM:SS] timestamp links.
+   */
+  videoUrl?: string | null;
+  /**
+   * Optional provenance label (e.g. "YouTube Auto-Captions", "Whisper v3", "QHHT Session").
+   */
+  sourceLabel?: string | null;
+  /**
+   * ISO language code (e.g. en, es).
+   */
+  language?: string | null;
+  /**
+   * Keep the transcript collapsed by default (YouTube-style expand bar).
+   */
+  defaultCollapsed?: boolean | null;
+  /**
+   * Show a live in-transcript keyword filter input when expanded.
+   */
+  enableSearch?: boolean | null;
+  /**
+   * Optional total word count (auto-computed at render if omitted).
+   */
+  wordCount?: number | null;
+  /**
+   * Optional total duration badge (e.g. 42:18). Auto-derived from segments if blank.
+   */
+  durationLabel?: string | null;
+  /**
+   * Plain text or timestamp-prefixed lines (e.g. "[04:12] First segment..."). Used automatically if structured segments are empty.
+   */
+  fullText?: string | null;
+  /**
+   * Optional structured segments: [{ startSec, endSec?, text, speaker? }] or compact tuples [[startSec, endSec, text]].
+   */
+  segments?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  id?: string | null;
+  blockName?: string | null;
+  blockType: 'transcript';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "EpisodeNavigatorBlock".
+ */
+export interface EpisodeNavigatorBlock {
+  /**
+   * Choose how Previous / Next videos are ordered. Published Date works on any portal.
+   */
+  orderingMode?: ('published_date' | 'episode_number') | null;
+  /**
+   * Keep Previous / Next within the current post’s primary category (e.g. Videos vs Shorts).
+   */
+  scopeToCategory?: boolean | null;
+  /**
+   * Display thumbnail previews on Previous / Next navigation cards.
+   */
+  showThumbnails?: boolean | null;
+  /**
+   * Optional custom label above the Previous / Next bar.
+   */
+  heading?: string | null;
+  id?: string | null;
+  blockName?: string | null;
+  blockType: 'episodeNavigator';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "YouTubeControlsBlock".
+ */
+export interface YouTubeControlsBlock {
+  /**
+   * Optional YouTube URL override. Leave blank to automatically inherit the Post’s sourceUrl.
+   */
+  videoUrl?: string | null;
+  defaultDigestPreset?: ('trip_memoir' | 'history_dossier' | 'creator_doc') | null;
+  defaultCollapsed?: boolean | null;
+  id?: string | null;
+  blockName?: string | null;
+  blockType: 'youtubeControls';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "DonationBlock".
  */
 export interface DonationBlock {
@@ -3208,6 +3389,56 @@ export interface MerlinControlBlock {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "GlobeAtlasBlock".
+ */
+export interface GlobeAtlasBlock {
+  /**
+   * Choose which dataset and coordinates to render on the 3D globe.
+   */
+  mode?: ('old_world' | 'uap' | 'nde') | null;
+  /**
+   * Optional custom heading above the globe. Leave blank to use mode default.
+   */
+  heading?: string | null;
+  /**
+   * Optional custom subheading or mission brief.
+   */
+  subheading?: string | null;
+  /**
+   * Optional custom search input placeholder.
+   */
+  searchPlaceholder?: string | null;
+  /**
+   * Optional custom label for the primary dataset toggle button.
+   */
+  primaryLayerLabel?: string | null;
+  /**
+   * Display the live city and historic register scanner toolbar.
+   */
+  showCityScanner?: boolean | null;
+  /**
+   * Allow viewers to expand the 3D globe to full screen real estate.
+   */
+  allowFullscreen?: boolean | null;
+  /**
+   * Display the 11-platform live audience tracker (as on MLB).
+   */
+  showAudienceMonitor?: boolean | null;
+  /**
+   * Display the top illustrative hero banner.
+   */
+  showExcavationHero?: boolean | null;
+  /**
+   * Render the interactive 3D orthographic globe and sector scanner.
+   */
+  showGlobeAndRecon?: boolean | null;
+  defaultShader?: ('optical' | 'flir' | 'thermal' | 'blueprint') | null;
+  id?: string | null;
+  blockName?: string | null;
+  blockType: 'globeAtlas';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "TicketFormBlock".
  */
 export interface TicketFormBlock {
@@ -3292,6 +3523,51 @@ export interface FaqBlock {
   id?: string | null;
   blockName?: string | null;
   blockType: 'faq';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "UserPortalsBlock".
+ */
+export interface UserPortalsBlock {
+  /**
+   * Heading shown above the portal cards.
+   */
+  heading?: string | null;
+  /**
+   * Optional subheading below the main title.
+   */
+  subheading?: string | null;
+  /**
+   * When "All Portals for Platform Admins" is selected, super_admin viewers see every tenant on this node in addition to portals they personally own.
+   */
+  scope?: ('all_for_admin' | 'owned') | null;
+  /**
+   * Number of card columns on desktop screens.
+   */
+  columns?: ('2' | '3' | '4') | null;
+  /**
+   * Show the viewer’s plan quota pill (e.g., "15 of 100 portals on your plan").
+   */
+  showQuota?: boolean | null;
+  /**
+   * Show search bar and category/status filter pills above the grid.
+   */
+  showFilters?: boolean | null;
+  /**
+   * Show a "+ Launch New Portal" card linking to /start.
+   */
+  showCreateCard?: boolean | null;
+  /**
+   * Hide this entire block for anonymous / logged-out visitors.
+   */
+  hideWhenAnonymous?: boolean | null;
+  /**
+   * Include the root `platform` tenant card inside the directory.
+   */
+  includePlatformTenant?: boolean | null;
+  id?: string | null;
+  blockName?: string | null;
+  blockType: 'userPortals';
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3713,6 +3989,7 @@ export interface Address {
 export interface SpaceMembership {
   id: number;
   tenant?: (number | null) | Tenant;
+  enrollmentSource?: string | null;
   user: number | User;
   space: number | Space;
   role: 'space_admin' | 'moderator' | 'member' | 'guest';
@@ -6724,6 +7001,14 @@ export interface Work {
    */
   published?: boolean | null;
   /**
+   * Search engines may index only public, published content at its canonical origin. Reading access is unchanged.
+   */
+  searchVisibility: 'full' | 'landing' | 'off';
+  /**
+   * Show this title in the flagship Works section when available. Independent of search visibility.
+   */
+  featureOnFlagship?: boolean | null;
+  /**
    * Owning endeavor — a tenant SLUG (federation-stable, not an id).
    */
   owner?: string | null;
@@ -6731,8 +7016,6 @@ export interface Work {
    * Offered to EVERY portal on top of subscribers (e.g. the Handbook). A portal can still opt out.
    */
   availableGlobally?: boolean | null;
-  searchVisibility: 'full' | 'landing' | 'off';
-  featureOnFlagship?: boolean | null;
   /**
    * Who may read this. "Purchase" means they buy the product below.
    */
@@ -7651,6 +7934,7 @@ export interface PayloadJob {
         completedAt: string;
         taskSlug:
           | 'inline'
+          | 'guardian-seo'
           | 'heal-stalled-messages'
           | 'sequence-tick'
           | 'federation-heartbeat'
@@ -7658,10 +7942,14 @@ export interface PayloadJob {
           | 'connector-health'
           | 'events-complete'
           | 'youtube-poll'
+          | 'video-harvester'
+          | 'spaces-digest'
           | 'verify-onboarding'
           | 'log-consolidate'
           | 'solvency-briefing'
-          | 'visitor-sweep';
+          | 'chronicler-batch'
+          | 'visitor-sweep'
+          | 'guardian-cloudflare';
         taskID: string;
         input?:
           | {
@@ -7697,6 +7985,7 @@ export interface PayloadJob {
   taskSlug?:
     | (
         | 'inline'
+        | 'guardian-seo'
         | 'heal-stalled-messages'
         | 'sequence-tick'
         | 'federation-heartbeat'
@@ -7704,10 +7993,14 @@ export interface PayloadJob {
         | 'connector-health'
         | 'events-complete'
         | 'youtube-poll'
+        | 'video-harvester'
+        | 'spaces-digest'
         | 'verify-onboarding'
         | 'log-consolidate'
         | 'solvency-briefing'
+        | 'chronicler-batch'
         | 'visitor-sweep'
+        | 'guardian-cloudflare'
       )
     | null;
   queue?: string | null;
@@ -8408,6 +8701,7 @@ export interface SpacesSelect<T extends boolean = true> {
  */
 export interface SpaceMembershipsSelect<T extends boolean = true> {
   tenant?: T;
+  enrollmentSource?: T;
   user?: T;
   space?: T;
   role?: T;
@@ -8973,12 +9267,17 @@ export interface PagesSelect<T extends boolean = true> {
         featuredEndeavors?: T | FeaturedEndeavorsBlockSelect<T>;
         merlinControl?: T | MerlinControlBlockSelect<T>;
         gallery?: T | GalleryBlockSelect<T>;
+        globeAtlas?: T | GlobeAtlasBlockSelect<T>;
         googleReviews?: T | GoogleReviewsBlockSelect<T>;
         mediaText?: T | MediaTextBlockSelect<T>;
         ticketForm?: T | TicketFormBlockSelect<T>;
         trustRow?: T | TrustRowBlockSelect<T>;
         faq?: T | FaqBlockSelect<T>;
         video?: T | VideoBlockSelect<T>;
+        transcript?: T | TranscriptBlockSelect<T>;
+        episodeNavigator?: T | EpisodeNavigatorBlockSelect<T>;
+        youtubeControls?: T | YouTubeControlsBlockSelect<T>;
+        userPortals?: T | UserPortalsBlockSelect<T>;
         showcase?: T | ShowcaseBlockSelect<T>;
         productPanel?: T | ProductPanelBlockSelect<T>;
         workQuiz?: T | WorkQuizBlockSelect<T>;
@@ -9042,6 +9341,9 @@ export interface ArchiveBlockSelect<T extends boolean = true> {
   categories?: T;
   limit?: T;
   columns?: T;
+  enableSearch?: T;
+  enableCategoryTabs?: T;
+  enablePagination?: T;
   selectedDocs?: T;
   id?: T;
   blockName?: T;
@@ -9171,6 +9473,25 @@ export interface MerlinControlBlockSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "GlobeAtlasBlock_select".
+ */
+export interface GlobeAtlasBlockSelect<T extends boolean = true> {
+  mode?: T;
+  heading?: T;
+  subheading?: T;
+  searchPlaceholder?: T;
+  primaryLayerLabel?: T;
+  showCityScanner?: T;
+  allowFullscreen?: T;
+  showAudienceMonitor?: T;
+  showExcavationHero?: T;
+  showGlobeAndRecon?: T;
+  defaultShader?: T;
+  id?: T;
+  blockName?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "GoogleReviewsBlock_select".
  */
 export interface GoogleReviewsBlockSelect<T extends boolean = true> {
@@ -9262,6 +9583,64 @@ export interface VideoBlockSelect<T extends boolean = true> {
   poster?: T;
   aspect?: T;
   caption?: T;
+  id?: T;
+  blockName?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TranscriptBlock_select".
+ */
+export interface TranscriptBlockSelect<T extends boolean = true> {
+  heading?: T;
+  videoUrl?: T;
+  sourceLabel?: T;
+  language?: T;
+  defaultCollapsed?: T;
+  enableSearch?: T;
+  wordCount?: T;
+  durationLabel?: T;
+  fullText?: T;
+  segments?: T;
+  id?: T;
+  blockName?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "EpisodeNavigatorBlock_select".
+ */
+export interface EpisodeNavigatorBlockSelect<T extends boolean = true> {
+  orderingMode?: T;
+  scopeToCategory?: T;
+  showThumbnails?: T;
+  heading?: T;
+  id?: T;
+  blockName?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "YouTubeControlsBlock_select".
+ */
+export interface YouTubeControlsBlockSelect<T extends boolean = true> {
+  videoUrl?: T;
+  defaultDigestPreset?: T;
+  defaultCollapsed?: T;
+  id?: T;
+  blockName?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "UserPortalsBlock_select".
+ */
+export interface UserPortalsBlockSelect<T extends boolean = true> {
+  heading?: T;
+  subheading?: T;
+  scope?: T;
+  columns?: T;
+  showQuota?: T;
+  showFilters?: T;
+  showCreateCard?: T;
+  hideWhenAnonymous?: T;
+  includePlatformTenant?: T;
   id?: T;
   blockName?: T;
 }
@@ -9382,6 +9761,9 @@ export interface PostsSelect<T extends boolean = true> {
         googleReviews?: T | GoogleReviewsBlockSelect<T>;
         mediaText?: T | MediaTextBlockSelect<T>;
         video?: T | VideoBlockSelect<T>;
+        transcript?: T | TranscriptBlockSelect<T>;
+        episodeNavigator?: T | EpisodeNavigatorBlockSelect<T>;
+        youtubeControls?: T | YouTubeControlsBlockSelect<T>;
       };
   meta?:
     | T
@@ -9394,6 +9776,18 @@ export interface PostsSelect<T extends boolean = true> {
   relatedPosts?: T;
   sourceUrl?: T;
   sourceType?: T;
+  durationSeconds?: T;
+  videoMeta?: T;
+  geo?:
+    | T
+    | {
+        latitude?: T;
+        longitude?: T;
+        locationName?: T;
+        eventDate?: T;
+        category?: T;
+        meta?: T;
+      };
   generateSlug?: T;
   slug?: T;
   updatedAt?: T;
@@ -10440,10 +10834,10 @@ export interface WorksSelect<T extends boolean = true> {
   slug?: T;
   type?: T;
   published?: T;
-  owner?: T;
-  availableGlobally?: T;
   searchVisibility?: T;
   featureOnFlagship?: T;
+  owner?: T;
+  availableGlobally?: T;
   access?: T;
   product?: T;
   status?: T;
@@ -11381,6 +11775,14 @@ export interface CollectionsWidget {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskGuardian-seo".
+ */
+export interface TaskGuardianSeo {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "TaskHeal-stalled-messages".
  */
 export interface TaskHealStalledMessages {
@@ -11437,6 +11839,22 @@ export interface TaskYoutubePoll {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskVideo-harvester".
+ */
+export interface TaskVideoHarvester {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskSpaces-digest".
+ */
+export interface TaskSpacesDigest {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "TaskVerify-onboarding".
  */
 export interface TaskVerifyOnboarding {
@@ -11461,9 +11879,25 @@ export interface TaskSolvencyBriefing {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskChronicler-batch".
+ */
+export interface TaskChroniclerBatch {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "TaskVisitor-sweep".
  */
 export interface TaskVisitorSweep {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskGuardian-cloudflare".
+ */
+export interface TaskGuardianCloudflare {
   input?: unknown;
   output?: unknown;
 }
