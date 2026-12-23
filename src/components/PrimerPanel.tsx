@@ -89,7 +89,7 @@ export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
   const plan = planningIntent(question)
-  if (plan) return <BookingPlan key={JSON.stringify([origin, space, channel, question])} initial={plan} />
+  if (plan) return <BookingPlan key={JSON.stringify([origin, space, channel, question])} initial={plan} context={props} />
   if (merchantIntent(question))
     return <MerchantDesk key={JSON.stringify([origin, space, channel, question])} {...props} />
   const quest = questIntent(question)

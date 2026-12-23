@@ -53,6 +53,7 @@ jobs:
           tests/unit/phaseThirtyEight.test.ts
           tests/unit/phaseThirtyNine.test.ts
           tests/unit/phaseForty.test.ts
+          tests/unit/phaseFortyOne.test.ts
           tests/unit/bookingCapacity.test.ts
           tests/unit/bookingSetHours.test.ts
           tests/unit/collections/bookingsAccess.test.ts

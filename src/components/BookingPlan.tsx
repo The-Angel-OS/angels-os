@@ -1,5 +1,6 @@
 'use client'
 
+import { RoomDesk } from './RoomDesk'
 import { useState } from 'react'
 
 const kinds = ['Service', 'Space', 'Event'] as const
@@ -13,7 +14,7 @@ export function planningIntent(text: string): Kind | undefined {
   return name === 'space' || name === 'room' ? 'Space' : 'Service'
 }
 
-export function BookingPlan({ initial }: { initial: Kind }) {
+export function BookingPlan({ initial, context }: { initial: Kind; context?: {origin:string;space:string;channel:string;token?:()=>string|null|undefined} }) {
   const [kind, select] = useState(initial)
   const [duration, setDuration] = useState('60')
   const [before, setBefore] = useState('15')
@@ -50,7 +51,8 @@ export function BookingPlan({ initial }: { initial: Kind }) {
       <p>{kind === 'Service' ? 'Confirm provider hours and any required room separately.' :
         kind === 'Space' ? 'Confirm the full time block and occupancy limit with the facility.' :
         'Confirm the room once. Count guests separately and cap registrations at the approved occupancy.'}</p>
-      <small>Local estimate only. Availability has not been checked. Nothing is reserved.</small>
+      <small>The estimate alone does not reserve anything.</small>
+      {valid && context && <RoomDesk key={[kind,duration,before,after].join('-')} kind={kind} duration={duration} before={room?before:'0'} after={room?after:'0'} context={context} />}
     </section>
   )
 }
