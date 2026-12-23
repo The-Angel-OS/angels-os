@@ -355,7 +355,7 @@ it('plans provider and venue minutes separately without reserving a slot', () =>
   fireEvent.change(screen.getByLabelText('Setup (min)'), { target: { value: '30' } })
   expect(screen.getByRole('status').textContent).toContain('105 minutes')
   fireEvent.click(screen.getByText('Service'))
-  expect(screen.getByRole('status').textContent).toContain('60 minutes')
+  expect(screen.getByText(/Provider time/).textContent).toContain('60 minutes')
   fireEvent.click(screen.getByText('Space'))
   fireEvent.change(screen.getByLabelText('Cleanup (min)'), { target: { value: '-1' } })
   expect(screen.getByRole('status').textContent).toContain('whole minutes')

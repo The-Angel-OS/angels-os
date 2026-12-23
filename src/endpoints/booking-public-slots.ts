@@ -146,6 +146,6 @@ export const bookingPublicSlotsHandler: PayloadHandler = async (req) => {
     return Response.json({ slots, date: dateStr })
   } catch (e) {
     payload.logger?.error?.(`[public-slots] ${e instanceof Error ? e.message : String(e)}`)
-    return Response.json({ slots: [], date: dateStr })
+    return Response.json({ error: 'Provider schedule unavailable.' }, { status: 503 })
   }
 }

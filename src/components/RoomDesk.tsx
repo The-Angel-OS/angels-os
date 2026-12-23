@@ -1,4 +1,5 @@
 'use client'
+import { ProviderOpenings } from './ProviderOpenings'
 import { fits, type RoomRequest } from './roomRequest'
 import { Week, monday, localStamp, moveDay, type Entry } from './RoomWeek'
 import { useEffect, useRef, useState } from 'react'
@@ -26,7 +27,12 @@ type Schedule = {
     booked_until: string
   }[]
 }
-type Offer = { proof: string; expires: number; slot: { from: string; until: string } }
+type Offer = {
+  series?: { from: string; until: string }[]
+  proof: string
+  expires: number
+  slot: { from: string; until: string }
+}
 const clock = (iso: string) =>
   new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 export function RoomDesk({
@@ -44,6 +50,7 @@ export function RoomDesk({
   before?: string
   after?: string
 }) {
+  const [weeks, repeat] = useState('1')
   const [week, setWeek] = useState(() => monday(request?.start))
   const [linked, attach] = useState<Entry>()
   const [choices, suggest] = useState<{ id: number; name: string; start: string }[]>([])
@@ -61,6 +68,7 @@ export function RoomDesk({
       say('Linked entries require whole minutes and a duration of at most one day.')
       return
     }
+    repeat('1')
     attach(e)
     choose(e.kind)
     name(e.title)
@@ -98,6 +106,7 @@ export function RoomDesk({
       set(undefined)
       suggest([])
       attach(undefined)
+      repeat('1')
       setWeek(monday())
       show(undefined)
       ask(undefined)
@@ -153,6 +162,8 @@ export function RoomDesk({
           return
         }
         Object.assign(body, {
+          weeks: purpose === 'Space' && !linked ? Number(weeks) : 1,
+          zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           room: Number(room),
           title,
           kind: purpose,
@@ -196,7 +207,12 @@ export function RoomDesk({
         pick('')
         name('')
         time('')
-        say('Room reserved · #' + data.reserved + '. Refresh to see the updated schedule.')
+        repeat('1')
+        say(
+          data.count
+            ? data.count + ' weekly room reservations saved. Refresh to review each date.'
+            : 'Room reserved · #' + data.reserved + '. Refresh to see the updated schedule.',
+        )
         set(undefined)
         return
       }
@@ -239,6 +255,7 @@ export function RoomDesk({
           '.facility-desk{padding:14px;border:1px solid #77889966;border-radius:12px;text-align:left;margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.facility-desk fieldset{min-width:0;border:none;padding:0}.facility-desk summary{padding:10px 0;cursor:pointer}.facility-desk button,.facility-desk input,.facility-desk select{min-height:44px;padding:7px 10px;border:1px solid #7798aa;border-radius:8px;background:#102834;color:#fff;max-width:100%;font:inherit}.facility-desk button{cursor:pointer;margin:4px 4px 4px 0}.facility-desk button:disabled{opacity:.6}.facility-desk label{display:flex;flex-direction:column;min-width:0;gap:3px}.facility-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:10px 0}.facility-desk article{padding:10px 0;border-top:1px solid #77889955}.facility-desk .confirm-room{background:#94ebce;color:#102834}'
         }
       </style>
+      {!context && <ProviderOpenings />}
       <strong>Shared rooms</strong>
       <p>
         Check room time, appointments and events together. A linked room follows the original
@@ -349,13 +366,28 @@ export function RoomDesk({
                   <select
                     disabled={!!linked}
                     value={purpose}
-                    onChange={(e) => choose(e.target.value)}
+                    onChange={(e) => {
+                      repeat('1')
+                      choose(e.target.value)
+                    }}
                   >
                     {['Space', 'Service', 'Event'].map((k) => (
                       <option key={k}>{k}</option>
                     ))}
                   </select>
                 </label>
+                {purpose === 'Space' && !linked && (
+                  <label>
+                    Repeat
+                    <select value={weeks} onChange={(e) => repeat(e.target.value)}>
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i === 0 ? 'Once' : 'Weekly · ' + (i + 1) + ' dates'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label>
                   Reservation name
                   <input
@@ -425,15 +457,36 @@ export function RoomDesk({
                     {roomName(Number(room))} · {title}
                   </strong>
                   <p>
+                    {proposal.series
+                      ? 'All ' +
+                        proposal.series.length +
+                        ' dates checked in ' +
+                        Intl.DateTimeFormat().resolvedOptions().timeZone +
+                        '. '
+                      : null}
                     {clock(proposal.slot.from)} – {clock(proposal.slot.until)} including setup and
                     cleanup. Available now. No hold until confirmed.
                   </p>
+                  {proposal.series && (
+                    <>
+                      <ol>
+                        {proposal.series.map((s) => (
+                          <li key={s.from}>
+                            {clock(s.from)} – {clock(s.until)}
+                          </li>
+                        ))}
+                      </ol>
+                      <p>All dates or none. Release individual dates in the dashboard.</p>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="confirm-room"
                     onClick={() => void send('confirm')}
                   >
-                    Confirm room reservation
+                    {proposal.series
+                      ? 'Confirm all ' + proposal.series.length + ' dates'
+                      : 'Confirm room reservation'}
                   </button>
                   <button type="button" onClick={invalidate}>
                     Discard

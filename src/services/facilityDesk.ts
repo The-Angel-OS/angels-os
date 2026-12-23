@@ -50,6 +50,57 @@ export function interval(input: Record<string, unknown>, now = Date.now()) {
   }
 }
 
+// Resolve each occurrence in the requested wall clock, including DST boundaries.
+export function weeklyIntervals(input: Record<string, unknown>, now = Date.now()) {
+  const count = input.weeks === undefined ? 1 : input.weeks
+  const first = interval(input, now)
+  if (!first || !positive(count, 12)) return null
+  if (count === 1) return [first]
+  if (
+    input.kind !== 'Space' ||
+    input.source != null ||
+    typeof input.zone !== 'string' ||
+    !input.zone ||
+    input.zone.length > 80
+  )
+    return null
+  let fmt: Intl.DateTimeFormat
+  try {
+    fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: input.zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+  } catch {
+    return null
+  }
+  const wall = (ms: number) => {
+    const parts = Object.fromEntries(fmt.formatToParts(ms).map((p) => [p.type, Number(p.value)]))
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
+  }
+  const anchor = wall(Date.parse(first.start))
+  const result: NonNullable<ReturnType<typeof interval>>[] = []
+  for (let i = 0; i < count; i++) {
+    const target = anchor + i * 7 * 86400000
+    const offsets = new Set(
+      [-1, 0, 1].map((day) => {
+        const time = target + day * 86400000
+        return wall(time) - time
+      }),
+    )
+    const possible = Array.from(offsets, (o) => target - o).filter((t) => wall(t) === target)
+    if (possible.length !== 1) return null
+    const next = interval({ ...input, start: new Date(possible[0]).toISOString() }, now)
+    if (!next || (!i && next.start !== first.start)) return null
+    result.push(next)
+  }
+  return result
+}
+
 export const facilities: PayloadHandler = async (req) => {
   const reply = (data: object, status = 200) =>
     Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -129,8 +180,13 @@ export const facilities: PayloadHandler = async (req) => {
       const source = b.source ?? null
       if (source !== null && (!positive(source) || !['Event', 'Service'].includes(b.kind)))
         return fail(400)
-      const slot = interval(b)
-      if (!slot) return fail(400, 'Choose a future time within a year, a title and valid minutes.')
+      const series = weeklyIntervals(b)
+      const slot = series?.[0]
+      if (!series || !slot)
+        return fail(
+          400,
+          'Choose a future time within a year, a title and valid minutes. Check each weekly date for clock changes.',
+        )
       const { room, guests, kind, title, start, end, from, until } = slot
       const rooms = await db.query(
         'SELECT name,capacity FROM guardian_rooms WHERE tenant_id=$1 AND id=$2 AND capacity >= $3',
@@ -153,9 +209,55 @@ export const facilities: PayloadHandler = async (req) => {
       const sign = (expires: number) =>
         createHmac('sha256', secret)
           .update(
-            JSON.stringify(['facility-v1', site, owner, b.space, b.channel, slot, source, expires]),
+            JSON.stringify([
+              'facility-v1',
+              site,
+              owner,
+              b.space,
+              b.channel,
+              series,
+              source,
+              expires,
+            ]),
           )
           .digest('hex')
+      if (series.length > 1) {
+        const dates = series.map((s) => s.start)
+        const args = [site, room, series.map((s) => s.from), series.map((s) => s.until)]
+        if (b.action === 'preview') {
+          const blocked = await db.query(
+            `SELECT n::int AS occurrence FROM unnest($3::timestamptz[], $4::timestamptz[]) WITH ORDINALITY AS d(lo,hi,n)
+          WHERE EXISTS (SELECT 1 FROM guardian_reservations r WHERE r.tenant_id=$1 AND r.room_id=$2 AND r.cancelled_at IS NULL AND r.occupied && tstzrange(lo, hi,'[)')) ORDER BY n`,
+            args,
+          )
+          if (blocked.rows.length)
+            return fail(
+              409,
+              'Room busy in week ' +
+                blocked.rows.map((r) => r.occurrence).join(', ') +
+                '. No dates reserved. Change room or time.',
+            )
+          const expires = Date.now() + 300000
+          return reply({ slot, series, expires, proof: sign(expires) })
+        }
+        if (
+          !Number.isSafeInteger(b.expires) ||
+          b.expires < Date.now() ||
+          b.proof !== sign(b.expires)
+        )
+          return fail(409, 'Check the full series again.')
+        // One insert. The exclusion constraint rolls back every occurrence on any conflict.
+        const saved = await db.query(
+          `INSERT INTO guardian_reservations(tenant_id,room_id,created_by,kind,title,guests,starts_at,ends_at,occupied)
+        SELECT $1,$2,$5,'Space',$6,$7,dt,finish,tstzrange(lo,hi,'[)')
+        FROM unnest($3::timestamptz[], $4::timestamptz[], $8::timestamptz[], $9::timestamptz[]) AS d(lo,hi,dt,finish)
+        WHERE $10::timestamptz>now() RETURNING id`,
+          [...args, owner, title, guests, dates, series.map((s) => s.end), from],
+        )
+        if (!saved.rows.length) return fail(409, 'Check the start time again.')
+        return reply({ reserved: saved.rows[0].id, count: saved.rows.length })
+      }
+
       if (b.action === 'preview') {
         const busy = await db.query(
           "SELECT 1 FROM guardian_reservations WHERE tenant_id=$1 AND room_id=$2 AND cancelled_at IS NULL AND occupied && tstzrange($3,$4,'[)') LIMIT 1",
@@ -232,8 +334,8 @@ export const facilities: PayloadHandler = async (req) => {
       owner,
       site,
       rooms,
-      bookings: bookings.slice(0,500),
-      sources:sources.slice(0,500),
+      bookings: bookings.slice(0, 500),
+      sources: sources.slice(0, 500),
       truncated: sources.length > 500 || bookings.length > 500,
     })
   } catch (e) {

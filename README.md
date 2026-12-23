@@ -153,3 +153,7 @@ See [the room scheduling guide](docs/guardian-phase-forty-two.md) for linked app
 ## Phase 43 · Room capacity
 
 See [Finding a room that fits](docs/guardian-phase-forty-three.md).
+
+## Phase 44 · Provider hours and weekly rooms
+
+See [Provider hours and weekly rooms](docs/guardian-phase-forty-four.md).
