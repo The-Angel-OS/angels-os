@@ -1259,6 +1259,8 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   }
 
   if(req.user?.collection==='users' && tenantId && persistTenantId===tenantId){
+    const {focusContext}=await import('@/services/portalFocus')
+    systemPrompt+=await focusContext(req.payload,tenantId,Number(req.user.id),resolvedSpaceId,resolvedChannel).catch(()=>'')
     const {placeContext}=await import('@/services/placeContext')
     systemPrompt+=await placeContext(req.payload,req.user.id,tenantId,resolvedSpaceId,resolvedChannel,userImages).catch(()=>'')
   }

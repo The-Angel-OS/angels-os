@@ -1,0 +1,247 @@
+'use client'
+import { useState, useEffect, useRef } from 'react'
+
+type Props = {
+  user: string
+  space?: string
+  channel?: string
+  origin?: string
+  token?: () => string | null | undefined
+}
+type Brief = {
+  name: string
+  user: number
+  checked: string
+  body: string | null
+  revision: string | null
+  pending: number
+  operations: null | { rooms: number; drafts: number; orders: number; uploads: number }
+}
+export function LeoOverview({ user, space, channel, origin = '', token }: Props) {
+  const [brief, show] = useState<Brief>(),
+    [draft, write] = useState(''),
+    [proposal, preview] = useState<'save' | 'forget'>()
+  const [status, say] = useState(''),
+    [busy, wait] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => {
+    function clear() {
+      request.current?.abort()
+      show(undefined)
+      write('')
+      preview(undefined)
+      say('')
+      wait(false)
+    }
+    const hidden = () => {
+      if (document.hidden) clear()
+    }
+    window.addEventListener('nimue:portal', clear)
+    window.addEventListener('pagehide', clear)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      request.current?.abort()
+      window.removeEventListener('nimue:portal', clear)
+      window.removeEventListener('pagehide', clear)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [user, space, channel, origin])
+  async function submit(action: 'save' | 'forget' | 'load') {
+    if (busy || (action !== 'load' && (!brief || proposal !== action))) return
+    const c = new AbortController()
+    request.current = c
+    wait(true)
+    say('')
+    try {
+      const jwt = token?.()
+      if (
+        token
+          ? !jwt || !/^https:\/\/(?:[a-z0-9-]+\.)?spacesangels\.com$/i.test(origin)
+          : origin !== ''
+      )
+        throw Error()
+      const response = await fetch(origin + '/api/portal-focus', {
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        credentials: token ? 'omit' : 'same-origin',
+        signal: c.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(jwt ? { Authorization: 'JWT ' + jwt } : {}),
+        },
+        body: JSON.stringify({
+          action,
+          user: Number(user),
+          space: space ? Number(space) : undefined,
+          channel,
+          ...(action === 'load' ? {} : { revision: brief?.revision }),
+          ...(action === 'save' ? { body: draft.trim() } : {}),
+        }),
+      })
+      const result = await response.json()
+      if (c.signal.aborted || token?.() !== jwt) return
+      if (response.status === 409) {
+        preview(undefined)
+        say('Focus changed elsewhere. Refresh before editing.')
+        return
+      }
+      if (!response.ok) throw Error()
+      if (action === 'load') {
+        if (result.user !== Number(user)) throw Error()
+        show(result)
+        write(result.body ?? '')
+      } else if (brief) {
+        const body = action === 'save' ? draft.trim() : null
+        show({ ...brief, body, revision: result.revision })
+        write(body ?? '')
+        say(body ? 'Focus saved for this portal.' : 'Focus cleared for future conversations.')
+      }
+      preview(undefined)
+    } catch {
+      if (!c.signal.aborted) {
+        show(undefined)
+        preview(undefined)
+        write('')
+        say('Overview unavailable. Check your portal and sign-in.')
+      }
+    } finally {
+      if (!c.signal.aborted) wait(false)
+    }
+  }
+  const ops = brief?.operations
+  const links: [string, number, string][] = [
+    ['Pending file reviews', brief?.pending ?? 0, 'my-nimue#credit-history'],
+  ]
+  if (ops)
+    links.push(
+      ['Room blocks · next 7 days', ops.rooms, 'admin/bookings'],
+      ['Draft posts', ops.drafts, 'posts'],
+      ['New media · 24 hours', ops.uploads, 'media'],
+      ['Processing orders', ops.orders, 'orders'],
+    )
+  return (
+    <fieldset
+      aria-label="Leo portal overview"
+      disabled={busy}
+      style={{
+        padding: 12,
+        border: '1px solid #7799aa77',
+        borderRadius: 12,
+        minWidth: 0,
+        maxHeight: '52vh',
+        overflowY: 'auto',
+        flexShrink: 0,
+      }}
+    >
+      <button
+        type="button"
+        style={{ minHeight: 44, textDecoration: 'underline' }}
+        onClick={() => void submit('load')}
+      >
+        {brief ? 'Refresh overview' : 'Open portal overview'}
+      </button>
+      <p role="status">{busy ? 'Checking…' : status}</p>
+      {brief && (
+        <>
+          <strong>{brief.name}</strong>
+          <p>Portal and database responded · {new Date(brief.checked).toLocaleString()}</p>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))',
+              gap: 7,
+            }}
+          >
+            {links.map(([label, count, path]) => (
+              <div key={path} style={{ display: 'grid', gap: 4 }}>
+                <a
+                  style={{ padding: 9, borderRadius: 8, border: '1px solid #7799aa88' }}
+                  href={origin + '/dashboard/' + path}
+                  target={token ? '_blank' : undefined}
+                  rel="noopener noreferrer"
+                >
+                  <strong>{count}</strong> · {label} ↗
+                </a>
+                <button
+                  type="button"
+                  aria-label={'Focus on ' + label}
+                  style={{ minHeight: 40, textDecoration: 'underline' }}
+                  onClick={() => {
+                    write('Review ' + label.toLowerCase() + ' on ' + brief.name)
+                    preview('save')
+                    say('')
+                  }}
+                >
+                  Set as focus
+                </button>
+              </div>
+            ))}
+          </div>
+          {ops && (
+            <a
+              href={origin + '/dashboard/admin/site-log'}
+              target={token ? '_blank' : undefined}
+              rel="noopener noreferrer"
+            >
+              Open site log ↗
+            </a>
+          )}
+          <p style={{ overflowWrap: 'anywhere' }}>Current focus · {brief.body || 'None saved'}</p>
+          <label>
+            Private portal focus
+            <textarea
+              maxLength={280}
+              style={{ width: '100%', padding: 8, color: '#fff', background: '#102834' }}
+              value={draft}
+              onChange={(e) => {
+                write(e.target.value)
+                preview(undefined)
+                say('')
+              }}
+            />
+          </label>
+          <p>
+            Leo can use this note in future private chats here. Keep secrets out. Clearing it leaves
+            prior messages intact.
+          </p>
+          {proposal ? (
+            <div>
+              <p style={{ overflowWrap: 'anywhere' }}>
+                {proposal === 'save'
+                  ? 'Save on ' + brief.name + ' · ' + draft.trim()
+                  : 'Forget the saved focus on ' + brief.name + '?'}
+              </p>
+              <button type="button" onClick={() => void submit(proposal)}>
+                Confirm {proposal}
+              </button>{' '}
+              ·{' '}
+              <button type="button" onClick={() => preview(undefined)}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={!draft.trim() || draft.trim() === brief.body}
+                onClick={() => preview('save')}
+              >
+                Preview focus
+              </button>
+              {brief.revision && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <button type="button" onClick={() => preview('forget')}>
+                    Forget focus
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </fieldset>
+  )
+}

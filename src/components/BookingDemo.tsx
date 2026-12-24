@@ -41,6 +41,9 @@ export function BookingDemo({
   const [week, pickWeek] = useState(1)
   const [repeat, times] = useState(1)
   const [customer, view] = useState(false)
+  const [requests, queue] = useState<(Appointment & { id: number })[]>([])
+  const [next, advance] = useState(1)
+  const [decision, decide] = useState<number>()
   const [moving, move] = useState<number>()
   const [preview, review] = useState(false)
   const [notice, say] = useState('')
@@ -76,6 +79,25 @@ export function BookingDemo({
                   : occupied.some((b) => from < b.until && until > b.from)
                     ? 'Room busy during setup or cleanup.'
                     : ''
+  const canRequest =
+    customer &&
+    moving === undefined &&
+    repeat === 1 &&
+    requests.length < 24 &&
+    (!problem ||
+      problem === 'Provider already booked.' ||
+      problem === 'Room busy during setup or cleanup.')
+  function blocked(x: Appointment) {
+    return bookings.some(
+      (b) => (b.week ?? 1) === (x.week ?? 1) && x.from < b.until && x.until > b.from,
+    )
+  }
+  function dismiss(id: number) {
+    queue(requests.filter((x) => x.id !== id))
+    decide(undefined)
+    review(false)
+    say('Practice request closed.')
+  }
   async function transfer(action: 'load' | 'save' | 'remove') {
     if (busy) return
     const jwt = token?.()
@@ -129,6 +151,8 @@ export function BookingDemo({
         pickWeek(1)
         times(1)
         view(false)
+        queue([])
+        decide(undefined)
         set(result.snapshot.fields)
         save(result.snapshot.bookings)
         move(undefined)
@@ -180,7 +204,7 @@ export function BookingDemo({
           </p>
           <button
             type="button"
-            disabled={moving !== undefined || preview}
+            disabled={moving !== undefined || preview || decision !== undefined}
             onClick={() => void transfer('save')}
           >
             Save practice day
@@ -204,6 +228,7 @@ export function BookingDemo({
           type="button"
           aria-pressed={customer}
           onClick={() => {
+            decide(undefined)
             view(!customer)
             review(false)
             say('')
@@ -219,7 +244,7 @@ export function BookingDemo({
             each week. No payment or notification.
           </p>
         ) : (
-          <fieldset disabled={bookings.length > 0}>
+          <fieldset disabled={bookings.length > 0 || requests.length > 0}>
             <legend>Facility and provider hours</legend>
             <div className="facility-fields">
               {field('room', 'Room name', 'text')}
@@ -335,6 +360,8 @@ export function BookingDemo({
         <button
           type="button"
           onClick={() => {
+            queue([])
+            decide(undefined)
             save([])
             move(undefined)
             review(false)
@@ -347,6 +374,93 @@ export function BookingDemo({
         >
           Reset demo
         </button>
+        <section aria-label="Provider practice queue">
+          <h4>Provider requests · {requests.length} / 24</h4>
+          <p>
+            Single visits only. Requests stay in this session and clear on reset, resume or exit.
+            Accepted visits join your practice schedule. No real notifications.
+          </p>
+          {customer && (
+            <button
+              type="button"
+              disabled={!canRequest}
+              onClick={() => {
+                if (!canRequest) return
+                queue([...requests, { id: next, week, start: at, end, from, until, guests }])
+                advance(next + 1)
+                review(false)
+                say('Practice request received. Return to organizer to review.')
+              }}
+            >
+              {clash ? 'Join practice waitlist' : 'Request provider approval'}
+            </button>
+          )}
+          {requests.map((x, i) => {
+            const waiting =
+              blocked(x) ||
+              requests
+                .slice(0, i)
+                .some(
+                  (other) =>
+                    !blocked(other) &&
+                    other.week === x.week &&
+                    other.from < x.until &&
+                    other.until > x.from,
+                )
+            return (
+              <div key={x.id} style={{ borderTop: '1px solid #7799aa66', padding: '8px 0' }}>
+                <p>
+                  Request #{x.id} · Week {x.week} · {clock(x.start)}–{clock(x.end)} · {x.guests}{' '}
+                  guests · {waiting ? 'Waitlisted' : 'Ready for provider'}
+                </p>
+                {!customer &&
+                  !waiting &&
+                  bookings.length < 96 &&
+                  (decision === x.id ? (
+                    <>
+                      <p>
+                        Hold {room} from {clock(x.from)} to {clock(x.until)} for {provider}?
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (blocked(x) || bookings.length >= 96) return
+                          save(
+                            [
+                              ...bookings,
+                              {
+                                week: x.week,
+                                start: x.start,
+                                end: x.end,
+                                from: x.from,
+                                until: x.until,
+                                guests: x.guests,
+                              },
+                            ].sort((a, b) => (a.week ?? 1) - (b.week ?? 1) || a.start - b.start),
+                          )
+                          dismiss(x.id)
+                          move(undefined)
+                          say('Provider accepted practice request #' + x.id)
+                        }}
+                      >
+                        Confirm practice acceptance
+                      </button>
+                      <button type="button" onClick={() => decide(undefined)}>
+                        Back
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => decide(x.id)}>
+                      Review practice request
+                    </button>
+                  ))}
+                <button type="button" onClick={() => dismiss(x.id)}>
+                  {customer ? 'Withdraw practice request' : 'Decline practice request'}
+                </button>
+              </div>
+            )
+          })}
+        </section>
         {bookings.map((b, i) => (
           <article key={(b.week ?? 1) + '-' + b.start}>
             Week {b.week ?? 1} ·{provider} · {clock(b.start)}–{clock(b.end)} · {room} · {b.guests}{' '}
