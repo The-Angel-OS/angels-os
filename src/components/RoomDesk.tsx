@@ -1,4 +1,5 @@
 'use client'
+import { BookingDemo } from './BookingDemo'
 import { RoomChanges } from './RoomChanges'
 import { ProviderOpenings } from './ProviderOpenings'
 import { fits, type RoomRequest } from './roomRequest'
@@ -83,6 +84,7 @@ export function RoomDesk({
   }
   const [schedule, set] = useState<Schedule>()
   const [message, say] = useState('')
+  const [demo, rehearse] = useState(false)
   const [busy, wait] = useState(false)
   const [proposal, show] = useState<Offer>()
   const [cancel, ask] = useState<number>()
@@ -105,6 +107,7 @@ export function RoomDesk({
   }
   useEffect(() => {
     const reset = () => {
+      rehearse(false)
       ref.current?.abort()
       ref.current = null
       set(undefined)
@@ -294,379 +297,404 @@ export function RoomDesk({
           '.facility-desk{padding:14px;border:1px solid #77889966;border-radius:12px;text-align:left;margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.facility-desk fieldset{min-width:0;border:none;padding:0}.facility-desk summary{padding:10px 0;cursor:pointer}.facility-desk button,.facility-desk input,.facility-desk select{min-height:44px;padding:7px 10px;border:1px solid #7798aa;border-radius:8px;background:#102834;color:#fff;max-width:100%;font:inherit}.facility-desk button{cursor:pointer;margin:4px 4px 4px 0}.facility-desk button:disabled{opacity:.6}.facility-desk label{display:flex;flex-direction:column;min-width:0;gap:3px}.facility-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:10px 0}.facility-desk article{padding:10px 0;border-top:1px solid #77889955}.facility-desk .confirm-room{background:#94ebce;color:#102834}'
         }
       </style>
-      {(!context || kind === 'Service') && (
-        <fieldset disabled={busy}>
-          <ProviderOpenings
-            minutes={duration}
-            origin={origin}
-            compare={(at, d, seats) => {
-              const t = new Date(at)
-              if (!Number.isFinite(+t) || +t <= Date.now() || localStamp(t.toISOString()) !== at) {
-                say('Choose a future time valid on this device.')
-                return
-              }
-              invalidate()
-              attach(undefined)
-              repeat('1')
-              choose('Service')
-              pick('')
-              time(at)
-              minutes(d)
-              compare({ at, duration: d, seats })
-              if (!title || linked) name('Service')
-              void send('load', undefined, monday(at), true)
-            }}
-          />
-        </fieldset>
-      )}
-      <strong>Shared rooms</strong>
-      <p>
-        Check room time, appointments and events together. A linked room follows the original
-        schedule.
-      </p>
-      <button type="button" disabled={busy} onClick={() => void send('load')}>
-        {schedule ? 'Refresh schedule' : 'Check room availability'}
+      <button
+        type="button"
+        disabled={busy}
+        aria-pressed={demo}
+        onClick={() => {
+          invalidate()
+          rehearse(!demo)
+        }}
+      >
+        {demo ? 'Exit demo' : 'Try demo facility'}
       </button>
-      <div aria-live="polite">{busy ? 'Checking…' : message}</div>
-      {schedule && (
-        <fieldset disabled={busy}>
-          {schedule.sources && (
-            <Week
-              week={week}
-              entries={schedule.sources}
-              blocks={schedule.bookings}
-              truncated={schedule.truncated}
-              roomName={roomName}
-              link={link}
-              go={(day) => void send('load', undefined, day)}
-            />
+      {demo ? (
+        <BookingDemo />
+      ) : (
+        <>
+          {(!context || kind === 'Service') && (
+            <fieldset disabled={busy}>
+              <ProviderOpenings
+                minutes={duration}
+                origin={origin}
+                compare={(at, d, seats) => {
+                  const t = new Date(at)
+                  if (
+                    !Number.isFinite(+t) ||
+                    +t <= Date.now() ||
+                    localStamp(t.toISOString()) !== at
+                  ) {
+                    say('Choose a future time valid on this device.')
+                    return
+                  }
+                  invalidate()
+                  attach(undefined)
+                  repeat('1')
+                  choose('Service')
+                  pick('')
+                  time(at)
+                  minutes(d)
+                  compare({ at, duration: d, seats })
+                  if (!title || linked) name('Service')
+                  void send('load', undefined, monday(at), true)
+                }}
+              />
+            </fieldset>
           )}
-          {!context && (
-            <details>
-              <summary>Add a room</summary>
-              <div className="facility-fields">
-                <label>
-                  Room name
-                  <input maxLength={80} value={newRoom} onChange={(e) => rename(e.target.value)} />
-                </label>
-                <label>
-                  Occupancy limit
-                  <input
-                    type="number"
-                    min={1}
-                    value={capacity}
-                    onChange={(e) => limit(e.target.value)}
-                  />
-                </label>
-              </div>
-              <button
-                type="button"
-                disabled={!newRoom.trim() || Number(capacity) < 1}
-                onClick={() => void send('add')}
-              >
-                Save room
-              </button>
-            </details>
-          )}
-          {!schedule.rooms.length ? (
-            <p>No rooms here yet. A portal manager can add one in Scheduling.</p>
-          ) : (
-            <>
-              <div ref={form}>
-                {linked && (
-                  <p>
-                    Linking {linked.kind === 'Event' ? 'event' : 'appointment'} #{linked.id} ·{' '}
-                    {linked.title}.{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        attach(undefined)
-                        invalidate()
-                      }}
-                    >
-                      Unlink draft
-                    </button>
-                  </p>
-                )}
-              </div>
-              {comparing && comparison && (
-                <article aria-label="Matching rooms">
-                  <strong>
-                    {comparison.at.replace('T', ' ')} · {comparison.duration} min ·{' '}
-                    {comparison.seats} provider seats at last check
-                  </strong>
-                  <p>
-                    Room times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. Verify the
-                    provider uses the same local clock. A room confirmation does not book the
-                    provider.
-                  </p>
-                  {!covered
-                    ? 'Refresh or check the setup and cleanup window. The full interval is not available for comparison.'
-                    : Number(guests) > comparison.seats
-                      ? 'The provider has fewer seats than your group.'
-                      : available.length === 0
-                        ? 'No matching room is open for the whole interval.'
-                        : available.map((r) => (
-                            <button
-                              type="button"
-                              key={r.id}
-                              aria-pressed={room === String(r.id)}
-                              onClick={() => {
-                                invalidate()
-                                pick(String(r.id))
-                              }}
-                            >
-                              {r.name} · {r.capacity} seats
-                            </button>
-                          ))}
+          <strong>Shared rooms</strong>
+          <p>
+            Check room time, appointments and events together. A linked room follows the original
+            schedule.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void send('load')}>
+            {schedule ? 'Refresh schedule' : 'Check room availability'}
+          </button>
+          <div aria-live="polite">{busy ? 'Checking…' : message}</div>
+          {schedule && (
+            <fieldset disabled={busy}>
+              {schedule.sources && (
+                <Week
+                  week={week}
+                  entries={schedule.sources}
+                  blocks={schedule.bookings}
+                  truncated={schedule.truncated}
+                  roomName={roomName}
+                  link={link}
+                  go={(day) => void send('load', undefined, day)}
+                />
+              )}
+              {!context && (
+                <details>
+                  <summary>Add a room</summary>
+                  <div className="facility-fields">
+                    <label>
+                      Room name
+                      <input
+                        maxLength={80}
+                        value={newRoom}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Occupancy limit
+                      <input
+                        type="number"
+                        min={1}
+                        value={capacity}
+                        onChange={(e) => limit(e.target.value)}
+                      />
+                    </label>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      compare(undefined)
-                      invalidate()
-                    }}
+                    disabled={!newRoom.trim() || Number(capacity) < 1}
+                    onClick={() => void send('add')}
                   >
-                    Plan room separately
+                    Save room
                   </button>
-                </article>
+                </details>
               )}
-              {!comparing && (
-                <div role="status">
-                  {!fits(100000, guests) ? (
-                    'Enter a positive whole number of people.'
-                  ) : suitable.length === 0 ? (
-                    'No room fits this group.'
-                  ) : (
-                    <>
-                      {room && !selectedFits && 'Selected room is too small. '}
-                      {suitable.length} {suitable.length === 1 ? 'room fits' : 'rooms fit'} {guests}
-                      .{' '}
+              {!schedule.rooms.length ? (
+                <p>No rooms here yet. A portal manager can add one in Scheduling.</p>
+              ) : (
+                <>
+                  <div ref={form}>
+                    {linked && (
+                      <p>
+                        Linking {linked.kind === 'Event' ? 'event' : 'appointment'} #{linked.id} ·{' '}
+                        {linked.title}.{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            attach(undefined)
+                            invalidate()
+                          }}
+                        >
+                          Unlink draft
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                  {comparing && comparison && (
+                    <article aria-label="Matching rooms">
+                      <strong>
+                        {comparison.at.replace('T', ' ')} · {comparison.duration} min ·{' '}
+                        {comparison.seats} provider seats at last check
+                      </strong>
+                      <p>
+                        Room times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. Verify
+                        the provider uses the same local clock. A room confirmation does not book
+                        the provider.
+                      </p>
+                      {!covered
+                        ? 'Refresh or check the setup and cleanup window. The full interval is not available for comparison.'
+                        : Number(guests) > comparison.seats
+                          ? 'The provider has fewer seats than your group.'
+                          : available.length === 0
+                            ? 'No matching room is open for the whole interval.'
+                            : available.map((r) => (
+                                <button
+                                  type="button"
+                                  key={r.id}
+                                  aria-pressed={room === String(r.id)}
+                                  onClick={() => {
+                                    invalidate()
+                                    pick(String(r.id))
+                                  }}
+                                >
+                                  {r.name} · {r.capacity} seats
+                                </button>
+                              ))}
                       <button
                         type="button"
-                        disabled={room === String(suitable[0].id)}
                         onClick={() => {
+                          compare(undefined)
                           invalidate()
-                          pick(String(suitable[0].id))
                         }}
                       >
-                        Use smallest fit · {suitable[0].name} ({suitable[0].capacity})
+                        Plan room separately
                       </button>
-                      <small> Capacity only. Check the time for availability.</small>
-                    </>
+                    </article>
                   )}
-                </div>
-              )}
-              <div className="facility-fields" onChange={invalidate}>
-                <label>
-                  Room
-                  <select value={room} onChange={(e) => pick(e.target.value)}>
-                    <option value="">Select room</option>
-                    {schedule.rooms.map((r) => (
-                      <option key={r.id} value={r.id} disabled={!fits(r.capacity, guests)}>
-                        {r.name} · {r.capacity} max
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Use
-                  <select
-                    disabled={!!linked}
-                    value={purpose}
-                    onChange={(e) => {
-                      repeat('1')
-                      choose(e.target.value)
-                    }}
-                  >
-                    {['Space', 'Service', 'Event'].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </label>
-                {purpose === 'Space' && !linked && (
-                  <label>
-                    Repeat
-                    <select value={weeks} onChange={(e) => repeat(e.target.value)}>
-                      {Array.from({ length: 12 }, (_, i) => (
-                        <option key={i} value={i + 1}>
-                          {i === 0 ? 'Once' : 'Weekly · ' + (i + 1) + ' dates'}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label>
-                  Reservation name
-                  <input
-                    disabled={!!linked}
-                    value={title}
-                    maxLength={80}
-                    onChange={(e) => name(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Local start
-                  <input
-                    type="datetime-local"
-                    disabled={!!linked}
-                    value={start}
-                    onChange={(e) => time(e.target.value)}
-                  />
-                </label>
-                {(
-                  [
-                    ['People', guests, count],
-                    ['Duration (min)', length, minutes],
-                    ['Setup (min)', setup, prepare],
-                    ['Cleanup (min)', cleanup, finish],
-                  ] as const
-                ).map(([k, v, change]) => (
-                  <label key={k}>
-                    {k}
-                    <input
-                      type="number"
-                      min={0}
-                      disabled={!!linked && k === 'Duration (min)'}
-                      value={v}
-                      onChange={(e) => change(e.target.value)}
-                    />
-                  </label>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={
-                  !!(
-                    comparing &&
-                    comparison &&
-                    (Number(guests) > comparison.seats ||
-                      !available.some((r) => String(r.id) === room))
-                  ) ||
-                  !selectedFits ||
-                  !title.trim() ||
-                  !start ||
-                  !setup ||
-                  !cleanup
-                }
-                onClick={() => void send('preview')}
-              >
-                Check this time
-              </button>
-              {choices.length > 0 && (
-                <div aria-label="Other openings">
-                  <p>Choose an opening, then check it again before confirming.</p>
-                  {choices.map((c) => (
-                    <button
-                      type="button"
-                      key={c.id + c.start}
-                      onClick={() => {
-                        pick(String(c.id))
-                        time(localStamp(c.start))
-                        invalidate()
-                      }}
-                    >
-                      {c.name} · {clock(c.start)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {proposal && (
-                <article>
-                  <strong>
-                    {roomName(Number(room))} · {title}
-                  </strong>
-                  <p>
-                    {proposal.series
-                      ? 'All ' +
-                        proposal.series.length +
-                        ' dates checked in ' +
-                        Intl.DateTimeFormat().resolvedOptions().timeZone +
-                        '. '
-                      : null}
-                    {clock(proposal.slot.from)} – {clock(proposal.slot.until)} including setup and
-                    cleanup. Available now. No hold until confirmed.
-                  </p>
-                  {proposal.series && (
-                    <>
-                      <ol>
-                        {proposal.series.map((s) => (
-                          <li key={s.from}>
-                            {clock(s.from)} – {clock(s.until)}
-                          </li>
+                  {!comparing && (
+                    <div role="status">
+                      {!fits(100000, guests) ? (
+                        'Enter a positive whole number of people.'
+                      ) : suitable.length === 0 ? (
+                        'No room fits this group.'
+                      ) : (
+                        <>
+                          {room && !selectedFits && 'Selected room is too small. '}
+                          {suitable.length} {suitable.length === 1 ? 'room fits' : 'rooms fit'}{' '}
+                          {guests}.{' '}
+                          <button
+                            type="button"
+                            disabled={room === String(suitable[0].id)}
+                            onClick={() => {
+                              invalidate()
+                              pick(String(suitable[0].id))
+                            }}
+                          >
+                            Use smallest fit · {suitable[0].name} ({suitable[0].capacity})
+                          </button>
+                          <small> Capacity only. Check the time for availability.</small>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <div className="facility-fields" onChange={invalidate}>
+                    <label>
+                      Room
+                      <select value={room} onChange={(e) => pick(e.target.value)}>
+                        <option value="">Select room</option>
+                        {schedule.rooms.map((r) => (
+                          <option key={r.id} value={r.id} disabled={!fits(r.capacity, guests)}>
+                            {r.name} · {r.capacity} max
+                          </option>
                         ))}
-                      </ol>
-                      <p>All dates or none. Release individual dates in the dashboard.</p>
-                    </>
-                  )}
+                      </select>
+                    </label>
+                    <label>
+                      Use
+                      <select
+                        disabled={!!linked}
+                        value={purpose}
+                        onChange={(e) => {
+                          repeat('1')
+                          choose(e.target.value)
+                        }}
+                      >
+                        {['Space', 'Service', 'Event'].map((k) => (
+                          <option key={k}>{k}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {purpose === 'Space' && !linked && (
+                      <label>
+                        Repeat
+                        <select value={weeks} onChange={(e) => repeat(e.target.value)}>
+                          {Array.from({ length: 12 }, (_, i) => (
+                            <option key={i} value={i + 1}>
+                              {i === 0 ? 'Once' : 'Weekly · ' + (i + 1) + ' dates'}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Reservation name
+                      <input
+                        disabled={!!linked}
+                        value={title}
+                        maxLength={80}
+                        onChange={(e) => name(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Local start
+                      <input
+                        type="datetime-local"
+                        disabled={!!linked}
+                        value={start}
+                        onChange={(e) => time(e.target.value)}
+                      />
+                    </label>
+                    {(
+                      [
+                        ['People', guests, count],
+                        ['Duration (min)', length, minutes],
+                        ['Setup (min)', setup, prepare],
+                        ['Cleanup (min)', cleanup, finish],
+                      ] as const
+                    ).map(([k, v, change]) => (
+                      <label key={k}>
+                        {k}
+                        <input
+                          type="number"
+                          min={0}
+                          disabled={!!linked && k === 'Duration (min)'}
+                          value={v}
+                          onChange={(e) => change(e.target.value)}
+                        />
+                      </label>
+                    ))}
+                  </div>
                   <button
                     type="button"
-                    className="confirm-room"
-                    onClick={() => void send('confirm')}
+                    disabled={
+                      !!(
+                        comparing &&
+                        comparison &&
+                        (Number(guests) > comparison.seats ||
+                          !available.some((r) => String(r.id) === room))
+                      ) ||
+                      !selectedFits ||
+                      !title.trim() ||
+                      !start ||
+                      !setup ||
+                      !cleanup
+                    }
+                    onClick={() => void send('preview')}
                   >
-                    {proposal.series
-                      ? 'Confirm all ' + proposal.series.length + ' dates'
-                      : 'Confirm room reservation'}
+                    Check this time
                   </button>
-                  <button type="button" onClick={invalidate}>
-                    Discard
-                  </button>
-                </article>
-              )}
-              <details>
-                <summary>
-                  Room blocks this week ·{' '}
-                  {schedule.bookings.filter((b) => b.booked_from < moveDay(week, 7)).length}
-                </summary>
-                {schedule.bookings
-                  .filter((b) => b.booked_from < moveDay(week, 7))
-                  .map((b) => (
-                    <article key={b.id}>
-                      <strong>
-                        {roomName(b.room_id)} · {b.title}
-                      </strong>
-                      <div>
-                        {b.kind} · {b.guests} people
-                      </div>
-                      {clock(b.booked_from)} – {clock(b.booked_until)}
-                      {!context && !b.source_id && Date.parse(b.booked_from) > Date.now() && (
-                        <RoomChanges
-                          key={b.id + '-' + b.booked_from}
-                          id={b.id}
-                          series={!!b.series_id}
-                          site={schedule.site}
-                          owner={schedule.owner}
-                          done={(n) => {
+                  {choices.length > 0 && (
+                    <div aria-label="Other openings">
+                      <p>Choose an opening, then check it again before confirming.</p>
+                      {choices.map((c) => (
+                        <button
+                          type="button"
+                          key={c.id + c.start}
+                          onClick={() => {
+                            pick(String(c.id))
+                            time(localStamp(c.start))
                             invalidate()
-                            set(undefined)
-                            compare(undefined)
-                            say('Updated ' + n + ' room dates. Reload to review the calendar.')
                           }}
-                        />
+                        >
+                          {c.name} · {clock(c.start)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {proposal && (
+                    <article>
+                      <strong>
+                        {roomName(Number(room))} · {title}
+                      </strong>
+                      <p>
+                        {proposal.series
+                          ? 'All ' +
+                            proposal.series.length +
+                            ' dates checked in ' +
+                            Intl.DateTimeFormat().resolvedOptions().timeZone +
+                            '. '
+                          : null}
+                        {clock(proposal.slot.from)} – {clock(proposal.slot.until)} including setup
+                        and cleanup. Available now. No hold until confirmed.
+                      </p>
+                      {proposal.series && (
+                        <>
+                          <ol>
+                            {proposal.series.map((s) => (
+                              <li key={s.from}>
+                                {clock(s.from)} – {clock(s.until)}
+                              </li>
+                            ))}
+                          </ol>
+                          <p>All dates or none. Release individual dates in the dashboard.</p>
+                        </>
                       )}
-                      {!context && Date.parse(b.booked_until) > Date.now() && (
-                        <div>
-                          {cancel === b.id ? (
-                            <>
-                              <button type="button" onClick={() => void send('cancel', b.id)}>
-                                Confirm release
-                              </button>
-                              <button type="button" onClick={() => ask(undefined)}>
-                                Keep
-                              </button>
-                            </>
-                          ) : (
-                            <button type="button" onClick={() => ask(b.id)}>
-                              Release room
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        className="confirm-room"
+                        onClick={() => void send('confirm')}
+                      >
+                        {proposal.series
+                          ? 'Confirm all ' + proposal.series.length + ' dates'
+                          : 'Confirm room reservation'}
+                      </button>
+                      <button type="button" onClick={invalidate}>
+                        Discard
+                      </button>
                     </article>
-                  ))}
-              </details>
-            </>
+                  )}
+                  <details>
+                    <summary>
+                      Room blocks this week ·{' '}
+                      {schedule.bookings.filter((b) => b.booked_from < moveDay(week, 7)).length}
+                    </summary>
+                    {schedule.bookings
+                      .filter((b) => b.booked_from < moveDay(week, 7))
+                      .map((b) => (
+                        <article key={b.id}>
+                          <strong>
+                            {roomName(b.room_id)} · {b.title}
+                          </strong>
+                          <div>
+                            {b.kind} · {b.guests} people
+                          </div>
+                          {clock(b.booked_from)} – {clock(b.booked_until)}
+                          {!context && !b.source_id && Date.parse(b.booked_from) > Date.now() && (
+                            <RoomChanges
+                              key={b.id + '-' + b.booked_from}
+                              id={b.id}
+                              series={!!b.series_id}
+                              site={schedule.site}
+                              owner={schedule.owner}
+                              done={(n) => {
+                                invalidate()
+                                set(undefined)
+                                compare(undefined)
+                                say('Updated ' + n + ' room dates. Reload to review the calendar.')
+                              }}
+                            />
+                          )}
+                          {!context && Date.parse(b.booked_until) > Date.now() && (
+                            <div>
+                              {cancel === b.id ? (
+                                <>
+                                  <button type="button" onClick={() => void send('cancel', b.id)}>
+                                    Confirm release
+                                  </button>
+                                  <button type="button" onClick={() => ask(undefined)}>
+                                    Keep
+                                  </button>
+                                </>
+                              ) : (
+                                <button type="button" onClick={() => ask(b.id)}>
+                                  Release room
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      ))}
+                  </details>
+                </>
+              )}
+            </fieldset>
           )}
-        </fieldset>
+        </>
       )}
     </section>
   )

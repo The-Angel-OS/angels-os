@@ -46,7 +46,7 @@ const GUARDIAN: Task[] = [
   {q:'How do I ask Leo about my daily timeline?',steps:[
     'Try Show my daily timeline for yesterday in your personal Leo chat. Check the date. Times show sync and journal activity. Backdated entries appear separately.',
     'Try Dismiss receipts quest for yesterday or Undo receipts quest for yesterday. Review the matching private task before confirming a change.',
-    'My Nimue shows destination and creator credit checks. On Overview, managers can inspect membership evidence before reviewing grants.',
+    'Open My Nimue → Inspect files for missing credits and restored items. Ask an administrator to verify missing credit by media ID and date. On Overview, managers can inspect membership evidence before reviewing grants.',
   ]},
   {q:'Where can I find Leo quests and history?',steps:[
     'Open a day in the journal and choose Leo quests & history. Done and Dismiss save private decisions. Open the original day to undo.',

@@ -80,6 +80,7 @@ export default async function MyNimue() {
   const inventory = await conn.query(
     `select f.filename as name,f.created_by_id as creator,f.mime_type as mime,f.id as "mediaId",f.created_at as "uploadedAt",f.filesize as bytes,
     case when f.created_by_id=$3 then 'verified' else 'review' end as ownership,
+    bool_or(m.metadata->>'review'='owner-confirmed' and m.metadata->>'legacySourceId' is not null) as restored,
     array_agg(distinct c.slug order by c.slug) as channels
     from messages m join channels c on c.id=m.channel_ref_id and c.tenant_id=m.tenant_id and c.space_id=m.space_id
     join media f on f.tenant_id=m.tenant_id and f.id::text=m.content->'metadata'->>'mediaId'
@@ -100,7 +101,8 @@ export default async function MyNimue() {
     : []
   const pending=inventory.rows.filter(r=>r.ownership==='review').length
  const capped=inventory.rows.length>5000
- const items = inventory.rows.map(({ mediaId, uploadedAt, bytes, ownership, channels }) => ({
+ const items = inventory.rows.map(({ mediaId, uploadedAt, bytes, ownership, channels, restored }) => ({
+    restored:restored===true,
     mediaId,
     uploadedAt,
     bytes,
@@ -120,7 +122,7 @@ export default async function MyNimue() {
  <h2 className="font-semibold">Sync and ownership</h2>
  <p>{canRecord?'Selected sync portal. Check Camera Sync on your device for upload status.':'This portal is not your verified sync target. Check the destination in Nimue before recording.'}</p>
  <p>{capped?'First 5,001 files only · ':''}{inventory.rows.length-pending} with your creator credit · {pending} missing creator credit · {portable.length} eligible for transfer</p>
- {pending>0&&<p>Review missing credits in the suitcase below. {canRecord?'Open Journeys & verified videos, then Check older uploads for private previews. Acknowledging an upload leaves ownership unchanged.':'Return to the sync target for journal checks.'}</p>}
+ {pending>0&&<p><a className="underline" href="#ownership-review">Review missing credits</a> in Suitcase inventory. {canRecord?'Open Journeys & verified videos, then Check older uploads for private previews. Acknowledging an upload leaves ownership unchanged.':'Return to the sync target for journal checks.'}</p>}
  <a className="underline" href="#my-files">Inspect files</a>
  </section>
       <div className="grid gap-3 sm:grid-cols-3">
