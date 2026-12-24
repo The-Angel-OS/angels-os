@@ -309,7 +309,7 @@ export function RoomDesk({
         {demo ? 'Exit demo' : 'Try demo facility'}
       </button>
       {demo ? (
-        <BookingDemo />
+        <BookingDemo origin={origin} token={token} />
       ) : (
         <>
           {(!context || kind === 'Service') && (

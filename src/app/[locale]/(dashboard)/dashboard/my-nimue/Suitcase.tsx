@@ -1,4 +1,5 @@
 'use client'
+import { useState } from 'react'
 type Item = {
   restored?: boolean
   mediaId: number
@@ -8,20 +9,37 @@ type Item = {
   channels: string[]
 }
 export function Suitcase({ site, space, items }: { site: number; space: number; items: Item[] }) {
+  const [selection, select] = useState<number[]>([])
+  const [consent, authorize] = useState(false)
+  const chosen = items.filter(
+    (item) => item.ownership === 'review' && selection.includes(item.mediaId),
+  )
   const review = items.filter((i) => i.ownership !== 'verified').length
   const restored = items.filter((i) => i.restored && i.ownership === 'verified')
   const limited = items.length > 5000
-  function download() {
-    if (limited || !items.length) return
+  function download(request = false) {
+    if (limited || !items.length || (request && (!consent || !chosen.length))) return
     const json = JSON.stringify(
-      { version: 1, site, space, createdAt: new Date().toISOString(), items },
+      {
+        version: 1,
+        site,
+        space,
+        createdAt: new Date().toISOString(),
+        items: request ? chosen : items,
+        ...(request
+          ? {
+              intent:
+                'I created the selected files and authorize review of their creator credit only. Verify identity and source records independently.',
+            }
+          : {}),
+      },
       null,
       2,
     )
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'my-nimue-' + site + '-inventory.json'
+    link.download = 'my-nimue-' + site + (request ? '-review-request.json' : '-inventory.json')
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
@@ -74,6 +92,21 @@ export function Suitcase({ site, space, items }: { site: number; space: number; 
               .filter((i) => i.ownership === 'review')
               .map((i) => (
                 <li className="border-b py-2" key={i.mediaId}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selection.includes(i.mediaId)}
+                      onChange={(e) => {
+                        select(
+                          e.target.checked
+                            ? [...selection, i.mediaId]
+                            : selection.filter((id) => id !== i.mediaId),
+                        )
+                        authorize(false)
+                      }}
+                    />{' '}
+                    Select media {i.mediaId}{' '}
+                  </label>
                   <a
                     className="underline"
                     href={'/dashboard/spaces/' + space + '/' + encodeURIComponent(i.channels[0])}
@@ -84,12 +117,37 @@ export function Suitcase({ site, space, items }: { site: number; space: number; 
                 </li>
               ))}
           </ul>
+          {chosen.length > 0 && !limited && (
+            <div>
+              <p>Selected IDs · {chosen.map((i) => i.mediaId).join(', ')}</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => authorize(e.target.checked)}
+                />{' '}
+                I created these files and authorize an administrator to review their creator credit.
+              </label>
+              <button
+                className="underline block py-2"
+                type="button"
+                disabled={!consent}
+                onClick={() => download(true)}
+              >
+                Download review request
+              </button>
+              <p>
+                Share this request privately with your administrator. Nothing is sent or reassigned
+                automatically.
+              </p>
+            </div>
+          )}
         </details>
       )}
       <button
         type="button"
         disabled={limited || !items.length}
-        onClick={download}
+        onClick={() => download()}
         className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
       >
         Download inventory
