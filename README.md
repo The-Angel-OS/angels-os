@@ -169,3 +169,7 @@ See [The lesson and the room](docs/guardian-phase-forty-five.md) for provider an
 ## Phase 47 · Saved rehearsals and owner review
 
 [Practice day and ownership guide](docs/guardian-phase-forty-seven.md) covers private saves, stale edits, setup and owner-selected review requests. Apply scripts/guardian-practice.sql before deployment.
+
+## Phase 48 · Practice weeks and file review
+
+[Rehearsal and review guide](docs/guardian-phase-forty-eight.md). Try a weekly series as a customer or review owner-authorized requests in My Nimue. Apply scripts/guardian-credit.sql before enabling the queue.

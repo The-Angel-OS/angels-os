@@ -25,6 +25,7 @@ export const day = z
     bookings: z
       .array(
         z.strictObject({
+          week: z.number().int().min(1).max(12).optional(),
           start: minute,
           end: minute,
           from: minute,
@@ -41,7 +42,8 @@ export const day = z
       open < close &&
       b.every(
         (x, i) =>
-          x.from >= (i ? b[i - 1].until : open) &&
+          (!i || (x.week ?? 1) >= (b[i - 1].week ?? 1)) &&
+          x.from >= (i && (x.week ?? 1) === (b[i - 1].week ?? 1) ? b[i - 1].until : open) &&
           x.from <= x.start &&
           x.start < x.end &&
           x.end - x.start <= 999 &&
