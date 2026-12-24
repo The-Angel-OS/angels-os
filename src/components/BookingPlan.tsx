@@ -1,6 +1,5 @@
 'use client'
 
-import { ProviderOpenings } from './ProviderOpenings'
 import type { RoomRequest } from './roomRequest'
 import { RoomDesk } from './RoomDesk'
 import { useState } from 'react'
@@ -115,9 +114,6 @@ export function BookingPlan({
             : 'Confirm the room once. Count guests separately and cap registrations at the approved occupancy.'}
       </p>
       <small>The estimate alone does not reserve anything.</small>
-      {valid && context && kind === 'Service' && (
-        <ProviderOpenings key={duration} origin={context.origin} minutes={duration} />
-      )}
       {valid && context && (
         <RoomDesk
           request={request}

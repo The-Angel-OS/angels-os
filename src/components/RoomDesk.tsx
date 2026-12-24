@@ -1,4 +1,5 @@
 'use client'
+import { RoomChanges } from './RoomChanges'
 import { ProviderOpenings } from './ProviderOpenings'
 import { fits, type RoomRequest } from './roomRequest'
 import { Week, monday, localStamp, moveDay, type Entry } from './RoomWeek'
@@ -18,6 +19,7 @@ type Schedule = {
   truncated: boolean
   bookings: {
     source_id: number | null
+    series_id?: string | null
     id: number
     title: string
     kind: string
@@ -51,6 +53,7 @@ export function RoomDesk({
   after?: string
 }) {
   const [weeks, repeat] = useState('1')
+  const [comparison, compare] = useState<{ at: string; duration: string; seats: number }>()
   const [week, setWeek] = useState(() => monday(request?.start))
   const [linked, attach] = useState<Entry>()
   const [choices, suggest] = useState<{ id: number; name: string; start: string }[]>([])
@@ -69,6 +72,7 @@ export function RoomDesk({
       return
     }
     repeat('1')
+    compare(undefined)
     attach(e)
     choose(e.kind)
     name(e.title)
@@ -107,6 +111,7 @@ export function RoomDesk({
       suggest([])
       attach(undefined)
       repeat('1')
+      compare(undefined)
       setWeek(monday())
       show(undefined)
       ask(undefined)
@@ -125,8 +130,10 @@ export function RoomDesk({
       window.removeEventListener('pagehide', reset)
     }
   }, [origin, space, channel])
-  async function send(action: string, id?: number, target = week) {
+  async function send(action: string, id?: number, target = week, matching = false) {
     if (ref.current) return
+    if (action === 'load' && !matching) compare(undefined)
+    if (matching) set(undefined)
     const jwt = token?.()
     if (
       token ? !jwt || !/^https:\/\/([a-z0-9-]+\.)?spacesangels\.com$/.test(origin) : origin !== ''
@@ -208,6 +215,7 @@ export function RoomDesk({
         name('')
         time('')
         repeat('1')
+        compare(undefined)
         say(
           data.count
             ? data.count + ' weekly room reservations saved. Refresh to review each date.'
@@ -216,7 +224,7 @@ export function RoomDesk({
         set(undefined)
         return
       }
-      if (linked) {
+      if (linked && !matching) {
         name('')
         time('')
         pick('')
@@ -246,6 +254,37 @@ export function RoomDesk({
     schedule?.rooms
       .filter((r) => fits(r.capacity, guests))
       .sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name)) ?? []
+  const comparing =
+    comparison &&
+    comparison.at === start &&
+    comparison.duration === length &&
+    purpose === 'Service' &&
+    !linked
+  const from = +new Date(start) - Number(setup) * 60000
+  const until = +new Date(start) + (Number(length) + Number(cleanup)) * 60000
+  const covered =
+    !!schedule &&
+    !schedule.truncated &&
+    from >= Date.parse(week) &&
+    until <= Date.parse(week) + 8 * 86400000 &&
+    from > Date.now() &&
+    !!setup &&
+    !!cleanup &&
+    Number(setup) >= 0 &&
+    Number(cleanup) >= 0 &&
+    until - from <= 86400000
+  const available =
+    comparing && covered
+      ? suitable.filter(
+          (r) =>
+            !schedule?.bookings.some(
+              (b) =>
+                b.room_id === r.id &&
+                Date.parse(b.booked_from) < until &&
+                Date.parse(b.booked_until) > from,
+            ),
+        )
+      : []
   const selectedFits = suitable.some((r) => String(r.id) === room)
   const roomName = (id: number) => schedule?.rooms.find((r) => r.id === id)?.name
   return (
@@ -255,7 +294,31 @@ export function RoomDesk({
           '.facility-desk{padding:14px;border:1px solid #77889966;border-radius:12px;text-align:left;margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.facility-desk fieldset{min-width:0;border:none;padding:0}.facility-desk summary{padding:10px 0;cursor:pointer}.facility-desk button,.facility-desk input,.facility-desk select{min-height:44px;padding:7px 10px;border:1px solid #7798aa;border-radius:8px;background:#102834;color:#fff;max-width:100%;font:inherit}.facility-desk button{cursor:pointer;margin:4px 4px 4px 0}.facility-desk button:disabled{opacity:.6}.facility-desk label{display:flex;flex-direction:column;min-width:0;gap:3px}.facility-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:10px 0}.facility-desk article{padding:10px 0;border-top:1px solid #77889955}.facility-desk .confirm-room{background:#94ebce;color:#102834}'
         }
       </style>
-      {!context && <ProviderOpenings />}
+      {(!context || kind === 'Service') && (
+        <fieldset disabled={busy}>
+          <ProviderOpenings
+            minutes={duration}
+            origin={origin}
+            compare={(at, d, seats) => {
+              const t = new Date(at)
+              if (!Number.isFinite(+t) || +t <= Date.now() || localStamp(t.toISOString()) !== at) {
+                say('Choose a future time valid on this device.')
+                return
+              }
+              invalidate()
+              attach(undefined)
+              repeat('1')
+              choose('Service')
+              pick('')
+              time(at)
+              minutes(d)
+              compare({ at, duration: d, seats })
+              if (!title || linked) name('Service')
+              void send('load', undefined, monday(at), true)
+            }}
+          />
+        </fieldset>
+      )}
       <strong>Shared rooms</strong>
       <p>
         Check room time, appointments and events together. A linked room follows the original
@@ -326,29 +389,73 @@ export function RoomDesk({
                   </p>
                 )}
               </div>
-              <div role="status">
-                {!fits(100000, guests) ? (
-                  'Enter a positive whole number of people.'
-                ) : suitable.length === 0 ? (
-                  'No room fits this group.'
-                ) : (
-                  <>
-                    {room && !selectedFits && 'Selected room is too small. '}
-                    {suitable.length} {suitable.length === 1 ? 'room fits' : 'rooms fit'} {guests}.{' '}
-                    <button
-                      type="button"
-                      disabled={room === String(suitable[0].id)}
-                      onClick={() => {
-                        invalidate()
-                        pick(String(suitable[0].id))
-                      }}
-                    >
-                      Use smallest fit · {suitable[0].name} ({suitable[0].capacity})
-                    </button>
-                    <small> Capacity only. Check the time for availability.</small>
-                  </>
-                )}
-              </div>
+              {comparing && comparison && (
+                <article aria-label="Matching rooms">
+                  <strong>
+                    {comparison.at.replace('T', ' ')} · {comparison.duration} min ·{' '}
+                    {comparison.seats} provider seats at last check
+                  </strong>
+                  <p>
+                    Room times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. Verify the
+                    provider uses the same local clock. A room confirmation does not book the
+                    provider.
+                  </p>
+                  {!covered
+                    ? 'Refresh or check the setup and cleanup window. The full interval is not available for comparison.'
+                    : Number(guests) > comparison.seats
+                      ? 'The provider has fewer seats than your group.'
+                      : available.length === 0
+                        ? 'No matching room is open for the whole interval.'
+                        : available.map((r) => (
+                            <button
+                              type="button"
+                              key={r.id}
+                              aria-pressed={room === String(r.id)}
+                              onClick={() => {
+                                invalidate()
+                                pick(String(r.id))
+                              }}
+                            >
+                              {r.name} · {r.capacity} seats
+                            </button>
+                          ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      compare(undefined)
+                      invalidate()
+                    }}
+                  >
+                    Plan room separately
+                  </button>
+                </article>
+              )}
+              {!comparing && (
+                <div role="status">
+                  {!fits(100000, guests) ? (
+                    'Enter a positive whole number of people.'
+                  ) : suitable.length === 0 ? (
+                    'No room fits this group.'
+                  ) : (
+                    <>
+                      {room && !selectedFits && 'Selected room is too small. '}
+                      {suitable.length} {suitable.length === 1 ? 'room fits' : 'rooms fit'} {guests}
+                      .{' '}
+                      <button
+                        type="button"
+                        disabled={room === String(suitable[0].id)}
+                        onClick={() => {
+                          invalidate()
+                          pick(String(suitable[0].id))
+                        }}
+                      >
+                        Use smallest fit · {suitable[0].name} ({suitable[0].capacity})
+                      </button>
+                      <small> Capacity only. Check the time for availability.</small>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="facility-fields" onChange={invalidate}>
                 <label>
                   Room
@@ -428,7 +535,19 @@ export function RoomDesk({
               </div>
               <button
                 type="button"
-                disabled={!selectedFits || !title.trim() || !start || !setup || !cleanup}
+                disabled={
+                  !!(
+                    comparing &&
+                    comparison &&
+                    (Number(guests) > comparison.seats ||
+                      !available.some((r) => String(r.id) === room))
+                  ) ||
+                  !selectedFits ||
+                  !title.trim() ||
+                  !start ||
+                  !setup ||
+                  !cleanup
+                }
                 onClick={() => void send('preview')}
               >
                 Check this time
@@ -509,6 +628,21 @@ export function RoomDesk({
                         {b.kind} · {b.guests} people
                       </div>
                       {clock(b.booked_from)} – {clock(b.booked_until)}
+                      {!context && !b.source_id && Date.parse(b.booked_from) > Date.now() && (
+                        <RoomChanges
+                          key={b.id + '-' + b.booked_from}
+                          id={b.id}
+                          series={!!b.series_id}
+                          site={schedule.site}
+                          owner={schedule.owner}
+                          done={(n) => {
+                            invalidate()
+                            set(undefined)
+                            compare(undefined)
+                            say('Updated ' + n + ' room dates. Reload to review the calendar.')
+                          }}
+                        />
+                      )}
                       {!context && Date.parse(b.booked_until) > Date.now() && (
                         <div>
                           {cancel === b.id ? (
