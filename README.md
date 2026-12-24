@@ -165,3 +165,7 @@ See [The lesson and the room](docs/guardian-phase-forty-five.md) for provider an
 ## Phase 46 · A practice day
 
 [Try the demo facility and review older uploads](docs/guardian-phase-forty-six.md). Rehearse a room and provider conflict without sending a booking. In My Nimue, follow Inspect files to review missing credits and confirmed imports.
+
+## Phase 47 · Saved rehearsals and owner review
+
+[Practice day and ownership guide](docs/guardian-phase-forty-seven.md) covers private saves, stale edits, setup and owner-selected review requests. Apply scripts/guardian-practice.sql before deployment.

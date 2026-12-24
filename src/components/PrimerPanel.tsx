@@ -89,7 +89,14 @@ type Props = {
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
-  const request = roomRequest(question)
+  if (/^(?:help me )?review (?:my )?(?:file ownership|older uploads|missing credits)[.!?]?$/i.test(question.trim())) {
+ if(origin!==''&&!/^https:\/\/(?:[a-z0-9-]+\.)?spacesangels\.com$/i.test(origin))return null
+ return <section aria-label="Leo file review"><h3>Review file ownership</h3>
+ <p>Open Inspect files on {origin?new URL(origin).hostname:'this portal'}. Compare the date and channel with your original. For a private preview, use Journeys &amp; verified videos → Check older uploads on your sync portal.</p>
+ <p>Select only your own files and authorize a review of those IDs. Keep disputed files separate. I cannot grant ownership or move files from chat.</p>
+ <a href={origin+'/dashboard/my-nimue#my-files'} target="_blank" rel="noopener noreferrer">Inspect files ↗</a></section>
+ }
+ const request = roomRequest(question)
   const plan = request ? 'Space' : planningIntent(question)
   if (plan) return <BookingPlan key={JSON.stringify([origin, space, channel, question])} initial={plan} request={request} context={props} />
   if (merchantIntent(question))
