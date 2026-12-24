@@ -93,7 +93,7 @@ export function PrimerCard(props: Props) {
  if(origin!==''&&!/^https:\/\/(?:[a-z0-9-]+\.)?spacesangels\.com$/i.test(origin))return null
  return <section aria-label="Leo file review"><h3>Review file ownership</h3>
  <p>Open Inspect files on {origin?new URL(origin).hostname:'this portal'}. Compare the date and channel with your original. For a private preview, use Journeys &amp; verified videos → Check older uploads on your sync portal.</p>
- <p>Select only your own files and authorize a review of those IDs. Keep disputed files separate. I cannot grant ownership or move files from chat.</p>
+ <p>Select your own files, authorize review and submit to the portal queue. Open review history for findings. Keep disputed files separate. I cannot grant ownership or move files from chat.</p>
  <a href={origin+'/dashboard/my-nimue#my-files'} target="_blank" rel="noopener noreferrer">Inspect files ↗</a></section>
  }
  const request = roomRequest(question)

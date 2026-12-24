@@ -2263,6 +2263,9 @@ export default buildConfig({
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──
     {
+      path: '/credit-review', method:'post', handler:async req => (await import('./services/creditReview')).creditReview(req),
+    },
+    {
       path: '/practice-day', method:'post', handler:async req => (await import('./services/practiceDay')).practiceDay(req),
     },
     {

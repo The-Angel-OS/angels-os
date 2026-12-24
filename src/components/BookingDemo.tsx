@@ -16,7 +16,14 @@ const initial = {
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 const clock = (n: number) =>
   String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
-type Appointment = { start: number; end: number; from: number; until: number; guests: string }
+type Appointment = {
+  week?: number
+  start: number
+  end: number
+  from: number
+  until: number
+  guests: string
+}
 export function BookingDemo({
   origin = '',
   token,
@@ -31,6 +38,9 @@ export function BookingDemo({
 
   const [fields, set] = useState(initial)
   const [bookings, save] = useState<Appointment[]>([])
+  const [week, pickWeek] = useState(1)
+  const [repeat, times] = useState(1)
+  const [customer, view] = useState(false)
   const [moving, move] = useState<number>()
   const [preview, review] = useState(false)
   const [notice, say] = useState('')
@@ -40,25 +50,32 @@ export function BookingDemo({
     from = at - Number(buffer),
     until = end + Number(buffer)
   const others = bookings.filter((_, i) => i !== moving)
+  const weeks = Array.from({ length: repeat }, (_, i) => week + i)
+  const occupied = others.filter((b) => weeks.includes(b.week ?? 1))
+  const clash = occupied.find((b) => from < b.until && until > b.from)
   const problem =
-    !room.trim() ||
-    !provider.trim() ||
-    !opens ||
-    !closes ||
-    !start ||
-    minutes(opens) >= minutes(closes)
-      ? 'Enter a room, provider and valid hours.'
-      : !/^[1-9]\d{0,3}$/.test(capacity) || !fits(Number(capacity), guests)
-        ? 'Check the room capacity and guest count.'
-        : !/^[1-9]\d{0,2}$/.test(duration) || !/^\d{1,3}$/.test(buffer)
-          ? 'Check duration and setup minutes.'
-          : from < minutes(opens) || until > minutes(closes)
-            ? 'Allow time for setup and cleanup within facility hours.'
-            : others.some((b) => at < b.end && end > b.start)
-              ? 'Provider already booked.'
-              : others.some((b) => from < b.until && until > b.from)
-                ? 'Room busy during setup or cleanup.'
-                : ''
+    others.length + repeat > 96
+      ? 'Maximum 96 practice visits.'
+      : week + repeat > 13
+        ? 'Choose weeks within the 12-week rehearsal.'
+        : !room.trim() ||
+            !provider.trim() ||
+            !opens ||
+            !closes ||
+            !start ||
+            minutes(opens) >= minutes(closes)
+          ? 'Enter a room, provider and valid hours.'
+          : !/^[1-9]\d{0,3}$/.test(capacity) || !fits(Number(capacity), guests)
+            ? 'Check the room capacity and guest count.'
+            : !/^[1-9]\d{0,2}$/.test(duration) || !/^\d{1,3}$/.test(buffer)
+              ? 'Check duration and setup minutes.'
+              : from < minutes(opens) || until > minutes(closes)
+                ? 'Allow time for setup and cleanup within facility hours.'
+                : occupied.some((b) => at < b.end && end > b.start)
+                  ? 'Provider already booked.'
+                  : occupied.some((b) => from < b.until && until > b.from)
+                    ? 'Room busy during setup or cleanup.'
+                    : ''
   async function transfer(action: 'load' | 'save' | 'remove') {
     if (busy) return
     const jwt = token?.()
@@ -109,6 +126,9 @@ export function BookingDemo({
           tell('No saved practice day here.')
           return
         }
+        pickWeek(1)
+        times(1)
+        view(false)
         set(result.snapshot.fields)
         save(result.snapshot.bookings)
         move(undefined)
@@ -146,7 +166,7 @@ export function BookingDemo({
   }
   return (
     <section aria-label="Booking rehearsal">
-      <h3>Demo facility · one practice day</h3>
+      <h3>Demo facility · 12 practice weeks</h3>
       <p>
         No calendar updates, messages or charges. Leaving clears local changes. Use fictional names.
         Save only if you want a private copy on this portal.
@@ -180,25 +200,83 @@ export function BookingDemo({
           )}
           <div aria-live="polite">{busy ? 'Working…' : report}</div>
         </details>
-        <fieldset disabled={bookings.length > 0}>
-          <legend>Facility and provider hours</legend>
-          <div className="facility-fields">
-            {field('room', 'Room name', 'text')}
-            {field('capacity', 'Seats')}
-            {field('provider', 'Provider name', 'text')}
-            {field('opens', 'Opens', 'time')}
-            {field('closes', 'Closes', 'time')}
-          </div>
-        </fieldset>
+        <button
+          type="button"
+          aria-pressed={customer}
+          onClick={() => {
+            view(!customer)
+            review(false)
+            say('')
+            move(undefined)
+            times(1)
+          }}
+        >
+          {customer ? 'Return to organizer' : 'Try as customer'}
+        </button>
+        {customer ? (
+          <p>
+            Practice visit with {provider} at {room} · {opens}–{closes}. Choose your time and review
+            each week. No payment or notification.
+          </p>
+        ) : (
+          <fieldset disabled={bookings.length > 0}>
+            <legend>Facility and provider hours</legend>
+            <div className="facility-fields">
+              {field('room', 'Room name', 'text')}
+              {field('capacity', 'Seats')}
+              {field('provider', 'Provider name', 'text')}
+              {field('opens', 'Opens', 'time')}
+              {field('closes', 'Closes', 'time')}
+            </div>
+          </fieldset>
+        )}
+        <div className="facility-fields">
+          <label>
+            First week
+            <select
+              value={week}
+              onChange={(e) => {
+                pickWeek(Number(e.target.value))
+                review(false)
+                say('')
+              }}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  Week {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Weekly visits
+            <select
+              value={repeat}
+              disabled={moving !== undefined}
+              onChange={(e) => {
+                times(Number(e.target.value))
+                review(false)
+                say('')
+              }}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <h4>{moving === undefined ? 'New appointment' : 'Move appointment'}</h4>
         <div className="facility-fields">
           {field('start', 'Starts', 'time')}
           {field('guests', 'Guests')}
-          {field('duration', 'Duration (min)')}
-          {field('buffer', 'Setup and cleanup (min each)')}
+          {!customer && field('duration', 'Duration (min)')}
+          {!customer && field('buffer', 'Setup and cleanup (min each)')}
         </div>
         <div role="status">
-          {notice}{' '}
+          {notice} {clash && 'Week ' + (clash.week ?? 1) + ' · '}
+          {preview && 'Weeks ' + weeks.join(', ') + ' · '}
           {problem ||
             (preview
               ? provider +
@@ -229,16 +307,30 @@ export function BookingDemo({
               return
             }
             save(
-              [...others, { start: at, end, from, until, guests }].sort(
-                (a, b) => a.start - b.start,
-              ),
+              [
+                ...others,
+                ...weeks.map((week) => ({ week, start: at, end, from, until, guests })),
+              ].sort((a, b) => (a.week ?? 1) - (b.week ?? 1) || a.start - b.start),
             )
-            say(moving === undefined ? 'Demo appointment saved.' : 'Demo appointment moved.')
+            say(
+              customer
+                ? 'Practice confirmation · ' + room + ' · ' + start + ' · weeks ' + weeks.join(', ')
+                : moving === undefined
+                  ? 'Demo appointment saved.'
+                  : 'Demo appointment moved.',
+            )
+            times(1)
             move(undefined)
             review(false)
           }}
         >
-          {preview ? 'Confirm demo appointment' : 'Check demo availability'}
+          {customer
+            ? preview
+              ? 'Confirm practice visit'
+              : 'Review practice visits'
+            : preview
+              ? 'Confirm demo appointment'
+              : 'Check demo availability'}
         </button>
         <button
           type="button"
@@ -246,6 +338,9 @@ export function BookingDemo({
             save([])
             move(undefined)
             review(false)
+            pickWeek(1)
+            times(1)
+            view(false)
             set(initial)
             say('Demo reset.')
           }}
@@ -253,9 +348,9 @@ export function BookingDemo({
           Reset demo
         </button>
         {bookings.map((b, i) => (
-          <article key={b.start}>
-            {provider} · {clock(b.start)}–{clock(b.end)} · {room} · {b.guests} guests · room held{' '}
-            {clock(b.from)}–{clock(b.until)}
+          <article key={(b.week ?? 1) + '-' + b.start}>
+            Week {b.week ?? 1} ·{provider} · {clock(b.start)}–{clock(b.end)} · {room} · {b.guests}{' '}
+            guests · room held {clock(b.from)}–{clock(b.until)}
             <div>
               <button
                 type="button"
@@ -267,12 +362,14 @@ export function BookingDemo({
                     duration: String(b.end - b.start),
                     buffer: String(b.start - b.from),
                   })
+                  pickWeek(b.week ?? 1)
+                  times(1)
                   move(i)
                   review(false)
                   say('')
                 }}
               >
-                Move demo booking
+                {customer ? 'Reschedule practice visit' : 'Move demo booking'}
               </button>
               <button
                 type="button"
@@ -283,7 +380,7 @@ export function BookingDemo({
                   say('Room and provider released.')
                 }}
               >
-                Release demo booking
+                {customer ? 'Cancel practice visit' : 'Release demo booking'}
               </button>
             </div>
           </article>

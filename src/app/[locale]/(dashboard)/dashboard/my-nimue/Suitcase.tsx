@@ -1,4 +1,5 @@
 'use client'
+import { SubmitReview } from '@/components/CreditDesk'
 import { useState } from 'react'
 type Item = {
   restored?: boolean
@@ -136,9 +137,14 @@ export function Suitcase({ site, space, items }: { site: number; space: number; 
               >
                 Download review request
               </button>
+              <SubmitReview
+                key={selection.join(',') + String(consent)}
+                consent={consent}
+                files={chosen.map((i) => i.mediaId)}
+              />
               <p>
-                Share this request privately with your administrator. Nothing is sent or reassigned
-                automatically.
+                Download for offline review or submit directly from this portal. No creator credit
+                changes automatically.
               </p>
             </div>
           )}
