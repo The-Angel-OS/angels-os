@@ -161,3 +161,7 @@ See [Provider hours and weekly rooms](docs/guardian-phase-forty-four.md).
 ## Phase 45 · Coordinated planning
 
 See [The lesson and the room](docs/guardian-phase-forty-five.md) for provider and room matching, series changes and deployment.
+
+## Phase 46 · A practice day
+
+[Try the demo facility and review older uploads](docs/guardian-phase-forty-six.md). Rehearse a room and provider conflict without sending a booking. In My Nimue, follow Inspect files to review missing credits and confirmed imports.

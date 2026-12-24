@@ -618,7 +618,7 @@ export default function LearnPage({
               <LearningStep
                 number={4}
                 title="Open your calendar"
-                description="Manage provider hours and shared rooms. Browse the week, link a confirmed appointment or an event with an attendance limit, then preview setup and cleanup. Check other openings if the room is busy. In private chat, try “Plan a room for 80 people tomorrow at 6 pm for 90 minutes”. Review local time, choose the smallest fit, then check availability. For a standalone room, preview up to 12 weekly dates together. Try “Plan a service” and Compare rooms. Confirm the provider separately. Use Room blocks this week to move or release one or more weekly dates. Confirm separately from event registration."
+                description="Manage provider hours and shared rooms. Browse the week, link a confirmed appointment or an event with an attendance limit, then preview setup and cleanup. Check other openings if the room is busy. In private chat, try “Plan a room for 80 people tomorrow at 6 pm for 90 minutes”. Review local time, choose the smallest fit, then check availability. For a standalone room, preview up to 12 weekly dates together. Try “Plan a service” and Compare rooms. Confirm the provider separately. Try demo facility to rehearse a booking, conflict, move and release on a practice day. Leaving clears the demo. Use Room blocks this week to move or release one or more weekly dates. Confirm separately from event registration."
                 href="/dashboard/admin/bookings"
                 color={LCARS.amber}
                 icon={<Compass className="w-4 h-4" />}
