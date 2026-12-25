@@ -73,7 +73,7 @@ describe('findOrCreateDM — slug generation', () => {
     expect(payload.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          and: expect.arrayContaining([{ slug: { equals: 'dm-42-leo' } }]),
+          and: expect.arrayContaining([{ slug: { equals: 'dm-42-leo' } }, { tenant: { equals: 1 } }]),
         }),
       }),
     )
@@ -167,13 +167,23 @@ describe('findOrCreateDM — existing channel', () => {
 describe('mergeDmChannelGroup', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
+  it.each([true, false])('preserves separate private Leo threads when apply is %s', async (apply) => {
+    const payload = makePayload({ messageCounts: { a: 5, b: 1 } })
+    const group = [1, 2].map(space => ({
+      id: space === 1 ? 'a' : 'b', slug: 'dm-1-leo', space, members: [1], createdAt: '2026-01-01',
+    }))
+    expect(await mergeDmChannelGroup(payload, group, apply)).toBeNull()
+    expect(payload.update).not.toHaveBeenCalled()
+    expect(payload.delete).not.toHaveBeenCalled()
+  })
+
   it('ties break to the oldest channel', async () => {
     const payload = makePayload({ messageCounts: {} })
     const report = await mergeDmChannelGroup(
       payload,
       [
-        { id: 'newer', slug: 'dm-9-leo', space: 2, members: [9], createdAt: '2026-06-01' },
-        { id: 'older', slug: 'dm-9-leo', space: 1, members: [9], createdAt: '2026-01-01' },
+        { id: 'newer', slug: 'dm-8-9', space: 2, members: [8, 9], createdAt: '2026-06-01' },
+        { id: 'older', slug: 'dm-8-9', space: 1, members: [8, 9], createdAt: '2026-01-01' },
       ],
       true,
     )
@@ -188,8 +198,8 @@ describe('mergeDmChannelGroup', () => {
     const report = await mergeDmChannelGroup(
       payload,
       [
-        { id: 'a', slug: 'dm-1-leo', space: 1, members: [1], createdAt: '2026-01-01' },
-        { id: 'b', slug: 'dm-1-leo', space: 2, members: [1], createdAt: '2026-02-01' },
+        { id: 'a', slug: 'dm-1-2', space: 1, members: [1, 2], createdAt: '2026-01-01' },
+        { id: 'b', slug: 'dm-1-2', space: 2, members: [1, 2], createdAt: '2026-02-01' },
       ],
       false,
     )
