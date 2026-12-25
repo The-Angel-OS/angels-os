@@ -74,6 +74,18 @@ it('fails closed without sandbox credentials and validates a simulated sandbox p
         return Response.json({
           location: { id: 'demo', status: 'ACTIVE', capabilities: ['CREDIT_CARD_PROCESSING'] },
         })
+      if (String(url).endsWith('/payments/pay'))
+        return Response.json({
+          payment: {
+            id: 'pay',
+            location_id: 'demo',
+            reference_id: 'guardian-34',
+            status: 'COMPLETED',
+            amount_money: money,
+            refunded_money: money,
+            refund_ids: ['ref'],
+          },
+        })
       if (String(url).endsWith('/payments')) {
         expect(body.source_id).toBe('cnon:card-nonce-ok')
         return Response.json({ payment: { ...body, id: 'pay', status: 'COMPLETED' } })
@@ -89,7 +101,7 @@ it('fails closed without sandbox credentials and validates a simulated sandbox p
     ).toBe(false)
     expect(urls).toHaveLength(0)
     expect((await sandboxCycle('guardian-34', env)).providerVerified).toBe(true)
-    expect(urls).toHaveLength(4)
+    expect(urls).toHaveLength(5)
     expect(urls.every((url) => new URL(url).hostname === 'connect.squareupsandbox.com')).toBe(true)
   } finally {
     globalThis.fetch = original

@@ -70,9 +70,46 @@ export async function sandboxCycle(
     verified.amount_money?.currency !== 'USD'
   )
     throw Error('Sandbox refund mismatch')
+  if (verified.status === 'COMPLETED') {
+    const settled = (await request('payments/' + encodeURIComponent(payment.id))).payment
+    if (!matchesRefund(settled, payment.id, location_id, key, cents, refund.id))
+      throw Error('Sandbox refund not yet reconciled. Retry with the same run ID.')
+  }
   return {
     status: 'Sandbox refund ' + verified.status,
     providerVerified: verified.status === 'COMPLETED',
     fixtures: checks.length,
   }
+}
+
+export function matchesRefund(
+  record:
+    | {
+        id?: string
+        location_id?: string
+        reference_id?: string
+        status?: string
+        amount_money?: { amount?: number; currency?: string }
+        refunded_money?: { amount?: number; currency?: string }
+        refund_ids?: string[]
+      }
+    | undefined,
+  id: string,
+  location: string,
+  key: string,
+  cents: number,
+  refundId: string,
+) {
+  return (
+    record?.id === id &&
+    record.location_id === location &&
+    record.reference_id === key &&
+    record.status === 'COMPLETED' &&
+    record.amount_money?.currency === 'USD' &&
+    record.amount_money.amount === cents &&
+    record.refunded_money?.currency === 'USD' &&
+    record.refunded_money.amount === cents &&
+    Array.isArray(record.refund_ids) &&
+    record.refund_ids.includes(refundId)
+  )
 }

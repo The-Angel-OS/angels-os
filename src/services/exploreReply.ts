@@ -8,6 +8,8 @@ export function exploreIntent(input: string) {
     .toLowerCase()
     .replace(/[?!.]+$/, '')
     .replace(/^(?:leo[ ,]+)?(?:please )?/, '')
+  if (/^(?:(?:show|give|read)(?: me)? )?(?:my )?(?:guardian |daily )?briefing$/.test(s))
+    return 'brief'
   if (/^(?:(?:show|list|open)(?: me)? )?(?:my )?(?:saved stories|favorites|favourites)$/.test(s))
     return 'saved'
   if (
@@ -32,6 +34,128 @@ export async function exploreReply(
   const { tenantId, slug } = actor
   const crew = tenantId === 5 && slug === 'clearwater-cruisin'
   if (mode === 'walk' && !crew) return 'The field walk is available in Clearwater Cruisin.'
+  const query = async (extra: Where[], limit: number) =>
+    (
+      await payload.find({
+        collection: 'posts',
+        overrideAccess: false,
+        depth: 0,
+        limit,
+        sort: '-publishedOn',
+        req: { headers: new Headers({ 'x-tenant-id': slug }) },
+        select: { title: true, slug: true },
+        where: {
+          and: [
+            { tenant: { equals: tenantId } },
+            { _status: { equals: 'published' } },
+            { access: { equals: 'public' } },
+            { publishedOn: { less_than_equal: new Date().toISOString() } },
+            ...extra,
+          ],
+        },
+      })
+    ).docs.filter((p) => p.slug && /^[a-z0-9-]+$/i.test(p.slug))
+  if (mode === 'brief') {
+    const names = [
+      'portal-stories-v1-' + tenantId,
+      'portal-interest-v1-' + tenantId,
+      'portal-watch-v1-' + tenantId,
+      ...(crew ? ['clearwater-walk-v1'] : []),
+    ]
+    const result = await pool(payload).query(
+      "SELECT p.key,p.value FROM payload_preferences p JOIN payload_preferences_rels r ON r.parent_id=p.id AND r.path='user' WHERE r.users_id=$1 AND p.key=ANY($2::text[])",
+      [user, names],
+    )
+    const prefs = new Map<string, any>()
+    for (const r of result.rows) {
+      if (!names.includes(r.key) || prefs.has(r.key)) throw Error()
+      prefs.set(r.key, r.value)
+    }
+    const list = prefs.get(names[0]) ?? []
+    if (
+      !Array.isArray(list) ||
+      list.length > 30 ||
+      !list.every((id) => Number.isSafeInteger(id) && id > 0)
+    )
+      throw Error()
+    const interest = prefs.get(names[1])?.topic
+    const topic =
+      typeof interest === 'string' &&
+      [
+        'Reddick',
+        'Ocala',
+        'Clearwater',
+        'Safety Harbor',
+        'Flemington',
+        'I-75',
+        'Dogs',
+        'Nature',
+        'Music',
+        'History',
+        'Technology',
+      ].includes(interest)
+        ? interest
+        : ''
+    const v = prefs.get(names[2])
+    const watch =
+      v &&
+      Number.isSafeInteger(v.post) &&
+      v.post > 0 &&
+      Number.isSafeInteger(v.seconds) &&
+      v.seconds > 0 &&
+      v.seconds <= 604800 &&
+      typeof v.video === 'string' &&
+      /^[a-zA-Z0-9_-]{11}$/.test(v.video)
+        ? v
+        : null
+    const ids = [...new Set<number>(watch ? [...list, watch.post] : list)]
+    const posts = ids.length ? await query([{ id: { in: ids } }], 31) : []
+    const latest = list.map((id) => posts.find((p) => p.id === id)).find(Boolean)
+    const lines = ['Your Guardian briefing']
+    const link = (p: { title: string; slug?: string | null }, time = 0) =>
+      '[' +
+      p.title.replace(/[\[\]\\<>*_~\x00-\x1F]/g, ' ').slice(0, 120) +
+      '](/posts/' +
+      p.slug +
+      (time ? '?t=' + time : '') +
+      ')'
+    if (watch) {
+      const post = posts.find((p) => p.id === watch.post)
+      if (post)
+        lines.push(
+          'Resume at ' +
+            Math.floor(watch.seconds / 60) +
+            ':' +
+            String(watch.seconds % 60).padStart(2, '0') +
+            ' · ' +
+            link(post, watch.seconds),
+        )
+    }
+    lines.push(
+      latest
+        ? 'Latest favorite · ' + link(latest)
+        : 'Save a public story to personalize this list.',
+    )
+    if (crew) {
+      const n = prefs.get('clearwater-walk-v1')?.completed ?? 0
+      if (Number.isInteger(n) && n >= 0 && n <= 3)
+        lines.push(
+          'Field walk · ' +
+            n +
+            ' / 3 · ' +
+            ['Street storyteller', 'Ten quiet seconds', 'Director’s cut', 'Complete'][n],
+        )
+    }
+    const term = topic || (crew ? drivePlace(null, latest?.title || '') : '')
+    const extra: Where[] = []
+    if (term) extra.push({ title: { like: term } })
+    if (ids.length) extra.push({ id: { not_in: ids } })
+    const next = (await query(extra, 1))[0]
+    if (next) lines.push((term ? 'More about ' + term : 'Recent story') + ' · ' + link(next))
+    else if (term) lines.push('No new matches for ' + term + ' yet.')
+    return lines.join('\n\n')
+  }
+
   const key = mode === 'walk' ? 'clearwater-walk-v1' : 'portal-stories-v1-' + tenantId
   const prefs = await pool(payload).query(
     "SELECT p.value FROM payload_preferences p JOIN payload_preferences_rels r ON r.parent_id=p.id AND r.path='user' WHERE r.users_id=$1 AND p.key=$2 LIMIT 2",
@@ -62,27 +186,6 @@ export async function exploreReply(
     !ids.every((id) => Number.isSafeInteger(id) && id > 0)
   )
     throw Error()
-  const query = async (extra: Where[], limit: number) =>
-    (
-      await payload.find({
-        collection: 'posts',
-        overrideAccess: false,
-        depth: 0,
-        limit,
-        sort: '-publishedOn',
-        req: { headers: new Headers({ 'x-tenant-id': slug }) },
-        select: { title: true, slug: true },
-        where: {
-          and: [
-            { tenant: { equals: tenantId } },
-            { _status: { equals: 'published' } },
-            { access: { equals: 'public' } },
-            { publishedOn: { less_than_equal: new Date().toISOString() } },
-            ...extra,
-          ],
-        },
-      })
-    ).docs.filter((p) => p.slug && /^[a-z0-9-]+$/i.test(p.slug))
   const saved = ids.length
     ? (await query([{ id: { in: ids } }], 30)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
     : []

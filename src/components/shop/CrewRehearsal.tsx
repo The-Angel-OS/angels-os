@@ -27,7 +27,7 @@ export function CrewRehearsal({ design, sizes }: { design: string; sizes: readon
         review(undefined)
         report(
           data.verified
-            ? 'Square sandbox payment and full refund verified.'
+            ? 'Square sandbox payment and full refund verified. Payment record reconciled.'
             : 'Sandbox refund unverified. Check Square before retrying.',
         )
       } else {

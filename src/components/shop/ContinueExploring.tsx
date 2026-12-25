@@ -1,4 +1,5 @@
 'use client'
+import { Briefing } from './WatchMemory'
 import React, { useEffect, useRef, useState } from 'react'
 type Story = { id: number; slug: string; title: string }
 type Requester = (path: string, init?: RequestInit) => Promise<Response>
@@ -21,17 +22,19 @@ export function ContinueExploring({
   const [message, say] = useState('')
   const task = useRef<AbortController | null>(null)
   const first = rows[0]
+  const [interest, pick] = useState('')
   const place =
-    walk && first
+    interest ||
+    (walk && first
       ? ['Reddick', 'Ocala', 'Clearwater', 'Safety Harbor', 'Flemington', 'I-75'].find((p) =>
           first.title.toLowerCase().includes(p.toLowerCase()),
         )
-      : undefined
+      : undefined)
   useEffect(() => {
     set(undefined)
     say('')
     return () => task.current?.abort()
-  }, [rows, tenant])
+  }, [rows, tenant, interest])
   async function more() {
     task.current?.abort()
     const controller = new AbortController()
@@ -74,6 +77,7 @@ export function ContinueExploring({
       style={{ marginBlock: 12, border: '1px solid #64748b', borderRadius: 12, padding: 16 }}
     >
       <h3 style={{ fontWeight: 700 }}>Continue exploring</h3>
+      <Briefing tenant={tenant} request={request} href={href} pick={pick} />
       {first ? (
         <p>
           Most recently saved ·{' '}
@@ -101,7 +105,11 @@ export function ContinueExploring({
         style={{ paddingBlock: 10, textDecoration: 'underline' }}
         onClick={more}
       >
-        {place ? 'More drives around ' + place : 'Find recent stories'}
+        {interest
+          ? 'More about ' + interest
+          : place
+            ? 'More drives around ' + place
+            : 'Find recent stories'}
       </button>
       <p role="status">{message}</p>
       {suggestions?.map((s) => (
