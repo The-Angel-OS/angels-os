@@ -1,4 +1,5 @@
 import {privateActor,isLeoThread,allowedPortalTool} from '@/services/leoBoundary'
+import {exploreIntent,exploreReply} from '@/services/exploreReply'
 import {guardTurn,personalContext} from '@/services/guardianTurn'
 import { leoTaskTier, leoGoogleModel } from '@/utilities/leoRouting'
 /**
@@ -1178,6 +1179,16 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   }
 
   if(actor && tenantId!==actor.tenantId)return Response.json({message:'Portal context changed.'},{status:403})
+  // Only the validated private DM can read account preferences. No model call or channel broadcast.
+  if(!isWizardMode&&!userImages.length&&exploreIntent(trimmedMsg)){
+    const text=await exploreReply(req.payload,actor,Number(req.user?.id),trimmedMsg)
+      .catch(()=>'I could not verify your portal list. Please try again.')||'Please reopen this portal.'
+    return new Response([
+      sseEvent('start',{conversationId:resolvedConversationId}),
+      sseEvent('delta',{text}),
+      sseEvent('done',{text,agentName:'Leo'})
+    ].join(''),{headers:{'Content-Type':'text/event-stream','Cache-Control':'private, no-store, no-transform'}})
+  }
   // Extract user context
   const user = req.user as unknown as Record<string, unknown> | undefined
   const userName = (user?.name as string) || undefined

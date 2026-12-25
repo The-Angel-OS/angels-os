@@ -22,7 +22,13 @@ export function rehearsal() {
         data: { object: { payment: { ...paid, amount_money: { amount, currency: 'USD' } } } },
       }),
     )
-  const shipment = (type: string, id = 'cart-test') =>
+  const shipment = (
+    type: string,
+    id = 'cart-test',
+    shop = 42,
+    sku = 'TEST-M',
+    tracking = 'TRACK-1',
+  ) =>
     parsePrintifyWebhookEvent(
       JSON.stringify({
         type: 'order:' + type,
@@ -30,9 +36,9 @@ export function rehearsal() {
           id: 'supplier-test',
           data: {
             external_id: id,
-            shop_id: 42,
-            skus: ['TEST-M'],
-            carrier: { tracking_number: 'TRACK-1' },
+            shop_id: shop,
+            skus: [sku],
+            carrier: { tracking_number: tracking },
           },
         },
       }),
@@ -130,6 +136,29 @@ export function rehearsal() {
   check(
     'Refund once and restore stock',
     b.state.balance === 0 && b.state.stock === 1 && b.state.status === 'refunded',
+  )
+  const c = ledger()
+  c.send(shipment('shipment:created'))
+  check('Ignore shipment before payment', c.state.status === 'waiting' && !c.state.track)
+  c.receive(payment(2500, 'handoff'))
+  c.send(shipment('shipment:created', 'cart-test', 99))
+  c.send(shipment('shipment:created', 'cart-test', 42, 'TEST-XL'))
+  c.send(shipment('shipment:created', 'cart-test', 42, 'TEST-M', ''))
+  c.send(shipment('delivered'))
+  check(
+    'Reject wrong shop, size, missing tracking and premature delivery',
+    c.state.status === 'paid' && !c.state.track,
+  )
+  c.send(shipment('shipment:created'))
+  c.send(shipment('shipment:created', 'cart-test', 42, 'TEST-M', 'TRACK-2'))
+  check(
+    'Preserve original tracking across retries',
+    c.state.status === 'shipped' && c.state.track === 'TRACK-1',
+  )
+  b.send(shipment('shipment:created'))
+  check(
+    'Ignore shipment after refund',
+    b.state.status === 'refunded' && !b.state.track && b.state.stock === 1,
   )
   return results
 }

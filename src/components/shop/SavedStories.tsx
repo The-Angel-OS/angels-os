@@ -1,4 +1,5 @@
 'use client'
+import { ContinueExploring } from './ContinueExploring'
 import React, { useRef, useState, useEffect } from 'react'
 type Item = { id: number; title: string; slug: string }
 type Requester = (path: string, init?: RequestInit) => Promise<Response>
@@ -140,6 +141,14 @@ export function SavedStories({
       <p role="status">{status}</p>
       {rows && (
         <>
+          <ContinueExploring
+            rows={rows}
+            tenant={tenant}
+            walk={walk}
+            request={request}
+            href={href}
+            progress={progress}
+          />
           <p>Shared across your devices for this portal. Only story IDs are saved.</p>
           {walk && (
             <p>
@@ -152,7 +161,9 @@ export function SavedStories({
             const item = rows.find((p) => p.id === id)
             return (
               <div key={id}>
-                {item ? (
+                {item && item === rows[0] ? (
+                  'Most recent'
+                ) : item ? (
                   <a style={{ textDecoration: 'underline' }} href={href(item)}>
                     {item.title}
                   </a>
