@@ -59,3 +59,16 @@ describe('parseSpacesDeepLink', () => {
     expect(parseSpacesDeepLink(undefined)).toBeNull()
   })
 })
+
+import { matchesDestination } from '@/components/ChatControl/deepLink'
+import { test as verify, expect as check } from 'vitest'
+verify('withholds a deep-linked composer until the matching room or DM resolves',()=>{
+ const leo={id:'79',slug:'dm-3-leo'}
+ for(const token of ['79','dm-3-leo']){
+  check(matchesDestination(token)).toBe(false)
+  check(matchesDestination(token,{id:'17',slug:'general'})).toBe(false)
+  check(matchesDestination(token,{id:'917',slug:'photos'})).toBe(false)
+  check(matchesDestination(token,leo)).toBe(true)
+ }
+ check(matchesDestination(null)).toBe(true)
+})

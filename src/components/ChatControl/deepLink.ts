@@ -18,3 +18,9 @@ export function parseSpacesDeepLink(
   if (!m) return null
   return { spaceId: m[1], channelToken: m[2] ? decodeURIComponent(m[2]) : null }
 }
+
+// During server rendering there is no window. Use the decoded route prop so the
+// very first markup also withholds the composer until the requested room exists.
+export function matchesDestination(token:string|null,channel?:{id:string;slug:string}){
+  return !token || !!channel && (token===String(channel.id)||token===channel.slug)
+}
