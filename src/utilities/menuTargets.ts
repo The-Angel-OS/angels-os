@@ -17,6 +17,16 @@ export async function menuTargets(
   tenant: number,
   keys?: string[],
 ): Promise<Shortcut[]> {
+  // Public Posts access resolves the portal by slug, even for local Payload calls.
+  if (!Number.isSafeInteger(tenant) || tenant < 1) return []
+  const site = await payload.findByID({
+    collection: 'tenants',
+    id: tenant,
+    depth: 0,
+    select: { slug: true },
+  })
+  if (typeof site?.slug !== 'string' || !site.slug) return []
+  const slug = site.slug
   const groups = await Promise.all(
     (['posts', 'events', 'products'] as const).map(async (collection) => {
       const ids = keys
@@ -28,6 +38,7 @@ export async function menuTargets(
         depth: 0,
         limit: keys ? 12 : 50,
         sort: '-updatedAt',
+        req: { headers: new Headers({ 'x-tenant-id': slug }) },
         overrideAccess: false,
         where: {
           and: [
@@ -41,7 +52,7 @@ export async function menuTargets(
         select: { title: true, slug: true },
       })
       return result.docs.flatMap((d) =>
-        d.slug && d.title && /^[\w-]+$/.test(d.slug)
+        typeof d.slug === 'string' && typeof d.title === 'string' && d.title && /^[\w-]+$/.test(d.slug)
           ? [
               {
                 key: collection + ':' + d.id,

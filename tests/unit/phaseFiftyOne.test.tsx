@@ -40,11 +40,12 @@ it('resolves only requested published tenant records with public access', async 
         ? []
         : [{ id: collection === 'posts' ? 3 : 8, title: 'A', slug: 'a' }],
   }))
-  expect((await menuTargets({ find } as never, 5, keys)).map((x) => x.url)).toEqual([
+  expect((await menuTargets({ find, findByID: async () => ({ slug: 'clearwater-cruisin' }) } as never, 5, keys)).map((x) => x.url)).toEqual([
     '/posts/a',
     '/products/a',
   ])
   for (const [arg] of find.mock.calls) {
+    expect(arg.req.headers.get('x-tenant-id')).toBe('clearwater-cruisin')
     expect(arg.overrideAccess).toBe(false)
     expect(arg.where.and[0].tenant.equals).toBe(5)
   }
