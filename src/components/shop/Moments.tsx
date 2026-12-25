@@ -237,6 +237,12 @@ export function Shelf(p: Props & { href: (item: Story) => string; topic: string 
               ))}
             </select>
           </label>
+          <Project
+            key={JSON.stringify([p.tenant, data.owner, filter || target, data.items])}
+            {...p}
+            {...data}
+            target={filter || target}
+          />
           {data.items
             .filter((i) => !filter || i.collection === filter)
             .map((i, index) => {
@@ -279,5 +285,225 @@ export function Shelf(p: Props & { href: (item: Story) => string; topic: string 
         </>
       )}
     </section>
+  )
+}
+
+type Cut = { post: number; video: string; seconds: number; caption: string }
+type Draft = { title: string; shots: Cut[]; finished?: string }
+function shotKey(x: Point) {
+  return [x.post, x.video, x.seconds].join('/')
+}
+export function parseProject(value: unknown): Draft | undefined {
+  if (value == null) return
+  const d = value as Draft
+  const safe = (s: string, n: number) =>
+    typeof s === 'string' && s.trim() !== '' && s.length <= n && !/[\x00-\x1f]/.test(s)
+  if (
+    !safe(d.title, 80) ||
+    !Array.isArray(d.shots) ||
+    d.shots.length < 1 ||
+    d.shots.length > 40 ||
+    !d.shots.every(
+      (x) =>
+        x &&
+        valid(x.post) &&
+        typeof x.video === 'string' &&
+        /^[\w-]{11}$/.test(x.video) &&
+        Number.isSafeInteger(x.seconds) &&
+        x.seconds >= 0 &&
+        x.seconds <= 604800 &&
+        safe(x.caption, 120),
+    ) ||
+    new Set(d.shots.map(shotKey)).size !== d.shots.length ||
+    (d.finished !== undefined &&
+      (typeof d.finished !== 'string' ||
+        new Date(d.finished).toISOString() !== d.finished ||
+        new Set(d.shots.map((x) => x.post)).size < 2))
+  )
+    throw Error()
+  return d
+}
+function Project(p: Props & { owner: number; items: Entry[]; posts: Story[]; target: string }) {
+  const [d, set] = useState<Draft>(),
+    [saved, record] = useState<Draft>(),
+    [busy, lock] = useState(false),
+    [status, say] = useState('')
+  const source = p.items.filter(
+    (i) =>
+      i.collection.toLowerCase() === p.target.toLowerCase() &&
+      p.posts.some((s) => videoMatches(s, i)),
+  )
+  const available = (x: Cut) => source.some((m) => shotKey(x) === shotKey(m))
+  const unused = source.filter((m) => !d?.shots.some((x) => shotKey(x) === shotKey(m)))
+  const cut = (m: Entry): Cut => ({
+    post: m.post,
+    seconds: m.seconds,
+    video: m.video,
+    caption: m.name,
+  })
+  const key =
+    'portal-cut-v1-' +
+    p.tenant +
+    '-' +
+    Array.from(new TextEncoder().encode(p.target.toLowerCase()), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('')
+  const url = '/api/payload-preferences/' + key
+  const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const count = new Set(d?.shots.filter(available).map((x) => x.post)).size
+  const ready = d && d.shots.length > 0 && d.shots.every(available)
+  async function run(action: 'open' | 'save' | 'finish') {
+    lock(true)
+    say('')
+    try {
+      const me = await read(p)
+      if (me.owner !== p.owner || !equal(me.items, p.items)) throw Error()
+      const r = await p.request(url, { cache: 'no-store' })
+      if (!r.ok) throw Error()
+      const doc = await r.json()
+      if (
+        doc.value != null &&
+        (doc.key !== key || doc.user?.relationTo !== 'users' || Number(doc.user.value) !== p.owner)
+      )
+        throw Error()
+      const old = parseProject(doc.value)
+      if (action === 'open') {
+        record(old)
+        set(old ?? { title: p.target, shots: source.map(cut) })
+        return
+      }
+      if (
+        !d ||
+        !ready ||
+        !equal(old, saved) ||
+        (action === 'finish' && (count < 2 || !equal(d, old)))
+      )
+        throw Error()
+      const value = parseProject(
+        action === 'finish' ? { ...d, finished: new Date().toISOString() } : d,
+      )
+      const result = await p.request(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value }),
+      })
+      if (!result.ok || !equal((await result.json()).doc?.value, value)) throw Error()
+      record(value)
+      set(value)
+      say('Saved privately.')
+    } catch {
+      say('Could not verify this draft. Check captions and refresh collections before retrying.')
+    } finally {
+      lock(false)
+    }
+  }
+  if (!d)
+    return (
+      <div style={box}>
+        <button type="button" disabled={busy} onClick={() => run('open')}>
+          Edit video project · {p.target}
+        </button>
+        <p role="status">{status}</p>
+      </div>
+    )
+  function change(shots: Cut[], title = d!.title) {
+    set({ title, shots })
+    say('Unsaved edits')
+  }
+  return (
+    <fieldset disabled={busy} style={{ ...box, minWidth: 0 }}>
+      <legend>Private video project</legend>
+      <p>
+        {count < 2
+          ? '1 · Collect two different videos'
+          : !equal(d, saved)
+            ? '2 · Arrange and save'
+            : !d.finished
+              ? '3 · Review and finish'
+              : 'Finished ' + new Date(d.finished).toLocaleDateString()}
+      </p>
+      {saved?.finished && !d.finished && <p>Saving a revision reopens this quest.</p>}
+      <input
+        aria-label="Project title"
+        style={field}
+        value={d.title}
+        maxLength={80}
+        onChange={(e) => change(d.shots, e.target.value)}
+      />
+      {d.shots.map((x, i) => (
+        <div key={shotKey(x)} style={box}>
+          <p>
+            {i + 1} ·{' '}
+            {available(x)
+              ? stamp(x.seconds) + ' · ' + p.posts.find((s) => s.id === x.post)?.title
+              : 'Source unavailable. Remove to continue.'}
+          </p>
+          <input
+            aria-label={'Caption ' + (i + 1)}
+            style={field}
+            value={x.caption}
+            maxLength={120}
+            onChange={(e) =>
+              change(d.shots.map((s, j) => (i === j ? { ...s, caption: e.target.value } : s)))
+            }
+          />
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              disabled={!i}
+              onClick={() => {
+                const a = d.shots.slice()
+                a.splice(i, 1)
+                a.splice(i - 1, 0, x)
+                change(a)
+              }}
+            >
+              Move up
+            </button>
+            <button type="button" onClick={() => change(d.shots.filter((s) => s !== x))}>
+              Remove from draft
+            </button>
+          </div>
+        </div>
+      ))}
+      {unused.map((x) => (
+        <div key={shotKey(x)}>
+          <button type="button" onClick={() => change([...d.shots, cut(x)])}>
+            + {x.name}
+          </button>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        <button type="button" disabled={!ready || equal(d, saved)} onClick={() => run('save')}>
+          Save draft
+        </button>
+        <button
+          type="button"
+          disabled={!ready || !!d.finished || count < 2 || !equal(d, saved)}
+          onClick={() => run('finish')}
+        >
+          Finish quest
+        </button>
+      </div>
+      <p role="status">{status}</p>
+      {ready && equal(d, saved) && (
+        <label>
+          Post text · select to copy. Nothing publishes automatically.
+          <textarea
+            style={{ width: '100%' }}
+            aria-label="Post text"
+            readOnly
+            rows={6}
+            onFocus={(e) => e.target.select()}
+            value={[
+              d.title,
+              ...d.shots.map(
+                (x) => x.caption + '\nhttps://youtu.be/' + x.video + '?t=' + x.seconds,
+              ),
+            ].join('\n\n')}
+          />
+        </label>
+      )}
+    </fieldset>
   )
 }

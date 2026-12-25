@@ -166,6 +166,9 @@ export async function exploreReply(
       'portal-interest-v1-' + tenantId,
       'portal-watch-v1-' + tenantId,
       'portal-moments-v1-' + tenantId,
+      ...['Highlights', ...topics].map(
+        (t) => 'portal-cut-v1-' + tenantId + '-' + Buffer.from(t.toLowerCase()).toString('hex'),
+      ),
       ...(crew ? ['clearwater-walk-v1'] : []),
     ]
     const result = await pool(payload).query(
@@ -262,6 +265,44 @@ export async function exploreReply(
             ' Save named moments in “' +
             target +
             '”.'),
+    )
+    const project = prefs.get(
+      'portal-cut-v1-' + tenantId + '-' + Buffer.from(target.toLowerCase()).toString('hex'),
+    )
+    const shots: unknown[] = Array.isArray(project?.shots) ? project.shots : []
+    const projectPosts = new Set<number>()
+    const usable =
+      shots.length > 0 &&
+      shots.length <= 40 &&
+      shots.every((s: any) => {
+        if (
+          !s ||
+          !visible.some(
+            ({ m }) =>
+              m.collection.toLowerCase() === target.toLowerCase() &&
+              m.post === s.post &&
+              m.video === s.video &&
+              m.seconds === s.seconds,
+          )
+        )
+          return false
+        projectPosts.add(s.post)
+        return true
+      })
+    const finished = project?.finished
+    lines.push(
+      'Video project · ' +
+        target +
+        ' · ' +
+        (progress < 2
+          ? 'Step 1 of 3. Save moments in two videos.'
+          : !usable || projectPosts.size < 2
+            ? 'Step 2 of 3. Open collections, arrange two videos and save your draft.'
+            : typeof finished === 'string' &&
+                Number.isFinite(Date.parse(finished)) &&
+                new Date(finished).toISOString() === finished
+              ? 'Finished ' + finished.slice(0, 10) + ' · ' + shots.length + ' moments.'
+              : 'Step 3 of 3. Review the post text and choose Finish quest.'),
     )
     for (const { m, item } of visible.slice(0, 3)) {
       const label = m.name.replace(/[\[\]\\<>*_~\x00-\x1F]/g, ' ')

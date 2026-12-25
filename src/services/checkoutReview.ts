@@ -130,6 +130,9 @@ export async function compareRemote(payload: Payload, site: number) {
   )
   const remote = await readOrderRefs(account.apiToken, shop)
   const result = reconcileRefs(local.rows, remote.refs)
+  const linked = new Set(local.rows.map((row) => row.supplier))
+  const unlinked = new Set(remote.refs.filter((r) => r.id && !linked.has(r.id)).map((r) => r.id))
+    .size
   return (
     'Printify · ' +
     remote.refs.length +
@@ -141,6 +144,8 @@ export async function compareRemote(payload: Payload, site: number) {
     result.outside +
     ' outside returned orders · ' +
     result.conflicts +
-    ' cancellation conflicts. No changes.'
+    ' cancellation conflicts · ' +
+    unlinked +
+    ' supplier references without a local match in 90 days. No changes.'
   )
 }

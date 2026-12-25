@@ -119,7 +119,7 @@ export function MultiChannelChat({
   const spaces = hasProvider ? chatCtx!.spaces : fetchedSpaces
 
   // Chat — provider or direct hook
-  const directChat = useChat(activeSpaceId, channelSlug)
+  const directChat = useChat(hasProvider?undefined:activeSpaceId, channelSlug)
 
   const messages = hasProvider ? chatCtx!.messages : directChat.messages
   const channels = hasProvider ? chatCtx!.channels : directChat.channels
@@ -421,6 +421,7 @@ export function MultiChannelChat({
     // Hold off while a deep-linked channel id is still being resolved — otherwise
     // this writes the default channel's path and stomps the incoming link.
     if (deepLinkChannelId && !deepLinkResolved) return
+    if(!urlSynced.current && deepLinkChannelId?.startsWith('dm-') && activeChannelData.slug!==deepLinkChannelId)return
     const path = `/dashboard/spaces/${activeSpaceId}/${activeChannelData.id}`
     if (window.location.pathname === path) {
       urlSynced.current = true
@@ -542,6 +543,9 @@ export function MultiChannelChat({
     )
   }
 
+  // While a DM link resolves never render a remembered room or its composer.
+  if(deepLinkChannelId?.startsWith('dm-') && (!deepLinkResolved || (!urlSynced.current && activeChannel!==deepLinkChannelId)))
+    return <p role="status">Waiting for private conversation. <a href="/dashboard/spaces">Return to Spaces</a></p>
   return (
     <div className={`flex h-full min-h-[500px] flex-col md:flex-row overflow-hidden rounded-lg border border-border bg-background ${className}`}>
 
