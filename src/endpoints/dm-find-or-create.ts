@@ -39,6 +39,12 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
 
   const { targetUserId, tenantId: bodyTenantId } = body
   let tenantId = bodyTenantId ? String(bodyTenantId) : ''
+  if(targetUserId==='leo'){
+    const {portalActor}=await import('@/services/leoBoundary')
+    const actor=user.collection==='users'?await portalActor(payload,headers.get('host'),Number(user.id)).catch(()=>null):null
+    if(!actor || (tenantId && Number(tenantId)!==actor.tenantId))return Response.json({message:'Open Leo on the intended portal.'},{status:403})
+    tenantId=String(actor.tenantId)
+  }
   if (!tenantId) {
     try {
       const resolved = await resolveTenantFromHeaders()
@@ -88,6 +94,10 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
     const chSpace = (channel as any).space
     const actualSpaceId = chSpace != null && typeof chSpace === 'object' ? chSpace.id : chSpace
 
+    if(targetUserId==='leo'){
+      const {ownsLeoDM}=await import('@/services/merchantReview')
+      if(!await ownsLeoDM(payload,{tenantId:Number(tenantId),userId:Number(user.id),spaceId:Number(actualSpaceId),channelSlug:String(channel.slug)}))return Response.json({message:'Private channel unavailable.'},{status:403})
+    }
     return Response.json({
       channel: {
         id: String(channel.id),

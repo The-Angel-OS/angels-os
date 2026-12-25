@@ -2,6 +2,8 @@
 
 import React, { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
+import {moveBranch,branchPatches,type DropPosition} from '@/utilities/menuMove'
+import type {Shortcut} from '@/utilities/menuTargets'
 import {
   buildPageTree,
   flattenPageTree,
@@ -29,6 +31,7 @@ export interface RecentPostItem {
 }
 
 export interface MenuNavOverrides {
+  shortcuts?: string[]
   hidden: string[]
   pinned: string[]
   demoted?: string[]
@@ -38,6 +41,7 @@ export interface MenuNavOverrides {
 }
 
 interface Props {
+  targets?:Shortcut[]
   initialPages: PageTreeItem[]
   initialPosts: RecentPostItem[]
   initialOverrides: MenuNavOverrides
@@ -65,6 +69,7 @@ function slugifyClient(raw: string): string {
 }
 
 export function MenuEditorClient({
+  targets=[],
   initialPages,
   initialPosts,
   initialOverrides,
@@ -72,6 +77,9 @@ export function MenuEditorClient({
   prefix,
   siteName,
 }: Props) {
+  const [undo,setUndo]=useState<PageTreeItem[]>()
+  const [over,setOver]=useState('')
+  const [shortcut,pick]=useState('')
   const [pages, setPages] = useState<PageTreeItem[]>(initialPages)
   const [posts, setPosts] = useState<RecentPostItem[]>(initialPosts)
   const [sections, setSections] = useState<MenuSectionItem[]>(initialSections)
@@ -160,6 +168,10 @@ export function MenuEditorClient({
       }
     }
 
+    for(const key of overrides.shortcuts??[]){
+      const target=targets.find(x=>x.key===key)
+      if(target&&!seen.has(target.url))combined.push({url:target.url,label:target.label,kind:'section',link:{url:target.url}})
+    }
     const visible = applyNavOrder(
       combined.filter((i) => !hiddenSet.has(i.url)),
       overrides.order,
@@ -174,7 +186,7 @@ export function MenuEditorClient({
       forceOverflowUrls,
       demoteUrls,
     })
-  }, [pages, orderedSections, hiddenSet, pinnedSet, demotedSet, overrides.order, overrides.maxInline])
+  }, [pages, orderedSections, hiddenSet, pinnedSet, demotedSet, overrides.order, overrides.maxInline, overrides.shortcuts, targets])
 
   // Persist nav overrides
   const persistOverrides = useCallback(
@@ -221,6 +233,7 @@ export function MenuEditorClient({
       message: string,
     ) => {
       const snapshot = pages
+      setUndo(undefined)
       setPages(nextPages)
       setSaving(true)
       try {
@@ -235,6 +248,7 @@ export function MenuEditorClient({
           showToast('err', json?.message || `Update failed (HTTP ${res.status})`)
           return
         }
+        if(message==='Moved page')setUndo(snapshot)
         showToast('ok', message)
       } catch (err) {
         setPages(snapshot)
@@ -246,6 +260,17 @@ export function MenuEditorClient({
     [pages, showToast],
   )
 
+  function dropAt(e:React.DragEvent):DropPosition{
+    const rect=e.currentTarget.getBoundingClientRect()
+    const y=(e.clientY-rect.top)/rect.height
+    return y<.28?'before':y>.72?'after':'inside'
+  }
+  function applyMove(id:string,to:string,position:DropPosition){
+    const next=moveBranch(pages,id,to,position)
+    if(!next||saving)return showToast('err','Choose a page outside this branch.')
+    const updates=branchPatches(pages,next)
+    if(updates.length)void persistPageUpdates(updates,next,'Moved page')
+  }
   // Move a page Up or Down among its siblings (DNN / Oqtane classic)
   const movePageSibling = useCallback(
     (pageId: string | number, direction: -1 | 1) => {
@@ -359,6 +384,7 @@ export function MenuEditorClient({
   const handleQuickCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim() || creating) return
+    setUndo(undefined)
     setCreating(true)
     try {
       const res = await fetch('/api/page-tree-ops/create', {
@@ -417,6 +443,17 @@ export function MenuEditorClient({
 
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-border p-4 space-y-3">
+        <h2 className="font-semibold">Menu shortcuts</h2>
+        <p className="text-sm">Pages live in the tree below. Link a recent public post, event or product directly from the menu. Adding or removing links changes the live menu only.</p>
+        <select className="w-full bg-background border p-2 rounded" aria-label="Content to link" value={shortcut} onChange={e=>pick(e.target.value)}>
+        <option value="">Choose a published item…</option>{targets.map(t=><option key={t.key} value={t.key}>{t.kind} · {t.label}</option>)}</select>
+        <button type="button" className="underline disabled:opacity-40" disabled={saving||!shortcut||overrides.shortcuts?.includes(shortcut)||(overrides.shortcuts?.length??0)>=12}
+          onClick={()=>void persistOverrides({...overrides,shortcuts:[...(overrides.shortcuts??[]),shortcut]},'Added menu shortcut')}>Add to live menu</button>
+        {overrides.shortcuts?.map((k,i,all)=><div key={k} className="flex gap-3"><span>{targets.find(t=>t.key===k)?.label??k}</span>
+        <button disabled={saving||!i} onClick={()=>{const list=all.slice();list.splice(i-1,0,...list.splice(i,1));void persistOverrides({...overrides,shortcuts:list},'Shortcut moved')}}>↑</button>
+        <button disabled={saving} onClick={()=>void persistOverrides({...overrides,shortcuts:all.filter(x=>x!==k)},'Shortcut removed')}>Remove link</button></div>)}
+      </section>
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -470,7 +507,7 @@ export function MenuEditorClient({
 
       {/* Quick-Add Drawer (Page or Post) */}
       {addMode !== 'none' && (
-        <form
+        <form data-child-page=""
           onSubmit={handleQuickCreate}
           className="rounded-lg border border-primary/30 bg-card p-5 shadow-sm space-y-4"
         >
@@ -649,13 +686,13 @@ export function MenuEditorClient({
 
       {/* Main 2-Column DNN / Oqtane Layout */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_390px] items-start">
-        {/* LEFT: Page Menu Tree Table (No Drag & Drop Needed) */}
+        {/* Page hierarchy */}
         <div className="rounded-lg border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold">Pages & Dropdown Hierarchy ({pages.length})</h2>
               <p className="text-xs text-muted-foreground">
-                Use ↑/↓ to reorder, Parent dropdown to nest inside menus, or Placement to tuck items into More ▾.
+                Drag to the top, center or bottom of a row to move before, inside or after it. Use ↑/↓ and Parent on touch or keyboard.
               </p>
             </div>
             <input
@@ -667,6 +704,10 @@ export function MenuEditorClient({
             />
           </div>
 
+          <div className="px-4 py-2 text-sm" aria-live="polite">
+          {over}
+          {undo&&<button type="button" className="underline" disabled={saving} onClick={()=>void persistPageUpdates(branchPatches(pages,undo),undo,'Move undone')}>Undo last drag</button>}
+          </div>
           {flatTree.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No pages match your filter. Click <strong>+ Add Page</strong> above to create one.
@@ -690,9 +731,13 @@ export function MenuEditorClient({
                 return (
                   <div
                     key={String(node.id)}
+                    onDragOver={e=>{e.preventDefault();setOver('Move '+dropAt(e)+' '+node.title)}}
+                    onDrop={e=>{e.preventDefault();setOver('');applyMove(e.dataTransfer.getData('application/x-angel-page'),String(node.id),dropAt(e))}}
                     className="flex flex-wrap items-center gap-2 px-4 py-2.5 hover:bg-muted/30 transition-colors"
                     style={{ paddingLeft: `${16 + node.depth * 24}px` }}
                   >
+                    <span draggable={!saving} title="Drag page" className="cursor-grab p-2" onDragEnd={()=>setOver('')} onDragStart={e=>e.dataTransfer.setData('application/x-angel-page',String(node.id))}>⠿</span>
+                    <button type="button" disabled={saving} className="text-xs underline" onClick={()=>{resetAddForm();setNewParent(String(node.id));setNewStatus('draft');setAddMode('page');requestAnimationFrame(()=>document.querySelector<HTMLFormElement>('form[data-child-page]')?.scrollIntoView({block:'center'}))}}>+ Child</button>
                     {/* Reorder Up/Down */}
                     <div className="flex items-center gap-0.5 shrink-0">
                       <button

@@ -22,6 +22,7 @@ import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 
 export interface NavOverrides {
   /** URLs never shown, e.g. ['/shop'] on a portal that sells but doesn't advertise it. */
+  shortcuts?: string[]
   hidden: string[]
   /** URLs kept in the primary bar regardless of the inline cap. */
   pinned: string[]
@@ -56,6 +57,7 @@ export function normalizeNavOverrides(raw: unknown): NavOverrides {
   const demoted = list(o.demoted)
   const order = list(o.order)
   return {
+    ...(Array.isArray(o.shortcuts)?{shortcuts:list(o.shortcuts).filter(k=>/^(posts|events|products):[1-9]\d{0,9}$/.test(k)).slice(0,12)}:{}),
     hidden: list(o.hidden),
     pinned,
     ...(demoted.length > 0 ? { demoted } : {}),

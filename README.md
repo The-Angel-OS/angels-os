@@ -183,3 +183,11 @@ In private Leo chat, ask “What needs attention?” or open Portal overview. Ch
 In private Leo chat, ask “Review drafts” or “Review recent media” and open the card. Managers see counts for drafts without either cover field and images uploaded in the past 24 hours with blank alt text. Open for review goes to the relevant dashboard list. Preview as focus requires confirmation and leaves content unchanged.
 
 In the demo facility, Save practice day now includes up to 24 single-visit requests in order. Resume saved day replaces local edits. Withdraw or decline a request, then save again to keep the change. Older saved days open with an empty queue. Use the updated client to edit a day containing requests.
+
+## Phase 51 · Working in one portal
+
+Open private Leo on the intended portal. Active membership and the private room must agree before streaming. Human DMs retain their existing behavior. Pre-cutover conversation records remain with their original channels. Earlier clients that open a different portal’s thread may need to use the web dashboard. The Guardian inbox records reviewed counts on this device until the count or UTC day changes.
+
+Menu Editor supports moving a page branch before, inside or after another row. Use the arrows and Parent selector on touch devices. Add a child draft with + Child. Menu shortcuts promote individual public posts, upcoming or live events and published products. The Clearwater field walk under Guardian quests awards a local badge only.
+
+The Nimue 215 development build adds an edit plan to Stitch history. Save clip order, included clips and a pasted transcript. Backup text contains names and notes and needs the matching stitch record to restore. Keep the original videos for future rendering.

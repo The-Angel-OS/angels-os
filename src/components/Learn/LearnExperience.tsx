@@ -423,7 +423,7 @@ export default function LearnPage({
               icon={<Layers className="w-5 h-5" />}
             />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <PrincipleCard index={0} icon={<Scroll className="w-4 h-4" />} title="Pages" description="Built from blocks - galleries, video, forms, calls to action - arranged in any order, on any page." color={LCARS.blue} />
+              <PrincipleCard index={0} icon={<Scroll className="w-4 h-4" />} title="Pages" description="Use the Menu Editor to link public posts, products and events or drag pages into a branch. Built from blocks - galleries, video, forms, calls to action - arranged in any order, on any page." color={LCARS.blue} />
               <PrincipleCard index={1} icon={<Brain className="w-4 h-4" />} title="Posts" description="Articles, updates, a wedding, a case study. Each gets its own address and lists itself automatically." color={LCARS.lavender} />
               <PrincipleCard index={2} icon={<Zap className="w-4 h-4" />} title="Products and orders" description="Sell something. Cart, checkout and orders are already wired; connecting a payout account is the only step." color={LCARS.orange} />
               <PrincipleCard index={3} icon={<Compass className="w-4 h-4" />} title="Bookings" description="Publish your hours and let people take a slot. Free on every plan - with no payment account it takes requests instead of charges." color={LCARS.green} />

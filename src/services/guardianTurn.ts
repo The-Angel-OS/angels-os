@@ -37,11 +37,16 @@ export function resolveModule(value:unknown){
   return modules.find(m=>m===path || m.split('/').pop()===path || m.split('/').pop()?.slice(0,-3)===path)
 }
 
-type Ctx={payload:Payload;userId?:string|number;roles?:string[]}
+type Ctx={payload:Payload;channelSlug?:string;spaceId?:string|number;tenantId?:string|number;userId?:string|number;roles?:string[]}
 type Execute<T extends Ctx>=(name:string,input:Record<string,unknown>,ctx:T)=>Promise<string>
 export function guardTurn<T extends Ctx>(run:Execute<T>):Execute<T>{
   const seen=new Map<string,Promise<string>>()
   return async(name,input,ctx)=>{
+    if(ctx.channelSlug && /^dm-.*-leo$/i.test(ctx.channelSlug)){
+      const {recheckTool}=await import('./leoBoundary')
+      if(!await recheckTool(ctx.payload,Number(ctx.tenantId),Number(ctx.userId),Number(ctx.spaceId),ctx.channelSlug,name,input).catch(()=>false))
+        return 'Error: Tool unavailable for this portal or membership.'
+    }
     if(name!=='guardian_review'||!ctx.roles?.includes('super_admin')||!ctx.userId)return run(name,input,ctx)
     const count=async(outcome:string)=>{
       try{await pool(ctx.payload).query('INSERT INTO guardian_tool_counts(owner_id,outcome) VALUES ($1,$2) ON CONFLICT(day,owner_id,outcome) DO UPDATE SET calls=guardian_tool_counts.calls+1',[ctx.userId,outcome])}catch{}

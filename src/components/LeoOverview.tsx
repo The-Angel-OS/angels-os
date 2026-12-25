@@ -1,4 +1,5 @@
 'use client'
+import { GuardianInbox } from './GuardianInbox'
 import { useState, useEffect, useRef } from 'react'
 
 type Props = {
@@ -179,6 +180,7 @@ export function LeoOverview({ topic, user, space, channel, origin = '', token }:
   const suggestion = suggestions.find((s) => (!topic || s.topic === topic) && s.count)
   return (
     <fieldset
+      className="leo-portal-review"
       aria-label="Leo portal overview"
       disabled={busy}
       style={{
@@ -191,6 +193,11 @@ export function LeoOverview({ topic, user, space, channel, origin = '', token }:
         flexShrink: 0,
       }}
     >
+      <style>
+        {
+          '.leo-portal-review a{color:#78cfff}.leo-portal-review button{border:1px solid #6584a2;padding:8px 12px;border-radius:10px;background:#18314c;color:#eef7ff;min-height:44px;cursor:pointer}.leo-portal-review button:disabled{opacity:.6}'
+        }
+      </style>
       <button
         type="button"
         style={{ minHeight: 44, textDecoration: 'underline' }}
@@ -203,6 +210,17 @@ export function LeoOverview({ topic, user, space, channel, origin = '', token }:
         <>
           <strong>{brief.name}</strong>
           <p>Portal and database responded · {new Date(brief.checked).toLocaleString()}</p>
+          {!topic&&<GuardianInbox
+            items={suggestions}
+            origin={origin}
+            scope={JSON.stringify([origin || window.location.host, user, brief.name])}
+            mobile={!!token}
+            focus={(task) => {
+              write(task + ' on ' + brief.name)
+              preview('save')
+              say('')
+            }}
+          />}
           {suggestion ? (
             <section
               aria-label="Suggested review"

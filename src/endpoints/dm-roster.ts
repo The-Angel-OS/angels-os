@@ -57,7 +57,7 @@ export const dmRosterHandler: PayloadHandler = async (req) => {
         overrideAccess: true,
       })
       for (const c of channels.docs as unknown as Array<Record<string, unknown>>) {
-        if (typeof c.slug === 'string') existingSlugs.add(c.slug)
+        if (typeof c.slug === 'string' && (c.slug!==candidateSlugs[0]||String(c.tenant)===String(tenantId))) existingSlugs.add(c.slug)
       }
     }
 

@@ -122,7 +122,7 @@ export function ChatProvider({
   const [activeView, setActiveView] = useState<'full' | 'sidebar' | 'bubble' | null>(null)
   const [dmChannels, setDmChannels] = useState<ChatChannel[]>([])
   const [leoDMChannel, setLeoDMChannel] = useState<ChatChannel | null>(null)
-  const leoResolvedRef = useRef(false)
+
   // Local channel slug — NOT redundant with chat.activeChannel.
   // Breaks the circular dependency: effectiveSpaceId → useChat → effectiveSpaceId.
   // Updated synchronously in switchChannel before chat.switchChannel propagates.
@@ -175,34 +175,13 @@ export function ChatProvider({
 
   // ─── Load DM channels + resolve LEO DM (sequential to prevent race) ───
   useEffect(() => {
+    let current=true
+    setLeoDMChannel(null)
+    setDmChannels([])
     if (!tenantId || !userId) return
-
-    // Load all DM channels first, then resolve LEO DM and merge.
-    // This eliminates the race condition where two concurrent effects
-    // could clobber each other's state updates.
-    //
-    // If dmSpaceId is not available (new account, ensureDMSpace failed server-side),
-    // we skip the DM channel list but still attempt LEO DM resolution — the
-    // find-or-create endpoint internally calls ensureDMSpace.
     const loadDMs = async () => {
       try {
-        // Step 1: Load MY DM channels — GLOBAL by membership, and genuinely global
-        // this time. This query used to AND `where[tenant][equals]`, which is the
-        // whole reason a DM opened from one portal was invisible from another: the
-        // channel carries the tenant it was MINTED in, so Ken starting a thread
-        // from Clearwater put tenant 5 on it, and Tyler — sitting in WDEG — asked
-        // for tenant 11 and got nothing. She still saw LEO only because the LEO DM
-        // is resolved separately by find-or-create, which already looks up globally
-        // by slug.
-        //
-        // The rest of the stack had already made this decision and the client
-        // never caught up: findOrCreateDM looks up globally ("a DM is the user's,
-        // not a tenant's"), channels OPT OUT of the multi-tenant plugin's access
-        // AND (`useTenantAccess: false`), and buildChannelReadFilter's DM branch is
-        // `{ type: 'dm', members: { in: [user.id] } }` with no tenant clause at all.
-        // Membership is the gate, and it is enforced server-side.
-        //
-        // Each row carries its own spaceId for message routing.
+        // People can share a conversation across portals. Resolve Leo separately.
         let deduped: ChatChannel[] = []
         {
           const res = await fetch(
@@ -229,7 +208,7 @@ export function ChatProvider({
           // Deduplicate by slug (keep first occurrence — most recently updated)
           const seen = new Set<string>()
           deduped = mapped.filter((ch) => {
-            if (seen.has(ch.slug)) return false
+            if (/^dm-.*-leo$/i.test(ch.slug)||seen.has(ch.slug)) return false
             seen.add(ch.slug)
             return true
           })
@@ -237,8 +216,7 @@ export function ChatProvider({
 
         // Step 2: Resolve LEO DM (find-or-create)
         // This works even without dmSpaceId — the endpoint internally provisions the DM space
-        if (!leoResolvedRef.current) {
-          leoResolvedRef.current = true
+        if (current) {
           try {
             const leoRes = await fetch(`${SERVER_URL}/api/dm/find-or-create`, {
               method: 'POST',
@@ -248,11 +226,8 @@ export function ChatProvider({
             })
             const leoData = leoRes.ok ? await leoRes.json() : null
             if (leoData?.channel) {
-              // IMPORTANT: Prefer `leoData.dmSpaceId` (the channel's ACTUAL home space
-              // returned by /api/dm/find-or-create) over the current portal's `dmSpaceId`
-              // prop! A user's private `dm-{userId}-leo` channel is global across portals,
-              // so using the current portal's DM space caused the dashboard sidebar to query
-              // a different space than the brochure FloatingBubble on other portals.
+              if(!current)return
+              // A portal's legacy private channel may predate its AI Bus.
               const rawChannelSpace =
                 typeof leoData.channel.space === 'object'
                   ? leoData.channel.space?.id
@@ -286,13 +261,14 @@ export function ChatProvider({
           }
         }
 
-        setDmChannels(deduped)
+        if(current)setDmChannels(deduped)
       } catch (err) {
         console.warn('[ChatProvider] Failed to load DM channels:', err)
       }
     }
 
     loadDMs()
+    return ()=>{current=false}
   }, [tenantId, dmSpaceId, userId])
 
   // ─── Navigation helpers ─────────────────────────────────────

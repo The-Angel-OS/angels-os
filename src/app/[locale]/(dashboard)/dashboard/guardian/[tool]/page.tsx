@@ -1,3 +1,4 @@
+import {FieldQuest} from '@/components/FieldQuest'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -111,7 +112,10 @@ export default async function GuardianPage({
       if (!member.rows.length) redirect(root)
     }
     panel = (
-      <GuardianPanel key={tool} root={root} tool={tool} readOnly={admin && host !== flagship} />
+      <>
+        {tool==='quests'&&host==='clearwater-cruisin.spacesangels.com'&&<FieldQuest owner={String(user.id)}/>}
+        <GuardianPanel key={tool} root={root} tool={tool} readOnly={admin && host !== flagship} />
+      </>
     )
   } else notFound()
   return (

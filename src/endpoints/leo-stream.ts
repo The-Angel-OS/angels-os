@@ -1,3 +1,4 @@
+import {privateActor,isLeoThread,allowedPortalTool} from '@/services/leoBoundary'
 import {guardTurn,personalContext} from '@/services/guardianTurn'
 import { leoTaskTier, leoGoogleModel } from '@/utilities/leoRouting'
 /**
@@ -528,13 +529,16 @@ async function fetchConversationHistory(
   payload: import('payload').Payload,
   spaceId: number,
   channel?: string,
+  portal?:number,
 ): Promise<Anthropic.MessageParam[]> {
   try {
+    // Preserve the original mixed thread for its owner, but exclude pre-cutover turns from prompts.
     const result = await payload.find({
       collection: 'messages',
       where: {
         and: [
           { space: { equals: spaceId } },
+          ...(portal?[{tenant:{equals:portal}},{createdAt:{greater_than: '2026-12-25T01:00:00.000Z'}}]:[]),
           ...(channel ? [{ channel: { equals: String(channel) } }] : []),
           { messageType: { in: ['user', 'ai_agent'] } },
         ],
@@ -909,6 +913,11 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     wizardContext: rawWizardContext,
   } = body
 
+  const privateLeo=isLeoThread(channelSlug)
+  const actor=privateLeo && req.user?.collection==='users' && typeof channelSlug==='string'
+    ?await privateActor(req.payload,req.headers.get('host'),Number(req.user.id),Number(spaceId),channelSlug).catch(()=>null):null
+  if(privateLeo&&!actor)return Response.json({message:'Reopen private Leo on this portal.'},{status:403})
+
   const pageContext: { pathname?: string; href?: string; title?: string } | null =
     rawPageContext && typeof rawPageContext === 'object'
       ? (rawPageContext as { pathname?: string; href?: string; title?: string })
@@ -1001,7 +1010,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   const trimmedMsg = effectiveMessage.trim()
   if (trimmedMsg.startsWith('/')) {
     const reqUser = req.user as unknown as Record<string, unknown> | undefined
-    const slashRoles = Array.isArray(reqUser?.roles) ? (reqUser.roles as string[]) : undefined
+    const slashRoles = !privateLeo && Array.isArray(reqUser?.roles) ? (reqUser.roles as string[]) : undefined
     const cmdResult = await handleSlashCommand(trimmedMsg, slashRoles)
     if (cmdResult) {
       // Return slash command response as a quick SSE stream
@@ -1118,7 +1127,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   let tenantId: number | undefined
   let tenantAiConfig: Record<string, unknown> | undefined
   const tenantSlug =
-    req.headers.get('x-tenant-id') || process.env.DEFAULT_TENANT_SLUG || 'default'
+    actor?.slug || req.headers.get('x-tenant-id') || process.env.DEFAULT_TENANT_SLUG || 'default'
 
   if (tenantSlug) {
     try {
@@ -1146,7 +1155,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
           (req as { user?: { id: number | string; roles?: unknown } }).user ?? null,
           tenantId,
         )
-        if (active != null) tenantId = active
+        if (!actor && active != null) tenantId = active
       } catch {
         /* never fail a chat turn over a context switch — stay on the host tenant */
       }
@@ -1168,6 +1177,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     }
   }
 
+  if(actor && tenantId!==actor.tenantId)return Response.json({message:'Portal context changed.'},{status:403})
   // Extract user context
   const user = req.user as unknown as Record<string, unknown> | undefined
   const userName = (user?.name as string) || undefined
@@ -1176,7 +1186,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
 
   // Tool subsetting: confirmed non-admins don't get admin/destructive tool
   // schemas (they can't call them anyway) — trims the prompt + removes footguns.
-  const availableTools = selectToolsForUser(LEO_TOOLS, userRoles)
+  const availableTools = selectToolsForUser(LEO_TOOLS, userRoles).filter(t=>!actor||allowedPortalTool(t.name,actor.role))
 
   // Resolve agent
   let agent: { displayName?: string; name?: string; personality?: string; capabilities?: string[]; agentType?: string } | null = null
@@ -1264,7 +1274,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     const {placeContext}=await import('@/services/placeContext')
     systemPrompt+=await placeContext(req.payload,req.user.id,tenantId,resolvedSpaceId,resolvedChannel,userImages).catch(()=>'')
   }
-  if(req.user?.collection==='users' && userRoles?.includes('super_admin')){
+  if(!privateLeo && req.user?.collection==='users' && userRoles?.includes('super_admin')){
     systemPrompt += await personalContext(req.payload,req.user.id,resolvedSpaceId,resolvedChannel).catch(()=>'')
   }
   if(asksForCosts(effectiveMessage))systemPrompt+=' For explicit private merchant questions use query_products with merchantComparison true. Report USD cents as dollars. Compare shipping scenarios, clearly mark unknowns and respect access denials. Never publish this information or use it in other tools.'
@@ -1272,7 +1282,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     const {commerceContext}=await import('@/services/commerceContext')
     systemPrompt+=await commerceContext(req.payload,tenantId).catch(()=>'')
   }
-  if(tenantId && [1,45,46,50].includes(tenantId) && /field notes|my lunch break|mlb archive|haunted moon|research recap/i.test(effectiveMessage)){
+  if(!privateLeo && tenantId && [1,45,46,50].includes(tenantId) && /field notes|my lunch break|mlb archive|haunted moon|research recap/i.test(effectiveMessage)){
     systemPrompt+=' For archive comparisons call query_knowledge with query "daily field notes". Cite original timestamps. Archive claims are unverified. Keep fictional prompts distinct.'
   }
   if(tenantId===46 && /research|recap|stand[s]? out|outlier|edge case|unusual|favorites?|liked videos|field notes|analy[sz]|analysis|what.s new/i.test(effectiveMessage)){
@@ -1390,7 +1400,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
 
   // Fetch conversation history
   const historyMessages = resolvedSpaceId
-    ? await fetchConversationHistory(req.payload, resolvedSpaceId, resolvedChannel)
+    ? await fetchConversationHistory(req.payload, resolvedSpaceId, resolvedChannel,actor?.tenantId)
     : []
 
   // ─── Pre-create LEO response message (empty) ────────────────────────
