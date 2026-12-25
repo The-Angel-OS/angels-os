@@ -1,4 +1,4 @@
-import type { Payload } from 'payload'
+import type { Payload, Where } from 'payload'
 import { ownsLeoDM } from './merchantReview'
 import { pool } from './guardianTurn'
 
@@ -85,4 +85,25 @@ export async function recheckTool(
     [tenantId, userId],
   )
   return rows.length === 1 && allowedPortalTool(name, rows[0].role)
+}
+
+export async function leoReadScope(payload:Payload,host:string|null,user:number,base:boolean|Where):Promise<Where>{
+ const allowed:Where[]=[]
+ // PostgreSQL NOT ILIKE on the scalar slug. Preserve legacy null channels.
+ const ordinary:Where={or:[{channel:{not_like:'dm-%-leo'}},{channel:{exists:false}}]}
+ if(base)allowed.push(base===true?ordinary:{and:[base,ordinary]})
+ if(host&&Number.isSafeInteger(user)&&user>0){
+  try{
+   const actor=await portalActor(payload,host,user)
+   if(actor){
+    const slug='dm-'+user+'-leo'
+    const {rows}=await pool(payload).query(
+      "select space_id from channels where tenant_id=$1 and slug=$2 and type='dm' limit 2",[actor.tenantId,slug])
+    const spaceId=Number(rows[0]?.space_id)
+    if(rows.length===1 && await ownsLeoDM(payload,{tenantId:actor.tenantId,userId:user,spaceId,channelSlug:slug}))
+     allowed.push({and:[{tenant:{equals:actor.tenantId}},{space:{equals:spaceId}},{channel:{equals:slug}}]})
+   }
+  }catch{ /* storage failures never grant private reads */ }
+ }
+ return allowed.length?{or:allowed}:{id:{exists:false}}
 }

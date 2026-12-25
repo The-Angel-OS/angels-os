@@ -1,5 +1,6 @@
 'use client'
 
+import {isLeoThread,verifiedLeo} from '@/utilities/privateChannel'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import type { ChatMessage, ChatChannel } from './types'
 import { logClientError } from '@/utilities/logClientError'
@@ -176,6 +177,7 @@ export interface UseChatOpts {
    * stream, which is exactly why this read as "messages disappear when you
    * navigate back" rather than "messages never load".
    */
+  privateUser?:string
   dmSlugs?: string[]
 }
 
@@ -190,14 +192,22 @@ export interface UseChatOpts {
 export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOpts) {
   // Separate space IDs: channels always load from channelSpaceId (stable),
   // messages use spaceId which may flip to dmSpaceId for DM routing.
-  const channelSpaceId = opts?.channelSpaceId ?? spaceId
+  const pinned=opts?.privateUser!==undefined
+  const route=pinned?verifiedLeo(opts?.privateUser,channelSlug,spaceId):null
+  if(pinned&&(!route||!opts?.tenantId))spaceId=undefined
+  const channelSpaceId = pinned?undefined:(opts?.channelSpaceId ?? spaceId)
   // Joined so the memo is stable across renders that rebuild the array identity.
-  const dmSlugKey = (opts?.dmSlugs ?? []).join(',')
+  const dmSlugKey = route?.slug ?? (opts?.dmSlugs ?? []).join(',')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const dmSlugSet = useMemo(() => new Set(dmSlugKey ? dmSlugKey.split(',') : []), [dmSlugKey])
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [channels, setChannels] = useState<ChatChannel[]>([])
-  const [activeChannel, setActiveChannel] = useState<string>(channelSlug || 'general')
+  const [selected,setActiveChannel]=useState<string>(channelSlug||'general')
+  const activeChannel=pinned?(route?.slug||''):selected
+  const currentRoute=useRef('')
+  const routeKey=JSON.stringify([opts?.tenantId,spaceId,activeChannel])
+  currentRoute.current=routeKey
+  const portalFilter=isLeoThread(activeChannel)&&opts?.tenantId?'&where[tenant][equals]='+encodeURIComponent(opts.tenantId):''
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingChannels, setIsLoadingChannels] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
@@ -213,6 +223,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
   /** Abort controller for in-flight SSE stream — cancel on channel switch */
   const streamAbortRef = useRef<AbortController | null>(null)
   /** Oldest message timestamp for loadMoreMessages cursor — avoids `messages` dep in callback */
+  const paged=useRef('')
   const oldestTimestampRef = useRef<string | null>(null)
   /** Timestamp when last stream finished — prevents poll from clobbering during grace period */
   const streamDoneAtRef = useRef<number>(0)
@@ -293,7 +304,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
             }
             if (!target) target = (mapped.find((c) => c.isDefault) || mapped[0]).slug
           }
-          if (target) setActiveChannel(target)
+          if (target) setActiveChannel(previous=>previous.startsWith('dm-')?previous:target!)
         }
       }
     } catch (err) {
@@ -451,7 +462,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
       const res = await fetch(
         isCatchAll
           ? `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}&sort=-createdAt&limit=100&depth=1`
-          : `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}&where[channel][equals]=${encodeURIComponent(activeChannel)}&sort=-createdAt&limit=${INITIAL_MESSAGE_LIMIT}&depth=1`,
+          : `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}&where[channel][equals]=${encodeURIComponent(activeChannel)}${portalFilter}&sort=-createdAt&limit=${INITIAL_MESSAGE_LIMIT}&depth=1`,
         { credentials: 'include' },
       )
 
@@ -466,6 +477,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
 
       if (res.ok) {
         const data = await res.json()
+        if(currentRoute.current!==routeKey)return
         const rawDocs = isCatchAll ? catchAllFilter(data.docs || []) : data.docs || []
         const mapped: ChatMessage[] = rawDocs.reverse().map(mapMessage)
         // Only replace if not currently streaming AND outside grace period
@@ -476,18 +488,22 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
           // Within grace period after stream finished — keep client state
           const msSinceDone = Date.now() - streamDoneAtRef.current
           if (streamDoneAtRef.current > 0 && msSinceDone < STREAM_DONE_GRACE_MS) return prev
+          if(paged.current===routeKey && mapped.length && prev.length){
+            const overlap=prev.findIndex(m=>String(m.id)===String(mapped[0].id))
+            if(overlap>0)return [...prev.slice(0,overlap),...mapped]
+          }
           return mapped
         })
         if (mapped.length > 0) {
           lastMessageIdRef.current = mapped[mapped.length - 1].id
         }
         // Catch-All is a client-side-filtered triage view — keep it to one page.
-        setHasMore(isCatchAll ? false : data.totalDocs > (data.docs || []).length)
+        if(paged.current!==routeKey)setHasMore(isCatchAll ? false : data.totalDocs > (data.docs || []).length)
       }
     } catch (err) {
       console.error('Failed to load messages:', err)
     }
-  }, [spaceId, activeChannel, channels, dmSlugSet, mapMessage, catchAllFilter])
+  }, [spaceId, activeChannel, channels, dmSlugSet, mapMessage, catchAllFilter,routeKey,portalFilter])
 
   // Load more (older) messages for infinite scroll — cursor-based.
   // Uses oldestTimestampRef instead of messages array to keep this callback
@@ -505,12 +521,14 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
       }
 
       const res = await fetch(
-        `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}&where[channel][equals]=${encodeURIComponent(activeChannel)}&where[createdAt][less_than]=${encodeURIComponent(cursor)}&sort=-createdAt&limit=30&depth=1`,
+        `${SERVER_URL}/api/messages?where[space][equals]=${spaceId}&where[channel][equals]=${encodeURIComponent(activeChannel)}${portalFilter}&where[createdAt][less_than]=${encodeURIComponent(cursor)}&sort=-createdAt&limit=30&depth=1`,
         { credentials: 'include' },
       )
 
       if (res.ok) {
         const data = await res.json()
+        if(currentRoute.current!==routeKey)return
+        paged.current=routeKey
         const older: ChatMessage[] = (data.docs || []).reverse().map(mapMessage)
         if (older.length === 0) {
           setHasMore(false)
@@ -533,7 +551,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
     } finally {
       setIsLoadingMore(false)
     }
-  }, [spaceId, activeChannel, isLoadingMore, hasMore, mapMessage])
+  }, [spaceId, activeChannel, isLoadingMore, hasMore, mapMessage,routeKey,portalFilter])
 
   // ─── Decaying poll: reset callback (declared early for dependency refs) ──
   const resetPollInterval = useCallback(() => {
@@ -877,6 +895,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
       existingMedia?: Array<{ id: number | string; url: string; alt?: string }>,
     ) => {
       const hasExisting = !!(existingMedia && existingMedia.length > 0)
+      if(currentRoute.current!==routeKey || (isLeoThread(activeChannel)&&!dmSlugSet.has(activeChannel)))return
       if ((!content.trim() && (!files || files.length === 0) && !hasExisting) || !spaceId) return
 
       // Reset poll to fast interval on user activity
@@ -1025,6 +1044,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
         // Payload's local API — bypasses the multi-tenant plugin's
         // filterOptions validation on the space relationship field.
         const spaceIdNum = Number(spaceId)
+        if(currentRoute.current!==routeKey)return
         const umsContent = { type: 'text', text: content.trim() }
         const res = await fetch(`${SERVER_URL}/api/chat/send`, {
           method: 'POST',
@@ -1034,6 +1054,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
             content: umsContent,
             space: Number.isNaN(spaceIdNum) ? spaceId : spaceIdNum,
             channel: activeChannel,
+            ...(pinned?{privateLeo:true}:{}),
             messageType: 'user',
             ...(attachments && attachments.length > 0 ? { attachments } : {}),
           }),
@@ -1079,6 +1100,10 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
         // Ask LEO to respond — try streaming first, fallback to batch
         const leoMsgId = `leo_${Date.now()}`
         const streamed = await sendViaStream(content.trim(), leoMsgId, uploadedImageUrls)
+        if(!streamed && isLeoThread(activeChannel)){
+          setMessages(prev=>[...prev.filter(m=>m.id!==leoMsgId),{id:'retry_'+Date.now(),role:'system',content:'Message saved. Private Leo could not confirm a reply. Check the conversation before retrying.',timestamp:new Date()}])
+          return
+        }
         if (!streamed) {
           await sendViaBatch(content.trim(), leoMsgId, uploadedImageUrls)
         }
@@ -1109,7 +1134,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
         setIsLoading(false)
       }
     },
-    [spaceId, activeChannel, sendViaStream, sendViaBatch, resetPollInterval],
+    [spaceId, activeChannel, sendViaStream, sendViaBatch, resetPollInterval,routeKey,dmSlugSet,pinned,opts?.tenantId],
   )
 
   // Create a new channel in the CURRENT COMMUNITY space. Must use channelSpaceId,
@@ -1196,12 +1221,14 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
 
   // Switch channel — abort in-flight streams and reset state
   const switchChannel = useCallback((slug: string) => {
+    if(pinned)return
     streamAbortRef.current?.abort()
     streamAbortRef.current = null
     streamDoneAtRef.current = 0
     // Reset auth failure flag so users aren't permanently locked out after a 401/403
     authFailedRef.current = false
     resetPollInterval()
+    paged.current=''
     setActiveChannel(slug)
     setMessages([])
     setHasMore(true)
@@ -1211,7 +1238,7 @@ export function useChat(spaceId?: string, channelSlug?: string, opts?: UseChatOp
     } catch {
       /* non-fatal */
     }
-  }, [resetPollInterval, channelSpaceId])
+  }, [resetPollInterval, channelSpaceId,pinned])
 
   // Load channels on mount
   useEffect(() => {

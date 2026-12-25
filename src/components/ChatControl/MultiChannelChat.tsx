@@ -466,6 +466,7 @@ export function MultiChannelChat({
     const all = [...channels, ...dmChannels]
     if (all.length === 0) return
     const ch = all.find((c) => String(c.id) === deepLinkChannelId || c.slug === deepLinkChannelId)
+    if(!ch && deepLinkChannelId.startsWith('dm-'))return
     deepLinkResolvedRef.current = true
     setDeepLinkResolved(true)
     if (ch) {

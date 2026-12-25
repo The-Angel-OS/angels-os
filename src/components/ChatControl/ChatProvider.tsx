@@ -127,7 +127,7 @@ export function ChatProvider({
   // Breaks the circular dependency: effectiveSpaceId → useChat → effectiveSpaceId.
   // Updated synchronously in switchChannel before chat.switchChannel propagates.
   const [activeChannelSlugLocal, setActiveChannelSlugLocal] = useState<string>(
-    () => getSurface().channelSlug || '',
+    () => initialDeepLink?.channelToken?.startsWith('dm-') ? initialDeepLink.channelToken : getSurface().channelSlug || '',
   )
 
   // Publish the deep-link space to the shared surface on mount so the sibling
@@ -145,6 +145,7 @@ export function ChatProvider({
   // instead of the visually active space. This fixes the bug where
   // DM messages were invisible because useChat queried the wrong space.
   const effectiveSpaceId = useMemo(() => {
+    if(/^dm-.*-leo$/i.test(activeChannelSlugLocal))return leoDMChannel?.slug===activeChannelSlugLocal?leoDMChannel.spaceId:undefined
     if (!activeChannelSlugLocal) return activeSpaceId
     if (leoDMChannel && activeChannelSlugLocal === leoDMChannel.slug) {
       return leoDMChannel.spaceId || dmSpaceId || activeSpaceId
@@ -169,7 +170,7 @@ export function ChatProvider({
   }, [dmChannels, leoDMChannel])
   const chat = useChat(
     effectiveSpaceId || undefined,
-    undefined,
+    activeChannelSlugLocal.startsWith('dm-')?activeChannelSlugLocal:undefined,
     { tenantId, channelSpaceId: activeSpaceId || undefined, dmSlugs },
   )
 
@@ -251,7 +252,7 @@ export function ChatProvider({
               // Auto-switch to LEO DM if no channel is currently active — UNLESS a
               // channel was deep-linked. Jumping to LEO here would make MultiChannelChat
               // rewrite the URL to the LEO DM and stomp the link before it resolves.
-              if (!activeChannelSlugLocal && !initialDeepLink?.channelToken) {
+              if (initialDeepLink?.channelToken===leoCh.slug || initialDeepLink?.channelToken===leoCh.id || (!activeChannelRef.current && !initialDeepLink?.channelToken)) {
                 setActiveChannelSlugLocal(leoCh.slug)
                 chat.switchChannel(leoCh.slug)
               }

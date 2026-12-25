@@ -1337,9 +1337,9 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
           collection: col,
           id: /^\d+$/.test(docId) ? Number(docId) : docId,
           depth: 0,
-          overrideAccess: true,
+          overrideAccess: false, req, user:req.user,
         }).catch(() => null)) as Record<string, any> | null
-        if (doc) {
+        if (doc && Number(typeof doc.tenant==='object'?doc.tenant?.id:doc.tenant)===Number(tenantId)) {
           const blocks = Array.isArray(doc.layout)
             ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
             : 'none'
@@ -1356,15 +1356,15 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
           } as never,
           limit: 1,
           depth: 0,
-          overrideAccess: true,
+          overrideAccess: false, req, user:req.user,
         }).catch(() => null)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const doc = found?.docs?.[0] as Record<string, any> | undefined
-        if (doc) {
+        if (doc && Number(typeof doc.tenant==='object'?doc.tenant?.id:doc.tenant)===Number(tenantId)) {
           const blocks = Array.isArray(doc.layout)
             ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
             : 'none'
-          resolvedDocSummary = `- Active Blog Post: collection=\`posts\`, id=\`${doc.id}\`, slug=\`${doc.slug || ''}\`, title="${doc.title || ''}", status=\`${doc._status || 'published'}\`, layout blocks=[${blocks}]`
+          resolvedDocSummary = `- Active Blog Post (for edits use this existing id, preserve unrelated blocks, confirm ambiguous photo selections and never assume the upload date is the capture date): collection=\`posts\`, id=\`${doc.id}\`, slug=\`${doc.slug || ''}\`, title="${doc.title || ''}", status=\`${doc._status || 'published'}\`, layout blocks=[${blocks}]`
         }
       } else if (
         tenantId &&
@@ -1385,11 +1385,11 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
           } as never,
           limit: 1,
           depth: 0,
-          overrideAccess: true,
+          overrideAccess: false, req, user:req.user,
         }).catch(() => null)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const doc = found?.docs?.[0] as Record<string, any> | undefined
-        if (doc) {
+        if (doc && Number(typeof doc.tenant==='object'?doc.tenant?.id:doc.tenant)===Number(tenantId)) {
           const blocks = Array.isArray(doc.layout)
             ? doc.layout.map((b: { blockType?: string }) => b?.blockType || 'block').join(', ')
             : 'none'

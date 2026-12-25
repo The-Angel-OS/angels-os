@@ -105,6 +105,7 @@ export const leoChatHandler: PayloadHandler = async (req) => {
   }
 
   const { message, conversationId, channelSlug, spaceId, pageContext } = body
+  if(typeof channelSlug==='string' && /^dm-.*-leo$/i.test(channelSlug))return Response.json({message:'Private Leo requires the portal stream.'},{status:403})
   // The client replays its transcript so the turns from before the channel
   // existed are not lost — see visitorSession.sanitizeBackfill.
   const backfill = sanitizeBackfill(body.history)

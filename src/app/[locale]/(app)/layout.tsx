@@ -255,7 +255,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </main>
           <Footer tenant={tenant} />
           <EngagementChoice />
-          <FloatingBubble spaceId={defaultSpaceId} />
+          <FloatingBubble tenantId={tenant?.id ? String(tenant.id) : undefined} />
           {hasFeature(tenant, 'pageComments') && <PageComments spaceId={defaultSpaceId} />}
           {tenant?.id && <TenantCookieSync tenantId={String(tenant.id)} />}
         </Providers>
