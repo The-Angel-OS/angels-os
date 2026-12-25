@@ -184,12 +184,66 @@ export const interests = [
   'History',
   'Technology',
 ]
+type Change = { when: number; label: string }
+export async function recentChanges(
+  request: Requester,
+  tenant: number,
+  walk: boolean,
+  account: number,
+) {
+  if (
+    !Number.isSafeInteger(account) ||
+    account <= 0 ||
+    !Number.isSafeInteger(tenant) ||
+    tenant <= 0
+  )
+    throw Error()
+  const keys = [
+    'portal-watch-v1-' + tenant,
+    'portal-interest-v1-' + tenant,
+    'portal-stories-v1-' + tenant,
+  ]
+  if (walk && tenant === 5) keys.push('clearwater-walk-v1')
+  const events: Change[] = []
+  await Promise.all(
+    keys.map(async (key, i) => {
+      const response = await request(base + key, { cache: 'no-store' })
+      if (!response.ok) throw Error()
+      const doc = await response.json()
+      const when = Date.parse(doc.updatedAt)
+      if (!Number.isFinite(when) || doc.key !== key) return
+      if (doc.user?.relationTo !== 'users' || Number(doc.user.value) !== account) throw Error()
+      const v = doc.value
+      const point = marker(v)
+      const label =
+        i === 0
+          ? point
+            ? 'Video bookmarked at ' + stamp(point.seconds)
+            : 'Video bookmark cleared'
+          : i === 1
+            ? interests.includes(v?.topic)
+              ? 'Interest · ' + v.topic
+              : 'Using favorites for suggestions'
+            : i === 2
+              ? Array.isArray(v)
+                ? 'Favorites updated · ' + v.length + ' saved'
+                : ''
+              : Number.isInteger(v?.completed) && v.completed >= 0 && v.completed <= 3
+                ? 'Field walk · ' + v.completed + ' / 3'
+                : ''
+      if (label) events.push({ when, label })
+    }),
+  )
+  return events.sort((a, b) => b.when - a.when)
+}
 export function Briefing({
+  walk = false,
   tenant,
   request,
   href,
   pick,
 }: {
+  walk?: boolean
   tenant: number
   request: Requester
   href: (p: Story) => string
@@ -199,11 +253,16 @@ export function Briefing({
   const [message, say] = useState('')
   const [busy, wait] = useState(false)
   const [last, show] = useState<{ item: Story; time: number }>()
+  const [changes, remember] = useState<Change[]>()
   async function load(write: boolean) {
+    remember(undefined)
+    show(undefined)
+
     wait(true)
     try {
       const me = await request('/api/users/me?depth=0', { cache: 'no-store' })
-      if (!me.ok || !(await me.json()).user?.id) throw Error()
+      const account = (await me.json()).user?.id
+      if (!me.ok || !account) throw Error()
       const data = await preference(
         request,
         tenant,
@@ -213,10 +272,6 @@ export function Briefing({
       const value = interests.includes(data?.topic) ? data.topic : ''
       choose(value)
       pick(value)
-      if (write) {
-        say(value ? 'Interest saved.' : 'Using saved stories again.')
-        return
-      }
       const v = marker(await preference(request, tenant, 'portal-watch-v1-'))
       show(undefined)
       if (v) {
@@ -240,7 +295,15 @@ export function Briefing({
         )
           show({ item, time: v.seconds })
       }
-      say('Briefing refreshed.')
+      const recent = await recentChanges(request, tenant, walk, Number(account)).catch(() => null)
+      if (recent) remember(recent)
+      say(
+        (write
+          ? value
+            ? 'Interest saved.'
+            : 'Using saved stories again.'
+          : 'Briefing refreshed.') + (recent ? '' : ' Recent changes unavailable.'),
+      )
     } catch {
       say('Could not verify your briefing. Retry.')
     } finally {
@@ -263,6 +326,44 @@ export function Briefing({
     )
   return (
     <div style={{ marginBlock: 10 }}>
+      <h3>Welcome back</h3>
+      {changes &&
+        (changes.length ? (
+          <section aria-label="Recent changes">
+            <p>Latest change per activity · newest first</p>
+            <ol style={{ padding: 0, listStyle: 'none' }}>
+              {changes.map(({ when, label }) => (
+                <li
+                  key={label}
+                  style={{
+                    borderInlineStart: '2px solid currentColor',
+                    paddingInlineStart: 12,
+                    marginBlock: 10,
+                  }}
+                >
+                  <strong>{label}</strong>
+                  <br />
+                  <time style={{ fontSize: '0.87em' }} dateTime={new Date(when).toISOString()}>
+                    {new Date(when).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </time>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : (
+          <p>Save a story or bookmark a video to start your timeline.</p>
+        ))}
+      <button
+        type="button"
+        disabled={busy}
+        style={{ textDecoration: 'underline', paddingBlock: 10 }}
+        onClick={() => load(false)}
+      >
+        Refresh briefing
+      </button>
       {last && (
         <p>
           Last video ·{' '}
@@ -278,6 +379,7 @@ export function Briefing({
         Choose a topic to guide suggestions in this portal. In private Leo, ask “My Guardian
         briefing”.
       </p>
+      <p>Try “Set my interest to Nature” or “Show my video bookmark” in private Leo.</p>
       <label>
         My interest{' '}
         <select

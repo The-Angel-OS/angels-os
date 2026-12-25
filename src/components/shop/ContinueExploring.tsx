@@ -77,7 +77,14 @@ export function ContinueExploring({
       style={{ marginBlock: 12, border: '1px solid #64748b', borderRadius: 12, padding: 16 }}
     >
       <h3 style={{ fontWeight: 700 }}>Continue exploring</h3>
-      <Briefing tenant={tenant} request={request} href={href} pick={pick} />
+      <Briefing
+        key={tenant}
+        walk={walk}
+        tenant={tenant}
+        request={request}
+        href={href}
+        pick={pick}
+      />
       {first ? (
         <p>
           Most recently saved ·{' '}

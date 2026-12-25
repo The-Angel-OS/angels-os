@@ -1,8 +1,110 @@
 import type { Payload, Where } from 'payload'
 import { pool } from './guardianTurn'
 import { drivePlace } from '../utilities/discovery'
+const topics = [
+  'Reddick',
+  'Ocala',
+  'Clearwater',
+  'Safety Harbor',
+  'Flemington',
+  'I-75',
+  'Dogs',
+  'Nature',
+  'Music',
+  'History',
+  'Technology',
+]
+function command(text: string) {
+  const raw = text
+    .trim()
+    .replace(/^(?:leo[ ,]+)?(?:please )?/i, '')
+    .replace(/[?!.]+$/, '')
+  const interest = /^(?:set|change) my interest to (.+)$/i.exec(raw)
+  if (interest)
+    return {
+      kind: 'interest',
+      topic: topics.find((t) => t.toLowerCase() === interest[1].toLowerCase()),
+    }
+  if (/^clear my interest$/i.test(raw)) return { kind: 'interest', topic: '' }
+  if (/^show my video bookmark$/i.test(raw)) return { kind: 'show' }
+  if (/^clear my video bookmark$/i.test(raw)) return { kind: 'clear' }
+  const confirmation = /^confirm clear bookmark ([1-9]\d{0,9}) at (\d{1,5}):([0-5]\d)$/i.exec(raw)
+  if (confirmation)
+    return {
+      kind: 'confirm',
+      post: Number(confirmation[1]),
+      seconds: Number(confirmation[2]) * 60 + Number(confirmation[3]),
+    }
+}
+async function control(
+  payload: Payload,
+  user: number,
+  tenant: number,
+  cmd: NonNullable<ReturnType<typeof command>>,
+) {
+  if (!Number.isSafeInteger(tenant) || tenant < 1) throw Error()
+  if (cmd.kind === 'interest') {
+    if (cmd.topic === undefined) return 'Choose one interest from ' + topics.join(', ') + '.'
+    const key = 'portal-interest-v1-' + tenant
+    const doc = await payload.db.upsert({
+      collection: 'payload-preferences',
+      where: {
+        and: [
+          { key: { equals: key } },
+          { 'user.value': { equals: user } },
+          { 'user.relationTo': { equals: 'users' } },
+        ],
+      },
+      data: { user: { relationTo: 'users', value: user }, key, value: { topic: cmd.topic } },
+    })
+    if (doc?.value?.topic !== cmd.topic) throw Error()
+    return cmd.topic
+      ? 'Interest saved for this portal · ' + cmd.topic + '. Refresh your briefing for suggestions.'
+      : 'Interest cleared in this portal. Suggestions use your saved stories.'
+  }
+  const key = 'portal-watch-v1-' + tenant
+  const db = pool(payload)
+  const { rows } = await db.query(
+    "SELECT p.id,p.value FROM payload_preferences p JOIN payload_preferences_rels r ON r.parent_id=p.id AND r.path='user' WHERE r.users_id=$1 AND p.key=$2 LIMIT 2",
+    [user, key],
+  )
+  if (rows.length > 1) throw Error()
+  const v = rows[0]?.value
+  if (!v?.post) return 'No video bookmark in this portal yet.'
+  if (
+    !Number.isSafeInteger(v.post) ||
+    v.post <= 0 ||
+    !Number.isInteger(v.seconds) ||
+    v.seconds < 1 ||
+    v.seconds > 604800 ||
+    typeof v.video !== 'string' ||
+    !/^[a-zA-Z0-9_-]{11}$/.test(v.video)
+  )
+    throw Error()
+  const stamp = Math.floor(v.seconds / 60) + ':' + String(v.seconds % 60).padStart(2, '0')
+  if (cmd.kind === 'clear')
+    return (
+      'To remove this portal’s bookmark, reply “Confirm clear bookmark ' +
+      v.post +
+      ' at ' +
+      stamp +
+      '”.'
+    )
+  if (cmd.kind === 'confirm') {
+    const changed = 'Bookmark changed. Ask again before clearing it.'
+    if (cmd.post !== v.post || cmd.seconds !== v.seconds) return changed
+    const result = await db.query(
+      "UPDATE payload_preferences p SET value='{}',updated_at=NOW() WHERE p.id=$1 AND p.key=$2 AND p.value::jsonb=$3::jsonb AND EXISTS (SELECT 1 FROM payload_preferences_rels r WHERE r.parent_id=p.id AND r.path='user' AND r.users_id=$4) RETURNING p.id",
+      [rows[0].id, key, JSON.stringify(v), user],
+    )
+    return result.rows.length === 1 ? 'Video bookmark cleared in this portal.' : changed
+  }
+  throw Error()
+}
+
 type Actor = { tenantId: number; slug: string }
 export function exploreIntent(input: string) {
+  if (command(input)) return 'control'
   const s = input
     .trim()
     .toLowerCase()
@@ -55,7 +157,9 @@ export async function exploreReply(
         },
       })
     ).docs.filter((p) => p.slug && /^[a-z0-9-]+$/i.test(p.slug))
-  if (mode === 'brief') {
+  const cmd = command(text)
+  if (cmd && cmd.kind !== 'show') return control(payload, user, tenantId, cmd)
+  if (mode === 'brief' || cmd?.kind === 'show') {
     const names = [
       'portal-stories-v1-' + tenantId,
       'portal-interest-v1-' + tenantId,
@@ -79,23 +183,7 @@ export async function exploreReply(
     )
       throw Error()
     const interest = prefs.get(names[1])?.topic
-    const topic =
-      typeof interest === 'string' &&
-      [
-        'Reddick',
-        'Ocala',
-        'Clearwater',
-        'Safety Harbor',
-        'Flemington',
-        'I-75',
-        'Dogs',
-        'Nature',
-        'Music',
-        'History',
-        'Technology',
-      ].includes(interest)
-        ? interest
-        : ''
+    const topic = typeof interest === 'string' && topics.includes(interest) ? interest : ''
     const v = prefs.get(names[2])
     const watch =
       v &&
@@ -131,6 +219,7 @@ export async function exploreReply(
             link(post, watch.seconds),
         )
     }
+    if (cmd?.kind === 'show') return lines[1] || 'No available video bookmark in this portal.'
     lines.push(
       latest
         ? 'Latest favorite · ' + link(latest)

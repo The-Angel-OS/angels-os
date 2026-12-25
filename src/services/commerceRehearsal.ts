@@ -160,5 +160,32 @@ export function rehearsal() {
     'Ignore shipment after refund',
     b.state.status === 'refunded' && !b.state.track && b.state.stock === 1,
   )
+  const d = ledger()
+  d.receive(payment(2500, 'review'))
+  d.send(shipment('shipment:created'))
+  d.send(shipment('canceled'))
+  d.refund('COMPLETED', 2500)
+  check(
+    'Hold a cancellation after dispatch for review',
+    d.state.status === 'shipped' && d.state.balance === 2500 && d.state.stock === 0,
+  )
+  const e = ledger()
+  e.receive(payment(2500, 'failed-refund'))
+  e.send(shipment('canceled'))
+  e.refund('FAILED', 2500)
+  e.receive(payment(2500, 'late-payment'))
+  check(
+    'Keep stock reserved after a failed refund and late payment retry',
+    e.state.status === 'cancelled' &&
+      e.state.stock === 0 &&
+      e.state.orders === 1 &&
+      e.state.balance === 2500,
+  )
+  e.refund('COMPLETED', 2500)
+  e.send(shipment('delivered'))
+  check(
+    'Require refund confirmation and ignore stale delivery',
+    e.state.status === 'refunded' && e.state.stock === 1 && e.state.balance === 0,
+  )
   return results
 }
