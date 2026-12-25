@@ -56,3 +56,11 @@ export function picks<T extends Story>(
   for (let i = 0; i < 3 && selected.length < 3; i++) next(candidates, day + i)
   return selected
 }
+
+export const places = ['Reddick', 'Ocala', 'Clearwater', 'Safety Harbor', 'Flemington', 'I-75']
+export function drivePlace(area: unknown, title: string) {
+  return (
+    places.find((p) => p === area) ||
+    places.find((p) => title.toLowerCase().includes(p.toLowerCase()))
+  )
+}

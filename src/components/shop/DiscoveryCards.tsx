@@ -1,7 +1,16 @@
 'use client'
+import { SavedStories } from './SavedStories'
 import React, { useEffect, useState } from 'react'
 type Card = { id: number; title: string; slug: string; date: string; image: string }
-export function DiscoveryCards({ cards, portal }: { cards: Card[]; portal: string }) {
+export function DiscoveryCards({
+  cards,
+  portal,
+  tenant,
+}: {
+  cards: Card[]
+  portal: string
+  tenant?: number
+}) {
   const key = 'portal.favorites.v1.' + portal
   const [saved, setSaved] = useState<Card[]>([])
   const [ready, readyNow] = useState(false)
@@ -101,6 +110,15 @@ export function DiscoveryCards({ cards, portal }: { cards: Card[]; portal: strin
             </div>
           ))}
         </details>
+        {tenant && (
+          <SavedStories
+            tenant={tenant}
+            walk={portal === 'clearwater-cruisin'}
+            request={(url, init) => fetch(url, init)}
+            href={(p) => '/posts/' + p.slug}
+            candidates={Array.from(new Map([...cards, ...saved].map((c) => [c.id, c])).values())}
+          />
+        )}
       </div>
     </>
   )

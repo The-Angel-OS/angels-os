@@ -45,6 +45,17 @@ export function CrewRehearsal({ design, sizes }: { design: string; sizes: readon
     <section className="my-5 rounded-xl border p-4 space-y-3">
       <h2 className="font-semibold">Administrator checkout test · Square sandbox</h2>
       <p>Test prices only. No real charge, order or shipment.</p>
+      <details>
+        <summary className="cursor-pointer underline">Before opening checkout</summary>
+        <ul className="list-disc pl-5">
+          <li>Check each size against current supplier stock and production cost.</li>
+          <li>Approve retail prices, destination shipping, tax and returns before selling.</li>
+          <li>Verify order handoff and cancellation separately. Supplier access is read-only.</li>
+        </ul>
+        <a href="/dashboard/products" className="underline">
+          Review products and margins
+        </a>
+      </details>
       <label>
         White · Size{' '}
         <select
