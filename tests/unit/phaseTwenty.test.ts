@@ -3,7 +3,7 @@ import { rehearsal } from '../../src/services/commerceRehearsal'
 describe('Offline commerce rehearsal', () => {
   it('isolates each paid, shipped and refunded fixture', () => {
     const checks = rehearsal()
-    expect(checks).toHaveLength(7)
+    expect(checks).toHaveLength(11)
     expect(checks.filter((c) => !c.pass)).toEqual([])
     expect(rehearsal()).toEqual(checks)
   })
