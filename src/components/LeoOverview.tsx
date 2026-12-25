@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react'
 
 type Props = {
+  topic?: 'publishing' | 'media'
   user: string
   space?: string
   channel?: string
@@ -15,9 +16,16 @@ type Brief = {
   body: string | null
   revision: string | null
   pending: number
-  operations: null | { rooms: number; drafts: number; orders: number; uploads: number }
+  operations: null | {
+    rooms: number
+    drafts: number
+    orders: number
+    uploads: number
+    uncovered?: number
+    undescribed?: number
+  }
 }
-export function LeoOverview({ user, space, channel, origin = '', token }: Props) {
+export function LeoOverview({ topic, user, space, channel, origin = '', token }: Props) {
   const [brief, show] = useState<Brief>(),
     [draft, write] = useState(''),
     [proposal, preview] = useState<'save' | 'forget'>()
@@ -120,6 +128,55 @@ export function LeoOverview({ user, space, channel, origin = '', token }: Props)
       ['New media · 24 hours', ops.uploads, 'media'],
       ['Processing orders', ops.orders, 'orders'],
     )
+  const suggestions = [
+    {
+      count: brief?.pending,
+      task: 'Check pending file reviews',
+      evidence: 'pending file reviews',
+      path: 'my-nimue#credit-history',
+    },
+    {
+      count: ops?.uncovered,
+      task: 'Choose cover art for drafts',
+      evidence: 'drafts without a hero or sharing image',
+      path: 'posts',
+      topic: 'publishing',
+    },
+    {
+      count: ops?.undescribed,
+      task: 'Review image descriptions',
+      evidence: 'images added in 24 hours with blank alt text',
+      path: 'media',
+      topic: 'media',
+    },
+    {
+      count: ops?.orders,
+      task: 'Check order progress',
+      evidence: 'orders in processing',
+      path: 'orders',
+    },
+    {
+      count: ops?.rooms,
+      task: 'Check setup and cleanup times',
+      evidence: 'room blocks over the next seven days',
+      path: 'admin/bookings',
+    },
+    {
+      count: ops?.drafts,
+      task: 'Review drafts before publishing',
+      evidence: 'draft posts',
+      path: 'posts',
+      topic: 'publishing',
+    },
+    {
+      count: ops?.uploads,
+      task: 'Inspect recent uploads',
+      evidence: 'media items added in 24 hours',
+      path: 'media',
+      topic: 'media',
+    },
+  ]
+  const suggestion = suggestions.find((s) => (!topic || s.topic === topic) && s.count)
   return (
     <fieldset
       aria-label="Leo portal overview"
@@ -139,13 +196,48 @@ export function LeoOverview({ user, space, channel, origin = '', token }: Props)
         style={{ minHeight: 44, textDecoration: 'underline' }}
         onClick={() => void submit('load')}
       >
-        {brief ? 'Refresh overview' : 'Open portal overview'}
+        {brief ? 'Refresh overview' : topic ? 'Review ' + topic : 'Open portal overview'}
       </button>
       <p role="status">{busy ? 'Checking…' : status}</p>
       {brief && (
         <>
           <strong>{brief.name}</strong>
           <p>Portal and database responded · {new Date(brief.checked).toLocaleString()}</p>
+          {suggestion ? (
+            <section
+              aria-label="Suggested review"
+              style={{ padding: 12, borderLeft: '3px solid #38bfa1', marginBlock: 10 }}
+            >
+              <strong>{suggestion.task}</strong>
+              <p>
+                Based on {suggestion.count} · {suggestion.evidence}
+              </p>
+              <a
+                href={origin + '/dashboard/' + suggestion.path}
+                target={token ? '_blank' : undefined}
+                rel="noopener noreferrer"
+              >
+                Open for review ↗
+              </a>{' '}
+              <button
+                type="button"
+                style={{ minHeight: 44, textDecoration: 'underline' }}
+                onClick={() => {
+                  write(suggestion.task + ' on ' + brief.name)
+                  preview('save')
+                  say('')
+                }}
+              >
+                Preview as focus
+              </button>
+            </section>
+          ) : (
+            <p>
+              {topic && !ops
+                ? 'This review requires portal manager access.'
+                : 'No matching items in this check.'}
+            </p>
+          )}
           <div
             style={{
               display: 'grid',

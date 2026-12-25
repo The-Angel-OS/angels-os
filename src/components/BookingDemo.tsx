@@ -117,7 +117,7 @@ export function BookingDemo({
         action === 'load'
           ? { action }
           : action === 'save'
-            ? { action, revision, snapshot: { fields, bookings } }
+            ? { action, revision, snapshot: { fields, bookings, requests } }
             : { action, revision }
       const response = await fetch(origin + '/api/practice-day', {
         method: 'POST',
@@ -151,7 +151,8 @@ export function BookingDemo({
         pickWeek(1)
         times(1)
         view(false)
-        queue([])
+        queue(result.snapshot.requests ?? [])
+        advance((result.snapshot.requests?.at(-1)?.id ?? 0) + 1)
         decide(undefined)
         set(result.snapshot.fields)
         save(result.snapshot.bookings)
@@ -199,8 +200,8 @@ export function BookingDemo({
         <details>
           <summary>Private practice day · Save or resume</summary>
           <p>
-            Resume replaces local edits. Reset affects the local day only. Finish a move or preview
-            before saving.
+            Saving includes pending requests and the waitlist. Resume replaces local edits. Reset
+            affects the local day only. Finish a move or preview before saving.
           </p>
           <button
             type="button"
@@ -377,8 +378,9 @@ export function BookingDemo({
         <section aria-label="Provider practice queue">
           <h4>Provider requests · {requests.length} / 24</h4>
           <p>
-            Single visits only. Requests stay in this session and clear on reset, resume or exit.
-            Accepted visits join your practice schedule. No real notifications.
+            Single visits only. Save practice day before leaving to keep requests in queue order.
+            Resume saved day to continue. Accepted visits join your practice schedule. No real
+            notifications.
           </p>
           {customer && (
             <button

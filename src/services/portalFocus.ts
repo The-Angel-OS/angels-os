@@ -23,6 +23,8 @@ const input = z.discriminatedUnion('action', [
 export const operationsSQL = `select
  (select count(*)::int from guardian_reservations where tenant_id=$1 and cancelled_at is null and occupied && tstzrange(now(),now()+interval '7 days','[)')) as rooms,
  (select count(*)::int from posts where tenant_id=$1 and _status='draft') as drafts,
+ (select count(*)::int from posts where tenant_id=$1 and _status='draft' and hero_media_id is null and meta_image_id is null) as uncovered,
+ (select count(*)::int from media where tenant_id=$1 and created_at>=now()-interval '24 hours' and mime_type like 'image/%' and nullif(trim(alt),'') is null) as undescribed,
  (select count(*)::int from orders where tenant_id=$1 and status::text='processing') as orders,
  (select count(*)::int from media where tenant_id=$1 and created_at>=now()-interval '24 hours') as uploads`
 export async function focusContext(
