@@ -1,3 +1,4 @@
+import {LeoOverview} from '@/components/LeoOverview'
 import {CreditDesk} from '@/components/CreditDesk'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -46,7 +47,7 @@ export default async function MyNimue() {
     if (!(error instanceof Error) || error.message !== 'Personal space requires review') throw error
     return (
       <section className="max-w-xl space-y-4 p-5" role="alert">
-        <h1 className="text-3xl font-semibold">My Nimue</h1>{grants.totalDocs>0&&<CreditDesk/>}
+        <h1 className="text-3xl font-semibold">My Nimue</h1>{grants.totalDocs>0&&<><LeoOverview user={String(owner)}/><CreditDesk/></>}
         <h2 className="text-lg font-medium">Private space needs a membership review</h2>
         <p>Your journal and uploads are hidden. Ask a portal administrator to confirm that this
           space is private and has just one member, its original owner.</p>
@@ -58,7 +59,7 @@ export default async function MyNimue() {
   if (!home)
     return (
       <section className="max-w-xl space-y-4 p-5">
-        <h1 className="text-3xl font-semibold">My Nimue</h1>{grants.totalDocs>0&&<CreditDesk/>}
+        <h1 className="text-3xl font-semibold">My Nimue</h1>{grants.totalDocs>0&&<><LeoOverview user={String(owner)}/><CreditDesk/></>}
         <p>
           You have no personal sync space here yet. In Nimue, open Camera Sync, choose a portal you
           own and select Use My Nimue. Then review the channels and enable sync.
@@ -145,7 +146,7 @@ export default async function MyNimue() {
       </div>
       {canRecord&&<TripBook expectedOwner={owner} expectedSite={site.id}/>}
       <div id="my-files" />
-      <CreditDesk/>
+      <><LeoOverview user={String(owner)}/><CreditDesk/></>
       <Suitcase site={site.id} space={home} items={JSON.parse(JSON.stringify(items))} />
       <Transfer site={site.id} files={portable} />
       <p className="text-sm">

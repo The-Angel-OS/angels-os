@@ -173,3 +173,7 @@ See [The lesson and the room](docs/guardian-phase-forty-five.md) for provider an
 ## Phase 48 · Practice weeks and file review
 
 [Rehearsal and review guide](docs/guardian-phase-forty-eight.md). Try a weekly series as a customer or review owner-authorized requests in My Nimue. Apply scripts/guardian-credit.sql before enabling the queue.
+
+## Phase 49 · Leo’s portal overview
+
+In private Leo chat, ask “What needs attention?” or open Portal overview. Choose Set as focus, review the wording and confirm. Each person has one focus per portal. Use Forget to clear it. In the booking demo, switch between customer and organizer to rehearse requests and a waitlist without contacting anyone.

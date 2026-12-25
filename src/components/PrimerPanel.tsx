@@ -1,4 +1,5 @@
 'use client'
+import {LeoOverview} from './LeoOverview'
 import {roomRequest} from './roomRequest'
 import { BookingPlan, planningIntent } from './BookingPlan'
 import { localDay } from './photoDay'
@@ -89,6 +90,7 @@ type Props = {
 export function PrimerCard(props: Props) {
   const { user, space, channel, question, origin } = props
   if (!user || channel !== 'dm-' + user + '-leo' || !/^\d+$/.test(space)) return null
+  if (/^(?:(?:show|open) (?:my |the )?)?(?:portal overview|portal focus|what needs attention)(?: here)?[.!?]?$/i.test(question.trim()))return <LeoOverview key={JSON.stringify([origin,user,space,channel])} {...props}/>
   if (/^(?:help me )?review (?:my )?(?:file ownership|older uploads|missing credits)[.!?]?$/i.test(question.trim())) {
  if(origin!==''&&!/^https:\/\/(?:[a-z0-9-]+\.)?spacesangels\.com$/i.test(origin))return null
  return <section aria-label="Leo file review"><h3>Review file ownership</h3>

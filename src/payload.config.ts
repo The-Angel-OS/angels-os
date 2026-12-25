@@ -2263,6 +2263,9 @@ export default buildConfig({
 
     // ─── Model A Creator-Owned Print-on-Demand (Printful OAuth / Printify) ──
     {
+      path: '/portal-focus', method:'post', handler:async req => (await import('./services/portalFocus')).portalFocus(req),
+    },
+    {
       path: '/credit-review', method:'post', handler:async req => (await import('./services/creditReview')).creditReview(req),
     },
     {
