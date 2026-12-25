@@ -22,6 +22,20 @@ export const day = z
       duration: z.string().regex(/^[1-9]\d{0,2}$/),
       buffer: z.string().regex(/^\d{1,3}$/),
     }),
+    requests: z
+      .array(
+        z.strictObject({
+          id: z.number().int().min(1).max(2147483647),
+          week: z.number().int().min(1).max(12),
+          start: minute,
+          end: minute,
+          from: minute,
+          until: minute,
+          guests: positive,
+        }),
+      )
+      .max(24)
+      .optional(),
     bookings: z
       .array(
         z.strictObject({
@@ -35,11 +49,22 @@ export const day = z
       )
       .max(96),
   })
-  .refine(({ fields: f, bookings: b }) => {
+  .refine(({ fields: f, bookings: b, requests = [] }) => {
     const open = minutes(f.opens),
       close = minutes(f.closes)
     return (
       open < close &&
+      requests.every(
+        (x, i) =>
+          (!i || requests[i - 1].id < x.id) &&
+          x.from >= open &&
+          x.from <= x.start &&
+          x.start < x.end &&
+          x.end - x.start <= 999 &&
+          x.start - x.from === x.until - x.end &&
+          x.until <= close &&
+          Number(x.guests) <= Number(f.capacity),
+      ) &&
       b.every(
         (x, i) =>
           (!i || (x.week ?? 1) >= (b[i - 1].week ?? 1)) &&
@@ -93,7 +118,10 @@ export async function practiceStore(
           args,
         )
       : await db.query(
-          'UPDATE guardian_practice_days SET revision=$3,snapshot=$4,updated_at=now() WHERE tenant_id=$1 AND owner_id=$2 AND revision=$5',
+          // A pre-queue client must not silently discard a saved waitlist.
+          `UPDATE guardian_practice_days SET revision=$3,snapshot=$4,updated_at=now()
+           WHERE tenant_id=$1 AND owner_id=$2 AND revision=$5
+           AND ($4::jsonb ? 'requests' OR coalesce(jsonb_array_length(snapshot::jsonb->'requests'),0)=0)`,
           [...args, b.revision],
         )
   return result.rowCount === 1 ? { status: 200, revision } : { status: 409 }

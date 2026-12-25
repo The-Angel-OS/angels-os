@@ -97,6 +97,6 @@ it('restores saved appointments and surfaces stale changes', async () => {
   expect(JSON.parse(req.mock.calls[1][1].body)).toEqual({
     action: 'save',
     revision: 'abc',
-    snapshot: { fields, bookings: [b] },
+    snapshot: { fields, bookings: [b], requests: [] },
   })
 })
