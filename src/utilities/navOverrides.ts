@@ -1,3 +1,4 @@
+import {discoverySetting,type DiscoverySetting} from './discovery'
 /**
  * Nav overrides — the small editable layer on top of a fully DERIVED menu.
  *
@@ -21,6 +22,7 @@ import type { Payload } from 'payload'
 import { getJsonSetting, setJsonSetting } from '@/services/SettingService'
 
 export interface NavOverrides {
+  discovery?: DiscoverySetting
   /** URLs never shown, e.g. ['/shop'] on a portal that sells but doesn't advertise it. */
   shortcuts?: string[]
   hidden: string[]
@@ -52,12 +54,14 @@ export function normalizeNavOverrides(raw: unknown): NavOverrides {
     Array.isArray(v)
       ? Array.from(new Set(v.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)))
       : []
+  const discovery=discoverySetting(o.discovery)
   const max = Number(o.maxInline)
   const pinned = list(o.pinned)
   const demoted = list(o.demoted)
   const order = list(o.order)
   return {
     ...(Array.isArray(o.shortcuts)?{shortcuts:list(o.shortcuts).filter(k=>/^(posts|events|products):[1-9]\d{0,9}$/.test(k)).slice(0,12)}:{}),
+    ...(discovery?{discovery}:{}),
     hidden: list(o.hidden),
     pinned,
     ...(demoted.length > 0 ? { demoted } : {}),

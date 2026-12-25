@@ -208,6 +208,7 @@ export default async function DashboardMenuEditorPage({
       initialPages={pages}
       initialPosts={recentPosts}
       initialOverrides={navOverrides}
+      dailyDefault={tenant?.slug==='clearwater-cruisin'}
       sections={derivedSections}
       prefix={prefix}
       siteName={(tenant as { branding?: { siteName?: string }; name?: string } | null)?.branding?.siteName || (tenant as { name?: string } | null)?.name || 'Portal'}

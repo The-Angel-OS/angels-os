@@ -285,7 +285,7 @@ export default async function PostPage({ params }: Args) {
           <CollectionArchive posts={related} showCategories columns={3} />
         </div>
       )}
-      {tenant?.slug==='clearwater-cruisin' && <ClearwaterToday exclude={slug}/>}
+      <ClearwaterToday exclude={slug}/>
     </article>
   )
 }

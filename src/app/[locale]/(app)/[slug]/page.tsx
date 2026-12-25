@@ -148,7 +148,7 @@ export default async function Page({ params, searchParams }: Args) {
   return (
     <article className={opensWithAtlas ? 'pt-0 pb-24' : bleedsToTop ? 'pb-24' : 'pt-16 pb-24'}>
       {opensWithAtlas ? null : (homeSplash ?? <RenderHero {...hero} />)}
-      {slug==='home' && <ClearwaterToday/>}
+      {slug==='home' && <ClearwaterToday archive={layout?.reduce((limit,b)=>b.blockType==='archive'&&b.populateBy!=='selection'&&b.relationTo==='posts'?Math.max(limit,b.limit??0):limit,0)}/>}
       <RenderBlocks
         blocks={layout}
         tenantSlug={tenantSlug}
