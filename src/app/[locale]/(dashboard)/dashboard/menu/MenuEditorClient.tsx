@@ -31,6 +31,7 @@ export interface RecentPostItem {
 }
 
 export interface MenuNavOverrides {
+  discovery?: {enabled:boolean;heading:string;topics:string}
   shortcuts?: string[]
   hidden: string[]
   pinned: string[]
@@ -44,6 +45,7 @@ interface Props {
   targets?:Shortcut[]
   initialPages: PageTreeItem[]
   initialPosts: RecentPostItem[]
+  dailyDefault?:boolean
   initialOverrides: MenuNavOverrides
   sections: MenuSectionItem[]
   prefix: string
@@ -72,6 +74,7 @@ export function MenuEditorClient({
   targets=[],
   initialPages,
   initialPosts,
+  dailyDefault=false,
   initialOverrides,
   sections: initialSections,
   prefix,
@@ -83,6 +86,7 @@ export function MenuEditorClient({
   const [pages, setPages] = useState<PageTreeItem[]>(initialPages)
   const [posts, setPosts] = useState<RecentPostItem[]>(initialPosts)
   const [sections, setSections] = useState<MenuSectionItem[]>(initialSections)
+  const [choice, setChoice]=useState(initialOverrides.discovery ?? {enabled:dailyDefault,heading:'',topics:''})
   const [overrides, setOverrides] = useState<MenuNavOverrides>(initialOverrides)
 
   const [saving, setSaving] = useState(false)
@@ -453,6 +457,16 @@ export function MenuEditorClient({
   }
   return (
     <div className="space-y-6">
+      <details className="rounded-xl border p-4 mb-4">
+        <summary className="cursor-pointer font-semibold">Daily story picks · {overrides.discovery?(overrides.discovery.enabled?'On':'Off'):'Portal default'}</summary>
+        <p className="text-sm my-2">Show up to three public stories on home and article pages. Clearwater Cruisin defaults to on. Other portals start off.</p>
+        <div className="grid gap-3">
+          <label><input type="checkbox" checked={choice.enabled} onChange={e=>setChoice({...choice,enabled:e.target.checked})}/> Enable daily picks</label>
+          <label>Heading <input className="border rounded p-2 bg-transparent" maxLength={80} value={choice.heading} onChange={e=>setChoice({...choice,heading:e.target.value})}/></label>
+          <label>Topics in titles (up to four, comma separated) <input className="border rounded p-2 bg-transparent" maxLength={80} value={choice.topics} onChange={e=>setChoice({...choice,topics:e.target.value})}/></label>
+          <button type="button" disabled={saving} className="underline justify-self-start" onClick={()=>void persistOverrides({...overrides,discovery:choice},'Daily picks saved')}>Save daily picks</button>
+        </div>
+      </details>
       <details className="rounded-xl border p-4">
         <summary className="cursor-pointer font-semibold">Arrange the live menu · {visibleLinks.length} links</summary>
         <p className="my-3 text-sm">Drag to a position or use the arrows. Changes save immediately. Pinned links and More placement still take priority. Manage child pages below.</p>
