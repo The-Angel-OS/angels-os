@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { money } from '@/services/quoteMath'
-import {compareDelivery,deliveryRange,type DeliveryCard as Quote} from '@/services/merchantMath'
+import {marginRange,compareDelivery,deliveryRange,type DeliveryCard as Quote} from '@/services/merchantMath'
 import { requiredPrice } from '@/services/supplierQuotes'
 const usd = (n: number) => (n / 100).toLocaleString('en-US', { currency: 'USD', style: 'currency' })
 const labels = [
@@ -155,6 +155,7 @@ export function SupplierCheck() {
       {rows.map((q, i) => (
         <article key={i} className="space-y-2 rounded-lg border p-3">
           <strong>{q.title}</strong>
+          {q.matrix?.length ? <VariantTable quote={q}/> : null}
           {q.issue ? (
             <p>Hold · {q.issue}</p>
           ) : (
@@ -180,4 +181,22 @@ function DeliveryRange({quote}:{quote:Quote}){
  const r=deliveryRange(quote)
  if(!r)return null
  return <p className="rounded border p-3">{r.high<=0?'Hold · No rate leaves a positive margin. ':''}Covering one US shipment leaves {usd(r.low)} to {usd(r.high)} per item. Best margin {r.bestPercent}%. Break-even across all listed rates starts at {usd(r.floor)} before fees, taxes, ads and returns.</p>
+}
+
+function VariantTable({quote}:{quote:Quote}){
+ const [price,set]=useState('24.95')
+ const cents=money(price)
+ return <details className="border rounded-lg p-3">
+   <summary className="cursor-pointer font-medium">{quote.matrix?.length} supplier variants · Compare delivery margins</summary>
+   <p className="mt-3 text-sm">Read-only catalog check. Amounts assume one US shipment paid by the shop. Fees, tax and returns are excluded. This worksheet changes no prices.</p>
+   <label>Test price in USD <input className="w-24 border bg-background p-2" inputMode="decimal" value={price} onChange={e=>set(e.target.value)}/></label>
+   <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+   <thead><tr>{['Variant','Catalog price','Unit cost','US shipping','After delivery'].map(h=><th className="py-2 pr-4" key={h}>{h}</th>)}</tr></thead>
+   <tbody>{quote.matrix?.map((row,i)=>{
+     const range=cents==null?null:marginRange(row,cents)
+     return <tr key={i} className="border-t"><td className="py-2 pr-4">{row.label}{!row.stock?' · Unavailable':''}</td>
+       <td>{row.retail?usd(row.retail):'—'}</td><td>{row.cost?usd(row.cost):'—'}</td><td>{row.shipping.map(usd).join(' / ')||'Unverified'}</td>
+       <td className={range&&range[0]<=0?'text-destructive':''}>{range?range.map(usd).join(' – '):'Review'}</td></tr>
+   })}</tbody></table></div>
+ </details>
 }

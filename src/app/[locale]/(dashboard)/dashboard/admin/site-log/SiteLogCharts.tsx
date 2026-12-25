@@ -75,7 +75,7 @@ export function SiteLogCharts({
         ])
         if (cancelled) return
 
-        setCounts(engagement?.rows?.length===6 ? Object.fromEntries(engagement.rows.map((row:ChartRow)=>[row.label,Number(row.views)])) : null)
+        setCounts(engagement?.rows?.length===8 ? {...Object.fromEntries(engagement.rows.map((row:ChartRow)=>[row.label,Number(row.views)])),follows:engagement.follows} : null)
         const rawSeries: ChartRow[] = (timeRes.rows || []).map((r: ChartRow) => ({
           label: String(r.label || ''),
           views: Number(r.views || 0),
@@ -193,6 +193,9 @@ export function SiteLogCharts({
             ['Multiple pages spanning 30s+',counts.engaged.toLocaleString()],
             ['Fast repeat pairs',counts.pairs.toLocaleString()],
             ['Shop then product',counts.onward+' of '+counts.shops],
+            ['Design preview IDs',counts.previews.toLocaleString()],
+            ['Preview then story',counts.readers+' of '+counts.previews],
+            ...(counts.follows!=null?[['Following now (accounts)',counts.follows.toLocaleString()]]:[]),
           ].map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}
         </dl>}
         <p className="text-xs text-muted-foreground">These counts use daily IDs, which change at midnight UTC. They cannot identify returning people or measure reading time. Fast pairs are exactly two hits to one path within five seconds. They can indicate reloads, duplicate tracking or automation. Shop progression requires a later product view on the same portal.</p>

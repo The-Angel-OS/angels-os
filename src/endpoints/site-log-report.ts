@@ -84,7 +84,9 @@ export function buildAggregateSql(
       SELECT tenant_id, visitor_hash, count(*) hits, count(DISTINCT path) paths,
         max(created_at)-min(created_at) span,
         min(created_at) FILTER (WHERE path='/shop') shop,
-        max(created_at) FILTER (WHERE path LIKE '/products/%') product
+        max(created_at) FILTER (WHERE path LIKE '/products/%') product,
+        min(created_at) FILTER (WHERE path IN ('/shop/preview/soul-van','/shop/preview/escape-crew')) preview,
+        max(created_at) FILTER (WHERE path LIKE '/posts/%') story
       ${base} AND visitor_hash IS NOT NULL
       GROUP BY tenant_id, visitor_hash
     )
@@ -93,9 +95,11 @@ export function buildAggregateSql(
       count(*) FILTER (WHERE paths>1 AND span>=interval '30 seconds') engaged,
       count(*) FILTER (WHERE paths=1 AND hits=2 AND span<=interval '5 seconds') pairs,
       count(*) FILTER (WHERE shop IS NOT NULL) shops,
-      count(*) FILTER (WHERE product>shop) onward FROM grouped) totals
+      count(*) FILTER (WHERE product>shop) onward,
+      count(*) FILTER (WHERE preview IS NOT NULL) previews,
+      count(*) FILTER (WHERE story>preview) readers FROM grouped) totals
     CROSS JOIN LATERAL (VALUES ('ids',ids),('multi',multi),('engaged',engaged),
-      ('pairs',pairs),('shops',shops),('onward',onward)) AS m(metric,amount)
+      ('pairs',pairs),('shops',shops),('onward',onward),('previews',previews),('readers',readers)) AS m(metric,amount)
     LIMIT $3`,
     pages: `SELECT path AS label, COUNT(*)::int AS views,
               COUNT(DISTINCT visitor_hash)::int AS visitors
@@ -331,9 +335,19 @@ export const siteLogReportHandler: PayloadHandler = async (req) => {
       ),
       [Number(tenantId), since, limit],
     )
+    let follows: number | undefined
+    if(type==='engagement' && !platformScope){
+      const totals=await pool.query(
+        `SELECT count(DISTINCT r.users_id)::int AS total FROM tenants t
+         LEFT JOIN payload_preferences p ON p.key='clearwater-crew-v1' AND p.value->>'following'='true'
+         LEFT JOIN payload_preferences_rels r ON r.parent_id=p.id AND r.path='user'
+         WHERE t.id=$1 AND t.domain='clearwater-cruisin.spacesangels.com' GROUP BY t.id`,[tenantId])
+      follows=totals.rows[0]?.total
+    }
     return Response.json({
       type,
       days,
+      follows,
       scope: platformScope ? 'platform' : 'tenant',
       rows: result.rows ?? [],
     })
