@@ -254,6 +254,7 @@ export default async function PostPage({ params }: Args) {
       {video?.provider === 'youtube' && video.videoId ? (
         <div className="container my-8">
           <YouTubeWatchPane
+            tenantId={Number(tenantId)} postId={Number(id)}
             videoId={video.videoId}
             title={String(title || '')}
             sourceUrl={sourceUrl}

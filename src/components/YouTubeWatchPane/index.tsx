@@ -1,5 +1,6 @@
 'use client'
 
+import {WatchMemory} from '../shop/WatchMemory'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock, ExternalLink, FileText, Film, Maximize2, Play, Search, Sparkles, X } from 'lucide-react'
 import { formatTimestamp, type TranscriptSegment } from '@/utilities/transcriptUtils'
@@ -11,6 +12,8 @@ import {
 } from '@/utilities/videoMeta'
 
 export interface YouTubeWatchPaneProps {
+  tenantId?: number
+  postId?: number
   videoId: string
   title?: string
   sourceUrl?: string | null
@@ -31,7 +34,7 @@ export interface YouTubeWatchPaneProps {
  *   "Jump to Best Part" button when `featuredStartSec > 0`.
  */
 export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
-  videoId,
+  videoId, tenantId, postId,
   title,
   sourceUrl,
   durationSeconds,
@@ -139,6 +142,7 @@ export const YouTubeWatchPane: React.FC<YouTubeWatchPaneProps> = ({
 
   return (
     <div className="w-full">
+      {tenantId && postId ? <WatchMemory key={tenantId+'-'+postId+'-'+videoId} post={postId} video={videoId} tenant={tenantId} frame={iframeRef} seek={seekTo} request={(path,init)=>fetch(path,init)}/> : null}
       {/* Top metadata bar: duration, Road Trip badge, Jump to Best Part, Watch on YouTube */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
