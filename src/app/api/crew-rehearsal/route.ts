@@ -2,6 +2,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { merchantCards } from '@/services/merchantReview'
 import { previewQuote } from '@/services/previewQuote'
+import { rehearsal } from '@/services/commerceRehearsal'
 import { sandboxCycle } from '@/services/sandboxCycle'
 
 export async function POST(req: Request) {
@@ -36,7 +37,11 @@ export async function POST(req: Request) {
       new Date().toISOString().slice(0, 10),
     )
     if (!quote) return fail(409)
-    if (body.action === 'review') return Response.json(quote)
+    if (body.action === 'review') {
+      const checks = rehearsal()
+      if (!checks.length || checks.some((c) => !c.pass)) return fail(409)
+      return Response.json({ ...quote, simulation: checks.map((c) => c.label) })
+    }
     if (body.key !== quote.key) return fail(409)
     const result = await sandboxCycle(quote.key, process.env, quote.total)
     return Response.json({ verified: result.providerVerified })

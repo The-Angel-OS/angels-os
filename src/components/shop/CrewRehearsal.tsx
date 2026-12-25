@@ -1,6 +1,6 @@
 'use client'
 import React, { useState } from 'react'
-type Quote = { price: number; shipping: number; total: number; key: string }
+type Quote = { price: number; shipping: number; total: number; key: string; simulation?: string[] }
 const usd = (n: number) => '$' + (n / 100).toFixed(2)
 export function CrewRehearsal({ design, sizes }: { design: string; sizes: readonly string[] }) {
   const [size, choose] = useState('M')
@@ -74,6 +74,19 @@ export function CrewRehearsal({ design, sizes }: { design: string; sizes: readon
         </select>
       </label>
       <p role="status">{message}</p>
+      {quote?.simulation?.length ? (
+        <details>
+          <summary className="underline cursor-pointer">
+            Fulfillment simulation · {quote.simulation.length} checks passed
+          </summary>
+          <p>Sample events only. No order sent to Printify.</p>
+          <ul>
+            {quote.simulation.map((label) => (
+              <li key={label}>✓ {label}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {quote && (
         <p>
           {usd(quote.price)} + {usd(quote.shipping)} shipping = {usd(quote.total)} USD
