@@ -200,8 +200,11 @@ export default async function DashboardMenuEditorPage({
     updatedAt: String(doc.updatedAt || new Date().toISOString()),
   }))
 
+  const {menuTargets}=await import('@/utilities/menuTargets')
+  const targets=tenantId?await menuTargets(payload,Number(tenantId)).catch(()=>[]):[]
   return (
     <MenuEditorClient
+      targets={targets}
       initialPages={pages}
       initialPosts={recentPosts}
       initialOverrides={navOverrides}

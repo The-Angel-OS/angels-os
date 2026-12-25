@@ -407,6 +407,13 @@ export async function Header({ tenant }: Props) {
     try {
       const payload = await getPayload({ config })
       navOverrides = await getNavOverrides(payload, tenantId)
+      if(navOverrides.shortcuts?.length){
+        const {menuTargets}=await import('@/utilities/menuTargets')
+        const links=await menuTargets(payload,Number(tenantId),navOverrides.shortcuts)
+        const existing=header?.navItems??[]
+        const extra=links.filter(l=>!existing.some((e:{link?:{url?:string|null}})=>e.link?.url===l.url)).map(l=>({id:'shortcut-'+l.key,link:{type:'custom' as const,label:l.label,url:l.url,newTab:false}}))
+        if(header) header={...header,navItems:[...existing,...extra]}
+      }
     } catch (err) {
       console.error('[Header] Failed to read nav overrides:', err)
     }

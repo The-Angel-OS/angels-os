@@ -1,3 +1,4 @@
+import {isLeoThread} from './privateChannel'
 import { ensureDMSpaceMembership } from './ensureSystemSpace'
 
 // Lazy payload accessor — keeps @payload-config out of this module's top level to
@@ -51,6 +52,7 @@ export async function mergeDmChannelGroup(
 ): Promise<DmMergeReport | null> {
   if (!docs?.length) return null
   const slug = String(docs[0].slug)
+  if (isLeoThread(slug)) return null // preserve all legacy Leo threads
 
   // Message count per candidate — channelRef is the stable key post-fold.
   const counts = new Map<string, number>()
@@ -185,15 +187,13 @@ export async function findOrCreateDM(
     : [String(userA), String(userB)].sort()
   const slug = `dm-${parts.join('-')}`
 
-  // Look for the existing channel GLOBALLY — a DM is the user's, not a
-  // tenant's. The slug encodes the participant pair, so the same conversation
-  // must resolve from every portal (tenant-scoped lookup was why each portal
-  // minted its own dm-{u}-leo with a disjoint history).
+  // A Leo slug is stable across client versions. Its portal and space distinguish threads.
+  const scope = agent==='leo' ? [{tenant:{equals:Number(tenantId)}}] : []
   const existing = await payload.find({
     collection: 'channels',
     where: {
       and: [
-        { slug: { equals: slug } },
+        { slug: { equals: slug } }, ...scope,
         { type: { equals: 'dm' } },
       ],
     },
@@ -204,7 +204,7 @@ export async function findOrCreateDM(
 
   if (existing.docs?.length > 0) {
     let canonical = existing.docs[0]
-    if (existing.docs.length > 1) {
+    if (agent !== 'leo' && existing.docs.length > 1) {
       // Legacy per-tenant duplicates — merge them (messages repointed, never
       // dropped) and carry on with the survivor.
       console.warn(
@@ -283,13 +283,13 @@ export async function findOrCreateDM(
     })
   } catch (createErr) {
     // If creation failed (likely due to race condition), re-query for the
-    // channel that the other concurrent request created — globally, same as
+    // channel that the other concurrent request created in the same scope as
     // the primary lookup.
     const retry = await payload.find({
       collection: 'channels',
       where: {
         and: [
-          { slug: { equals: slug } },
+          { slug: { equals: slug } }, ...scope,
           { type: { equals: 'dm' } },
         ],
       },
