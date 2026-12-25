@@ -1,3 +1,4 @@
+import { CruisinPreview, showCruisinPreview } from '@/components/shop/CruisinPreview'
 import {shopCategoryId} from '@/services/shopCategories'
 import { SignStudio } from '@/components/fulfillment/SignStudio'
 import {storefront} from '@/lib/fulfillment/catalog'
@@ -48,6 +49,14 @@ export default async function ShopPage({ searchParams }: Props) {
   const page = Math.max(1, Number.parseInt(pageRaw || '1', 10) || 1)
 
   const categoryId=shopCategoryId(category)
+  const preview = showCruisinPreview(tenant?.domain,tenant?.slug,page,Boolean(searchValue||categoryId))
+  const stories=preview && tenantId ? await payload.find({
+    collection:'posts',depth:0,limit:12,sort:'-publishedOn',select:{title:true,slug:true},
+    where:{and:[{tenant:{equals:tenantId}},{access:{equals:'public'}},{_status:{equals:'published'}},{publishedOn:{less_than_equal:new Date().toISOString()}}]},
+    overrideAccess:false,req:{headers:new Headers({'x-tenant-id':'clearwater-cruisin'})}
+  }).catch(()=>null):null
+  const pool=stories?.docs.filter(s=>s.title && s.slug && /^[a-z0-9-]+$/i.test(s.slug))||[]
+  const daily=pool.length?pool[Math.floor(Date.now()/86400000)%pool.length]:null
   const products = await payload.find({
     collection: 'products',
     draft: false,
@@ -101,6 +110,8 @@ export default async function ShopPage({ searchParams }: Props) {
 
   return (
     <div>
+      {preview && <CruisinPreview />}
+      {daily && <aside className="mb-6 rounded-xl border p-4"><p className="text-xs uppercase tracking-wide text-muted-foreground">Today’s story from the road</p><Link className="mt-1 block text-lg font-semibold underline" href={'/posts/'+daily.slug}>{daily.title}</Link></aside>}
       {hosted&&<section className="mb-8 rounded-2xl bg-slate-950 p-7 text-white">
         <h1 className="text-2xl font-semibold">Official merchandise</h1>
         <p className="my-3 text-sm">Choose your size, check shipping and complete your order on {hosted.provider}.</p>
@@ -121,7 +132,7 @@ export default async function ShopPage({ searchParams }: Props) {
         <FeaturedProductsHero products={products.docs.slice(0, 4)} />
       ) : null}
 
-      {!hosted && !searchValue && products.docs?.length === 0 && (
+      {!preview && !hosted && !searchValue && products.docs?.length === 0 && (
         <div className="rounded-lg border border-dashed border-border bg-card/50 p-12 text-center">
           <p className="mb-4 text-4xl">🛍️</p>
           <p className="text-lg font-medium text-foreground">Shop coming soon</p>

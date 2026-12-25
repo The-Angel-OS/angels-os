@@ -31,8 +31,8 @@ interface SiteLogChartsProps {
  *
  * Fetches time-series (`by-day` or `by-hour` for Today), `pages`, and `referrers`
  * in parallel from `/api/site-log/report` and renders:
- *   1. KPI Strip (Total Views, Unique Visitors, Top Page, Top Referrer)
- *   2. Traffic Over Time Area Chart (Views + Unique Visitors)
+ *   1. KPI Strip (Total Views, Daily visitor IDs, Top Page, Top Referrer)
+ *   2. Traffic Over Time Area Chart (Views + Daily visitor IDs)
  *   3. Top Pages Horizontal Bar Chart
  */
 export function SiteLogCharts({
@@ -41,6 +41,7 @@ export function SiteLogCharts({
   scope,
   refreshKey = 0,
 }: SiteLogChartsProps) {
+  const [counts,setCounts]=useState<Record<string,number>|null>(null)
   const [series, setSeries] = useState<ChartRow[]>([])
   const [topPages, setTopPages] = useState<ChartRow[]>([])
   const [topReferrers, setTopReferrers] = useState<ChartRow[]>([])
@@ -59,7 +60,7 @@ export function SiteLogCharts({
       const timeType = days <= 1 ? 'by-hour' : 'by-day'
 
       try {
-        const [timeRes, pagesRes, refRes] = await Promise.all([
+        const [timeRes, pagesRes, refRes, engagement] = await Promise.all([
           fetch(`/api/site-log/report?type=${timeType}&${base}`, { credentials: 'include' }).then((r) =>
             r.ok ? r.json() : { rows: [] },
           ),
@@ -69,9 +70,12 @@ export function SiteLogCharts({
           fetch(`/api/site-log/report?type=referrers&${base}`, { credentials: 'include' }).then((r) =>
             r.ok ? r.json() : { rows: [] },
           ),
+          fetch(`/api/site-log/report?type=engagement&${base}`, { credentials:'include' })
+            .then(r=>r.ok?r.json():null).catch(()=>null),
         ])
         if (cancelled) return
 
+        setCounts(engagement?.rows?.length===6 ? Object.fromEntries(engagement.rows.map((row:ChartRow)=>[row.label,Number(row.views)])) : null)
         const rawSeries: ChartRow[] = (timeRes.rows || []).map((r: ChartRow) => ({
           label: String(r.label || ''),
           views: Number(r.views || 0),
@@ -101,6 +105,7 @@ export function SiteLogCharts({
         )
       } catch {
         if (!cancelled) {
+          setCounts(null)
           setSeries([])
           setTopPages([])
           setTopReferrers([])
@@ -116,7 +121,7 @@ export function SiteLogCharts({
   }, [days, includeBots, scope, refreshKey])
 
   const totalViews = series.reduce((sum, r) => sum + r.views, 0)
-  const totalVisitors = series.reduce((sum, r) => sum + (r.visitors || 0), 0)
+  const totalVisitors = counts?.ids
   const leadingPage = topPages[0]
   const leadingRef = topReferrers[0]
 
@@ -126,25 +131,25 @@ export function SiteLogCharts({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Page Views ({days === 1 ? 'Today' : `${days}d`})
+            Page Views ({days === 1 ? '24h' : `${days}d`})
           </div>
           <div className="mt-1 text-2xl font-bold text-foreground">
             {loading ? '—' : totalViews.toLocaleString()}
           </div>
           <div className="mt-0.5 text-[11px] text-muted-foreground">
-            {includeBots ? 'Humans + bots' : 'Human traffic only'}
+            {includeBots ? 'Includes known crawlers' : 'Known crawlers excluded'}
           </div>
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Unique Visitors
+            Daily visitor IDs
           </div>
           <div className="mt-1 text-2xl font-bold text-sky-500">
-            {loading ? '—' : totalVisitors.toLocaleString()}
+            {loading || totalVisitors == null ? '—' : totalVisitors.toLocaleString()}
           </div>
           <div className="mt-0.5 text-[11px] text-muted-foreground">
-            Distinct visitor sessions
+            Rotates daily · one count per portal
           </div>
         </div>
 
@@ -179,6 +184,19 @@ export function SiteLogCharts({
         </div>
       </div>
 
+      <section className="rounded-xl border bg-card p-4">
+        <h2 className="font-semibold">How far did visitors get?</h2>
+        {loading ? <p>Checking paths…</p> : !counts ? <p>Engagement unavailable</p> :
+        <dl className="my-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            ['Multiple pages',counts.multi.toLocaleString()],
+            ['Multiple pages spanning 30s+',counts.engaged.toLocaleString()],
+            ['Fast repeat pairs',counts.pairs.toLocaleString()],
+            ['Shop then product',counts.onward+' of '+counts.shops],
+          ].map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}
+        </dl>}
+        <p className="text-xs text-muted-foreground">These counts use daily IDs, which change at midnight UTC. They cannot identify returning people or measure reading time. Fast pairs are exactly two hits to one path within five seconds. They can indicate reloads, duplicate tracking or automation. Shop progression requires a later product view on the same portal.</p>
+      </section>
       {/* Visual Graphs Row */}
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Main Area Chart: Traffic Over Time (2 cols) */}
@@ -189,7 +207,7 @@ export function SiteLogCharts({
                 Traffic Over Time ({days <= 1 ? 'Hourly' : `Last ${days} Days`})
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Page views (emerald) vs unique visitors (sky)
+                Page views (emerald) vs distinct IDs per interval (sky)
               </p>
             </div>
           </div>
@@ -248,7 +266,7 @@ export function SiteLogCharts({
                   <Area
                     type="monotone"
                     dataKey="visitors"
-                    name="Unique Visitors"
+                    name="IDs in interval"
                     stroke="#38bdf8"
                     strokeWidth={2}
                     fill="url(#siteLogVisitorsGrad)"

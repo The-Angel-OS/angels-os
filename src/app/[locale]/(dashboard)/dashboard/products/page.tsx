@@ -92,6 +92,14 @@ export default async function DashboardProductsPage({
           { label: 'Orders', href: `${prefix}/dashboard/orders` },
         ]}
       />
+      <ProductManager
+        products={serializedProducts}
+        totalProducts={products.totalDocs}
+        page={products.page || 1}
+        totalPages={products.totalPages}
+        hasFilter={!!(q || status !== 'all')}
+      />
+      <h2 className="mb-4 mt-10 text-xl font-semibold">Store setup and supplier checks</h2>
       {tenantId && <Launch payload={payload} site={tenantId}/>}
       {tenantId && <MerchantDesk key={"desk-"+tenantId}/>}
       {tenantId && <SupplierCheck key={tenantId}/>}
@@ -104,7 +112,7 @@ export default async function DashboardProductsPage({
         <Bench key={tenantId} stories={signals?.rows||[]}/>
       </details>}
       {tenantId != null && (
-        <details open className="mb-6 rounded-lg border border-border bg-card/60 px-4 py-3">
+        <details className="mb-6 rounded-lg border border-border bg-card/60 px-4 py-3">
           <summary className="cursor-pointer select-none text-sm font-medium text-foreground">
             Start selling · Hosted shop or supplier catalog
           </summary>
@@ -129,13 +137,7 @@ export default async function DashboardProductsPage({
         <p>Review an existing image in <a className="underline" href="/admin/collections/media">Media</a> before generating another. Open a post to save a cover as a draft.</p>
         {missing?.docs.map(p=><a key={p.id} className="block underline py-1" href={'/admin/collections/posts/'+p.id}>{p.title}</a>)}
       </details>
-      <ProductManager
-        products={serializedProducts}
-        totalProducts={products.totalDocs}
-        page={products.page || 1}
-        totalPages={products.totalPages}
-        hasFilter={!!(q || status !== 'all')}
-      />
+
     </div>
   )
 }

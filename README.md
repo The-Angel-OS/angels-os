@@ -191,3 +191,5 @@ Open private Leo on the intended portal. Active membership and the private room 
 Menu Editor supports moving a page branch before, inside or after another row. Use the arrows and Parent selector on touch devices. Add a child draft with + Child. Menu shortcuts promote individual public posts, upcoming or live events and published products. The Clearwater field walk under Guardian quests awards a local badge only.
 
 The Nimue 215 development build adds an edit plan to Stitch history. Save clip order, included clips and a pasted transcript. Backup text contains names and notes and needs the matching stitch record to restore. Keep the original videos for future rendering.
+
+[Phase 52 · Clearwater merchandise previews, traffic measures and transcript editing](docs/guardian-phase-fifty-two.md)

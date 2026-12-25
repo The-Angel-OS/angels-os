@@ -27,7 +27,6 @@
  * it. Add rollups when one portal's window stops fitting in a fast query.
  */
 import type { PayloadHandler } from 'payload'
-import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { checkRole, ADMIN_ROLES } from '@/access/utilities'
 import { DEFAULT_GOAL_PATHS, abVerdict } from '@/utilities/abVariant'
 
@@ -44,6 +43,7 @@ export const REPORT_TYPES = [
   'by-hour',
   'visitors',
   'variants',
+  'engagement',
 ] as const
 export type ReportType = (typeof REPORT_TYPES)[number]
 
@@ -80,6 +80,23 @@ export function buildAggregateSql(
   const base = `FROM site_visits WHERE ${tenantClause} AND created_at >= $2::timestamptz ${botClause}`
 
   const queries: Record<Exclude<ReportType, 'detail' | 'variants'>, string> = {
+    engagement: `WITH grouped AS (
+      SELECT tenant_id, visitor_hash, count(*) hits, count(DISTINCT path) paths,
+        max(created_at)-min(created_at) span,
+        min(created_at) FILTER (WHERE path='/shop') shop,
+        max(created_at) FILTER (WHERE path LIKE '/products/%') product
+      ${base} AND visitor_hash IS NOT NULL
+      GROUP BY tenant_id, visitor_hash
+    )
+    SELECT metric AS label, amount::int AS views, 0 AS visitors
+    FROM (SELECT count(*) ids, count(*) FILTER (WHERE paths>1) multi,
+      count(*) FILTER (WHERE paths>1 AND span>=interval '30 seconds') engaged,
+      count(*) FILTER (WHERE paths=1 AND hits=2 AND span<=interval '5 seconds') pairs,
+      count(*) FILTER (WHERE shop IS NOT NULL) shops,
+      count(*) FILTER (WHERE product>shop) onward FROM grouped) totals
+    CROSS JOIN LATERAL (VALUES ('ids',ids),('multi',multi),('engaged',engaged),
+      ('pairs',pairs),('shops',shops),('onward',onward)) AS m(metric,amount)
+    LIMIT $3`,
     pages: `SELECT path AS label, COUNT(*)::int AS views,
               COUNT(DISTINCT visitor_hash)::int AS visitors
             ${base} GROUP BY path ORDER BY views DESC LIMIT $3`,
@@ -182,6 +199,7 @@ export const siteLogReportHandler: PayloadHandler = async (req) => {
   // stale bookmark never reveals that the wider view exists.
   const wantsPlatform = url.searchParams.get('scope') === 'platform'
 
+  const { resolveTenantFromHeaders } = await import('@/utilities/resolveTenantFromHeaders')
   const { tenantId } = await resolveTenantFromHeaders()
   if (!tenantId) return Response.json({ error: 'No portal context' }, { status: 400 })
 
