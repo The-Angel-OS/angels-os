@@ -1,3 +1,4 @@
+import {ClearwaterToday} from '@/components/shop/ClearwaterToday'
 import type { Metadata } from 'next'
 import type { Post } from '@/payload-types'
 
@@ -284,6 +285,7 @@ export default async function PostPage({ params }: Args) {
           <CollectionArchive posts={related} showCategories columns={3} />
         </div>
       )}
+      {tenant?.slug==='clearwater-cruisin' && <ClearwaterToday exclude={slug}/>}
     </article>
   )
 }

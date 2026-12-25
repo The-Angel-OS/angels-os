@@ -1,3 +1,4 @@
+import {ClearwaterToday} from '@/components/shop/ClearwaterToday'
 import type { Metadata } from 'next'
 
 import { RenderBlocks } from '@/blocks/RenderBlocks'
@@ -147,6 +148,7 @@ export default async function Page({ params, searchParams }: Args) {
   return (
     <article className={opensWithAtlas ? 'pt-0 pb-24' : bleedsToTop ? 'pb-24' : 'pt-16 pb-24'}>
       {opensWithAtlas ? null : (homeSplash ?? <RenderHero {...hero} />)}
+      {slug==='home' && <ClearwaterToday/>}
       <RenderBlocks
         blocks={layout}
         tenantSlug={tenantSlug}

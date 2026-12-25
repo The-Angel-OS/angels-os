@@ -147,7 +147,8 @@ export function MenuEditorClient({
   }, [sections, overrides.order])
 
   // Live Top Bar + More Preview
-  const navPreview = useMemo(() => {
+  const [movingLink,setMovingLink]=useState<string | null>(null)
+  const {navPreview,visibleLinks} = useMemo(() => {
     const topPages = pages
       .filter((p) => p._status === 'published' && p.showInNav && !p.parent)
       .sort((a, b) => (a.navOrder ?? 999) - (b.navOrder ?? 999))
@@ -180,12 +181,12 @@ export function MenuEditorClient({
     const forceOverflowUrls = visible.filter((i) => demotedSet.has(i.url)).map((i) => i.url)
     const demoteUrls = ['/federation/discover']
 
-    return partitionNavItems(visible, {
+    return {visibleLinks:visible,navPreview:partitionNavItems(visible, {
       maxInline: overrides.maxInline ?? DEFAULT_MAX_INLINE,
       forcePrimaryUrls,
       forceOverflowUrls,
       demoteUrls,
-    })
+    })}
   }, [pages, orderedSections, hiddenSet, pinnedSet, demotedSet, overrides.order, overrides.maxInline, overrides.shortcuts, targets])
 
   // Persist nav overrides
@@ -441,8 +442,28 @@ export function MenuEditorClient({
     }
   }
 
+  function placeLink(from:string,to:string){
+    if(saving||from===to)return
+    const urls=Array.from(new Set(visibleLinks.map(i=>i.url)))
+    const start=urls.indexOf(from),end=urls.indexOf(to)
+    if(start<0||end<0)return
+    urls.splice(start,1)
+    urls.splice(end,0,from)
+    void persistOverrides({...overrides,order:[...urls,...(overrides.order||[]).filter(x=>!urls.includes(x))]},'Header order saved')
+  }
   return (
     <div className="space-y-6">
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-semibold">Arrange the live menu · {visibleLinks.length} links</summary>
+        <p className="my-3 text-sm">Drag to a position or use the arrows. Changes save immediately. Pinned links and More placement still take priority. Manage child pages below.</p>
+        {visibleLinks.map((item,i,all)=><div key={item.url} className="flex items-center gap-3 border-t py-2" draggable={!saving}
+          onDragStart={e=>{e.dataTransfer.setData('text/plain',item.url);setMovingLink(item.url)}} onDragEnd={()=>setMovingLink(null)}
+          onDragOver={e=>{if(movingLink)e.preventDefault()}} onDrop={e=>{e.preventDefault();if(movingLink)placeLink(movingLink,item.url);setMovingLink(null)}}>
+          <span className="cursor-grab">⠿ {i+1}</span><span className="flex-1 break-all">{item.label} <small className="text-muted-foreground">{item.url}</small></span>
+          <button aria-label={'Move '+item.label+' up'} className="p-2" disabled={saving||!i} onClick={()=>placeLink(item.url,all[i-1].url)}>↑</button>
+          <button aria-label={'Move '+item.label+' down'} className="p-2" disabled={saving||i===all.length-1} onClick={()=>placeLink(item.url,all[i+1].url)}>↓</button>
+        </div>)}
+      </details>
       <section className="rounded-xl border border-border p-4 space-y-3">
         <h2 className="font-semibold">Menu shortcuts</h2>
         <p className="text-sm">Pages live in the tree below. Link a recent public post, event or product directly from the menu. Adding or removing links changes the live menu only.</p>

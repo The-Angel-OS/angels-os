@@ -19,6 +19,26 @@ const missions = [
 ] as const
 export function FieldQuest({ owner }: { owner: string }) {
   const key = 'clearwater.fieldwalk.v1.' + owner
+  const [high,setHigh]=useState<number|null>(null)
+  const [busy,setBusy]=useState(false)
+  const pref='/api/payload-preferences/clearwater-walk-v1'
+  async function progress(local:number,upload:boolean){
+    setBusy(true)
+    try{
+      const r=await fetch(pref,{cache:'no-store',credentials:'same-origin'})
+      if(!r.ok)throw Error()
+      const previous=(await r.json()).value?.completed??0
+      if(!Number.isInteger(previous)||previous<0||previous>3)throw Error()
+      const completed=Math.max(previous,local)
+      if(upload&&completed>previous){
+        const response=await fetch(pref,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({value:{completed}})})
+        if(!response.ok||(await response.json()).doc?.value?.completed!==completed)throw Error()
+      }
+      setHigh(upload?completed:previous)
+      say(upload?'Progress saved to your account. Notes stayed here.':'')
+    }catch{say('Account progress unavailable. Local notes are unchanged.')}
+    finally{setBusy(false)}
+  }
   const [rows, save] = useState<string[]>()
   const [draft, write] = useState('')
   const [error, say] = useState('')
@@ -38,7 +58,7 @@ export function FieldQuest({ owner }: { owner: string }) {
       <h2>Clearwater field walk · Solo pilot</h2>
       <p>
         Three creative challenges. Notes stay in this browser on this device. Anyone using this
-        browser profile could see them. No tracking, uploads or payments.
+        browser profile could see them. Only the completed step count is shared with your account if you choose Save progress. No payments.
       </p>
       {!rows ? (
         <button className="underline" onClick={resume}>
@@ -46,6 +66,15 @@ export function FieldQuest({ owner }: { owner: string }) {
         </button>
       ) : (
         <>
+          <div className="my-3 space-y-2">
+            <p>Account progress · {high===null?'—':high+' / 3'} {high===3?'★ Clearwater storyteller':''}</p>
+            <button className="mr-4 underline" disabled={busy} onClick={()=>progress(rows.length,false)}>Check saved progress</button>
+            <button className="underline" disabled={busy||!rows.length} onClick={()=>progress(rows.length,true)}>Save progress</button>
+            {high!==null && high>rows.length && <button className="ml-4 underline" onClick={()=>{
+              const next=[...rows,...Array(high-rows.length).fill('Completed on another device.')]
+              try{localStorage.setItem(key,JSON.stringify(next));save(next)}catch{say('Storage unavailable.')}
+            }}>Resume at saved step</button>}
+          </div>
           <progress max={3} value={rows.length} /> {rows.length} / 3
           {rows.map((note, i) => (
             <details key={i}>

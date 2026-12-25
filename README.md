@@ -193,3 +193,5 @@ Menu Editor supports moving a page branch before, inside or after another row. U
 The Nimue 215 development build adds an edit plan to Stitch history. Save clip order, included clips and a pasted transcript. Backup text contains names and notes and needs the matching stitch record to restore. Keep the original videos for future rendering.
 
 [Phase 52 · Clearwater merchandise previews, traffic measures and transcript editing](docs/guardian-phase-fifty-two.md)
+
+[Phase 53 · Clearwater Today, variant reviews, menu order and quest progress](docs/guardian-phase-fifty-three.md)

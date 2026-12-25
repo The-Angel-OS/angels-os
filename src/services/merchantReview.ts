@@ -34,7 +34,14 @@ export async function merchantCards(payload: Payload, tenant: number, page = 1, 
           key,
           fetchCatalogShipping(account.apiToken, a, b).catch(() => null),
         )
-      result.usRates = usRates(await rates.get(key), row.pod.variants?.[0]?.externalVariantId || '')
+      const profiles=await rates.get(key)
+      result.usRates = usRates(profiles, saved.externalVariantId || '')
+      if(item)result.matrix=item.variants.map(v=>({
+        label:v.name,stock:v.inStock===true,
+        retail:v.currency==='USD' && v.retailPriceCents>0?v.retailPriceCents:null,
+        cost:v.currency==='USD' && v.costCents && v.costCents>0?v.costCents:null,
+        shipping:usRates(profiles,v.externalVariantId)
+      }))
       return result
     }),
   )

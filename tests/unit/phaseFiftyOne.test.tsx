@@ -109,3 +109,18 @@ it('finishes a local field quest and resumes without any network writes', () => 
   expect(req).not.toHaveBeenCalled()
   req.mockRestore()
 })
+
+it('shares only a step count on explicit account save',async()=>{
+  const request=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({value:null}))
+    .mockResolvedValueOnce(Response.json({doc:{value:{completed:1}}}))
+  try{
+    render(<FieldQuest owner="53"/>)
+    click('Start or resume')
+    fireEvent.change(screen.getByLabelText('Field note'),{target:{value:'Private note on device'}})
+    click('Save note and finish challenge')
+    expect(request).not.toHaveBeenCalled()
+    click('Save progress')
+    await screen.findByText(/Progress saved to your account/)
+    expect(request.mock.calls[1][1]?.body).toBe(JSON.stringify({value:{completed:1}}))
+  }finally{request.mockRestore()}
+})

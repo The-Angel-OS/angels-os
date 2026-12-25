@@ -1,5 +1,10 @@
 import type { Quote } from './supplierQuotes'
-export type DeliveryCard = Quote & { usRates: number[] }
+export type VariantReview = {label:string; stock:boolean; retail:number|null; cost:number|null; shipping:number[]}
+export type DeliveryCard = Quote & { usRates: number[]; matrix?:VariantReview[] }
+export function marginRange(row:VariantReview, price:number){
+  if(!Number.isSafeInteger(price)||price<=0||!row.stock||row.cost===null||row.cost<=0||!row.shipping.length)return null
+  return [price-row.cost-Math.max(...row.shipping),price-row.cost-Math.min(...row.shipping)]
+}
 export function usRates(data: unknown, id: string): number[] {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return []
   const profiles = (data as { profiles?: unknown[] } | null)?.profiles
