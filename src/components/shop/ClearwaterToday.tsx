@@ -2,16 +2,20 @@ import { getPayload, type Where } from 'payload'
 import config from '@payload-config'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { getNavOverrides } from '@/utilities/navOverrides'
-import { picks, topicsFor } from '@/utilities/discovery'
+import { drivePlace, places, picks, topicsFor } from '@/utilities/discovery'
 import { CrewFollow } from './CrewFollow'
 import { DiscoveryCards } from './DiscoveryCards'
 
 export async function ClearwaterToday({
   exclude,
   archive = 0,
+  area,
+  related = '',
 }: {
   exclude?: string
   archive?: number
+  area?: unknown
+  related?: string
 }) {
   const { tenant, tenantId } = await resolveTenantFromHeaders()
   if (!tenantId || !tenant?.slug) return null
@@ -22,14 +26,16 @@ export async function ClearwaterToday({
     .then((n) => n.discovery)
     .catch(() => ({ enabled: false, topics: '', heading: '' }))
   if (!(setting?.enabled ?? crew)) return null
-  const terms = topicsFor(setting?.topics || (crew ? 'Reddick, Ocala' : ''))
+  const place = crew ? drivePlace(area, related) : undefined
+  const terms = place ? [place] : topicsFor(setting?.topics || (crew ? 'Reddick, Ocala' : ''))
   const since = new Date()
   const query = (filters: Where[]) =>
     payload
       .find({
         collection: 'posts',
         depth: 1,
-        limit: 30,
+        limit: 24,
+
         sort: '-publishedOn',
         select: { title: true, slug: true, meta: true, publishedOn: true },
         req: { headers: new Headers({ 'x-tenant-id': tenant.slug }) },
@@ -45,14 +51,25 @@ export async function ClearwaterToday({
         },
       })
       .catch(() => null)
-  const recent = await query([])
+  const [recent, targeted] = await Promise.all([
+    query([]),
+    terms.length ? query([{ or: terms.map((term) => ({ title: { like: term } })) }]) : null,
+  ])
   if (!recent?.docs.length) return null
-  const targeted = terms.length
-    ? await query([{ or: terms.map((term) => ({ title: { like: term } })) }])
+  const hidden = recent.docs.slice(0, archive).map((p) => p.id)
+  const matches = place
+    ? targeted?.docs.filter(
+        (p) =>
+          p.slug !== exclude &&
+          !hidden.includes(p.id) &&
+          p.title.toLowerCase().includes(place.toLowerCase()),
+      )
     : null
-  const heading = setting?.heading || (crew ? 'Cruisin’ Today' : 'Daily picks')
+  const heading = matches?.length
+    ? 'More drives · ' + place
+    : setting?.heading || (crew ? 'Cruisin’ Today' : 'Daily picks')
   const cards = picks(
-    [...(targeted?.docs || []), ...recent.docs],
+    matches?.length ? matches : [...(targeted?.docs || []), ...recent.docs],
     terms,
     Math.floor(since.getTime() / 86400000),
     recent.docs.slice(0, archive).map((p) => p.id),
@@ -60,7 +77,7 @@ export async function ClearwaterToday({
   )
   if (!cards.length) return null
   return (
-    <section className="container my-8" aria-label={heading}>
+    <section id="daily-stories" className="container my-8 scroll-mt-24" aria-label={heading}>
       <div className="rounded-3xl bg-slate-950 text-white p-5 sm:p-7">
         <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
           <div>
@@ -76,7 +93,29 @@ export async function ClearwaterToday({
           </div>
           {crew && <CrewFollow newest={String(recent.docs[0].id)} />}
         </div>
+        {crew && (
+          <nav aria-label="Explore drives by area" className="mb-5 flex flex-wrap gap-2">
+            {['All', ...places].map((p) => (
+              <a
+                key={p}
+                href={
+                  p === 'All'
+                    ? '/#daily-stories'
+                    : '/?driveArea=' + encodeURIComponent(p) + '#daily-stories'
+                }
+                aria-current={(place || 'All') === p ? 'page' : undefined}
+                className="rounded-full border border-slate-500 px-3 py-2 text-sm aria-[current=page]:bg-amber-300 aria-[current=page]:text-black"
+              >
+                {p}
+              </a>
+            ))}
+          </nav>
+        )}
+        {place && !matches?.length && (
+          <p className="mb-4">No additional drives for {place} here. Try these daily picks.</p>
+        )}
         <DiscoveryCards
+          tenant={Number(tenantId)}
           key={tenant.slug}
           portal={tenant.slug}
           cards={cards.map((p) => {

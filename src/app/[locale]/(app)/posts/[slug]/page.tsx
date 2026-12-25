@@ -285,7 +285,7 @@ export default async function PostPage({ params }: Args) {
           <CollectionArchive posts={related} showCategories columns={3} />
         </div>
       )}
-      <ClearwaterToday exclude={slug}/>
+      <ClearwaterToday exclude={slug} related={String(post.title||'')}/>
     </article>
   )
 }
