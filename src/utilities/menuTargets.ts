@@ -46,6 +46,10 @@ export async function menuTargets(
             collection === 'events'
               ? { status: { in: ['upcoming', 'live'] } }
               : { _status: { equals: 'published' } },
+            ...(collection === 'products' ? [
+              { or: [{ availableUntil: { exists: false } }, { availableUntil: { greater_than: new Date().toISOString() } }] },
+              { or: [{ inventory: { exists: false } }, { inventory: { greater_than: 0 } }, { enableVariants: { equals: true } }] },
+            ] : []),
             ...(ids ? [{ id: { in: ids } }] : []),
           ],
         },
