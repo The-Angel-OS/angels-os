@@ -1,4 +1,5 @@
 'use client'
+import { AddMoment, Shelf } from './Moments'
 import React, { useEffect, useRef, useState } from 'react'
 type Requester = (path: string, init?: RequestInit) => Promise<Response>
 type Marker = { post: number; video: string; seconds: number }
@@ -141,7 +142,7 @@ export function WatchMemory({
   return (
     <details style={{ marginBlock: 12 }}>
       <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Save or resume video</summary>
-      <p>One position per portal. Saving replaces your previous position on all devices.</p>
+      <p>Quick resume replaces the previous position. Save a named moment below to keep more.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
         <button type="button" disabled={busy} onClick={() => run('read')}>
           Check saved position
@@ -167,6 +168,11 @@ export function WatchMemory({
           </>
         )}
       </div>
+      <AddMoment
+        tenant={tenant}
+        request={request}
+        point={() => ({ post, video, seconds: manual.trim() ? elapsed(manual) : current.current })}
+      />
       <p role="status">{status}</p>
     </details>
   )
@@ -253,8 +259,10 @@ export function Briefing({
   const [message, say] = useState('')
   const [busy, wait] = useState(false)
   const [last, show] = useState<{ item: Story; time: number }>()
+  const [confirmed, setConfirmed] = useState<string>()
   const [changes, remember] = useState<Change[]>()
   async function load(write: boolean) {
+    setConfirmed(undefined)
     remember(undefined)
     show(undefined)
 
@@ -296,6 +304,7 @@ export function Briefing({
           show({ item, time: v.seconds })
       }
       const recent = await recentChanges(request, tenant, walk, Number(account)).catch(() => null)
+      setConfirmed(value)
       if (recent) remember(recent)
       say(
         (write
@@ -327,6 +336,15 @@ export function Briefing({
   return (
     <div style={{ marginBlock: 10 }}>
       <h3>Welcome back</h3>
+      {confirmed !== undefined && (
+        <Shelf
+          key={tenant + '-' + confirmed}
+          topic={confirmed}
+          tenant={tenant}
+          request={request}
+          href={href}
+        />
+      )}
       {changes &&
         (changes.length ? (
           <section aria-label="Recent changes">

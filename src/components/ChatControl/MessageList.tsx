@@ -3,6 +3,7 @@
 import { PromptIndex } from './PromptIndex'
 
 import React, { useRef, useEffect, useCallback, useState } from 'react'
+import {BriefingCards,briefingCards} from '../shop/BriefingCards'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ChatMessage } from './types'
@@ -688,7 +689,7 @@ function TruncatedMessage({
   const [expanded, setExpanded] = useState(false)
   const shouldTruncate = !isStreaming && !isNewest && content.length > TRUNCATE_THRESHOLD
 
-  const body = useMarkdown ? (
+  const body = useMarkdown && briefingCards(content).length ? <BriefingCards text={content}/> : useMarkdown ? (
     // `dark:prose-invert`, not bare `prose-invert`. prose-invert is the DARK
     // variant; applied unconditionally it rendered light-grey body text on the
     // light-grey assistant bubble, so LEO's replies were nearly unreadable in

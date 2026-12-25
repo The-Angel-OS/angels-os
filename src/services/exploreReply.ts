@@ -1,3 +1,4 @@
+import { mission, moments, videoMatches } from '../utilities/videoMoments'
 import type { Payload, Where } from 'payload'
 import { pool } from './guardianTurn'
 import { drivePlace } from '../utilities/discovery'
@@ -145,7 +146,7 @@ export async function exploreReply(
         limit,
         sort: '-publishedOn',
         req: { headers: new Headers({ 'x-tenant-id': slug }) },
-        select: { title: true, slug: true },
+        select: { title: true, slug: true, sourceUrl: true },
         where: {
           and: [
             { tenant: { equals: tenantId } },
@@ -164,6 +165,7 @@ export async function exploreReply(
       'portal-stories-v1-' + tenantId,
       'portal-interest-v1-' + tenantId,
       'portal-watch-v1-' + tenantId,
+      'portal-moments-v1-' + tenantId,
       ...(crew ? ['clearwater-walk-v1'] : []),
     ]
     const result = await pool(payload).query(
@@ -196,8 +198,11 @@ export async function exploreReply(
       /^[a-zA-Z0-9_-]{11}$/.test(v.video)
         ? v
         : null
-    const ids = [...new Set<number>(watch ? [...list, watch.post] : list)]
-    const posts = ids.length ? await query([{ id: { in: ids } }], 31) : []
+    const shelf = mode === 'brief' ? moments(prefs.get(names[3])) : []
+    const ids = [
+      ...new Set<number>([...list, ...(watch ? [watch.post] : []), ...shelf.map((m) => m.post)]),
+    ]
+    const posts = ids.length ? await query([{ id: { in: ids } }], 71) : []
     const latest = list.map((id) => posts.find((p) => p.id === id)).find(Boolean)
     const lines = ['Your Guardian briefing']
     const link = (p: { title: string; slug?: string | null }, time = 0) =>
@@ -234,6 +239,33 @@ export async function exploreReply(
             ' / 3 · ' +
             ['Street storyteller', 'Ten quiet seconds', 'Director’s cut', 'Complete'][n],
         )
+    }
+    const target = topic || 'Highlights'
+    const visible = shelf.flatMap((m) => {
+      const item = posts.find((p) => videoMatches(p, m))
+      return item ? [{ m, item }] : []
+    })
+    const progress = new Set(
+      visible
+        .filter(({ m }) => m.collection.toLowerCase() === target.toLowerCase())
+        .map(({ m }) => m.post),
+    ).size
+    lines.push(
+      'Personal quest · ' +
+        target +
+        ' · ' +
+        (progress >= 2
+          ? 'Complete'
+          : progress +
+            ' / 2 videos. ' +
+            mission(topic) +
+            ' Save named moments in “' +
+            target +
+            '”.'),
+    )
+    for (const { m, item } of visible.slice(0, 3)) {
+      const label = m.name.replace(/[\[\]\\<>*_~\x00-\x1F]/g, ' ')
+      lines.push('Moment · ' + label + ' · ' + link(item, m.seconds))
     }
     const term = topic || (crew ? drivePlace(null, latest?.title || '') : '')
     const extra: Where[] = []

@@ -5,6 +5,7 @@ import configPromise from '@payload-config'
 import { resolveTenantFromHeaders } from '@/utilities/resolveTenantFromHeaders'
 import { requirePortalManager } from '@/utilities/requirePortalManager'
 import { isOrderPaid } from '@/utilities/orderPaid'
+import {exceptionQueue} from '@/utilities/exceptionQueue'
 import { WorkspaceSubNav } from '../_components/WorkspaceSubNav'
 
 export const dynamic = 'force-dynamic'
@@ -25,24 +26,30 @@ export default async function DashboardOrdersPage({
 
   const prefix = locale === 'en' ? '' : `/${locale}`
   const payload = await getPayload({ config: configPromise })
-  const { tenantFilter, tenant } = await resolveTenantFromHeaders()
+  const { tenantFilter, tenant, tenantId } = await resolveTenantFromHeaders()
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let orders: any[] = []
+  let available=false
+  let total=0
   try {
+    if(!tenantId)throw Error()
     const result = await payload.find({
       collection: 'orders' as any,
-      where: tenantFilter,
+      where: {and:[tenantFilter,{tenant:{equals:tenantId}}]},
       limit: 100,
       sort: '-createdAt',
       depth: 1,
       overrideAccess: true,
     })
     orders = result.docs as any[]
+    available=true
+    total=result.totalDocs
   } catch {
     orders = []
   }
 
+  const review=exceptionQueue(orders,Number(tenantId))
   const paidOrders = orders.filter((o) => isOrderPaid(o.status || ''))
   const grossCents = paidOrders.reduce((sum, o) => sum + Number(o.amount ?? o.total ?? 0), 0)
 
@@ -76,6 +83,22 @@ export default async function DashboardOrdersPage({
         ]}
       />
 
+      <section className="mb-6 rounded-xl border border-border p-5" aria-labelledby="operations">
+        <h2 id="operations" className="text-lg font-semibold">Fulfillment review</h2>
+        {!available ? <p role="alert">Order data unavailable. Refresh before making a decision.</p> : <>
+          <p className="text-sm text-muted-foreground">Read only · Latest {orders.length} of {total} orders · Local records only</p>
+          <div className="my-4 grid gap-3 sm:grid-cols-3">
+            {(['Routing','Tracking','Payment'] as const).map(kind=><div className="rounded-lg border border-border p-3" key={kind}>
+              <strong className="mr-2 text-xl">{review.filter(r=>r.kind===kind).length}</strong>{kind}
+            </div>)}
+          </div>
+          {!review.length&&<p>No flagged exceptions in this selection.</p>}
+          {review.map(entry=><div className="border-t border-border py-3" key={entry.id+'-'+entry.kind}>
+            <a className="font-semibold underline" href={'#order-'+entry.id}>Order #{entry.id}</a> · {entry.kind}
+            <p>{entry.action}</p>
+          </div>)}
+        </>}
+      </section>
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold">Orders</h1>
@@ -157,7 +180,7 @@ export default async function DashboardOrdersPage({
                 const cents = Number(order.amount ?? order.total ?? 0)
                 const status = String(order.status || 'pending')
                 return (
-                  <tr key={String(order.id)} className="hover:bg-muted/20">
+                  <tr id={"order-"+order.id} key={String(order.id)} className="hover:bg-muted/20">
                     <td className="px-4 py-3 font-mono text-xs">
                       #{String(order.id).slice(-8).toUpperCase()}
                     </td>
