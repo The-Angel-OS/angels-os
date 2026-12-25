@@ -80,6 +80,26 @@ export function CrewRehearsal({ design, sizes }: { design: string; sizes: readon
             Fulfillment simulation · {quote.simulation.length} checks passed
           </summary>
           <p>Sample events only. No order sent to Printify.</p>
+          <details>
+            <summary className="cursor-pointer underline">What needs manual review?</summary>
+            <dl className="space-y-2">
+              <dt>Cancellation after dispatch</dt>
+              <dd>
+                Check carrier and supplier status. Keep inventory reserved until the return is
+                resolved.
+              </dd>
+              <dt>Tracking numbers disagree</dt>
+              <dd>
+                Compare the original shipment and package IDs with the supplier. Check for split
+                shipments before replacing tracking.
+              </dd>
+              <dt>Refund failed or pending</dt>
+              <dd>
+                Find the original payment in Square. Match the refund ID and full total before
+                restoring stock. Do not issue a second refund while the first is pending.
+              </dd>
+            </dl>
+          </details>
           <ul>
             {quote.simulation.map((label) => (
               <li key={label}>✓ {label}</li>

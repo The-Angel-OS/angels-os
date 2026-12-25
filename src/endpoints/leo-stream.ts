@@ -1179,10 +1179,10 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
   }
 
   if(actor && tenantId!==actor.tenantId)return Response.json({message:'Portal context changed.'},{status:403})
-  // Only the validated private DM can read account preferences. No model call or channel broadcast.
+  // Only the validated private DM can read or change these account preferences. No model call or channel broadcast.
   if(!isWizardMode&&!userImages.length&&exploreIntent(trimmedMsg)){
     const text=await exploreReply(req.payload,actor,Number(req.user?.id),trimmedMsg)
-      .catch(()=>'I could not verify your portal list. Please try again.')||'Please reopen this portal.'
+      .catch(()=>'I could not verify that action. Refresh your briefing and check before retrying.')||'Please reopen this portal.'
     return new Response([
       sseEvent('start',{conversationId:resolvedConversationId}),
       sseEvent('delta',{text}),
