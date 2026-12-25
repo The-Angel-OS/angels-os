@@ -1,8 +1,8 @@
-import type { Payload } from 'payload'
+import type { Payload, Where } from 'payload'
 import { ownsLeoDM } from './merchantReview'
 import { pool } from './guardianTurn'
 
-export {isLeoThread} from '../utilities/privateChannel'
+export { isLeoThread } from '../utilities/privateChannel'
 export async function portalActor(payload: Payload, host: string | null, user: number) {
   if (!host || !Number.isSafeInteger(user) || user <= 0) return null
   const domain = host.toLowerCase().replace(/:\d+$/, '')
@@ -44,6 +44,7 @@ const management = new Set([
   'create_post',
   'create_post_from_media',
   'update_post',
+  'add_gallery_to_page',
   'query_media',
   'list_channel_media',
   'get_theme_settings',
@@ -85,4 +86,94 @@ export async function recheckTool(
     [tenantId, userId],
   )
   return rows.length === 1 && allowedPortalTool(name, rows[0].role)
+}
+
+export async function leoReadScope(
+  payload: Payload,
+  host: string | null,
+  user: number,
+  base: boolean | Where,
+): Promise<Where> {
+  const allowed: Where[] = []
+  // PostgreSQL NOT ILIKE on the scalar slug. Preserve legacy null channels.
+  const ordinary: Where = {
+    or: [{ channel: { not_like: 'dm-%-leo' } }, { channel: { exists: false } }],
+  }
+  if (base) allowed.push(base === true ? ordinary : { and: [base, ordinary] })
+  if (host && Number.isSafeInteger(user) && user > 0) {
+    try {
+      const actor = await portalActor(payload, host, user)
+      if (actor) {
+        const slug = 'dm-' + user + '-leo'
+        const { rows } = await pool(payload).query(
+          "select space_id from channels where tenant_id=$1 and slug=$2 and type='dm' limit 2",
+          [actor.tenantId, slug],
+        )
+        const spaceId = Number(rows[0]?.space_id)
+        if (
+          rows.length === 1 &&
+          (await ownsLeoDM(payload, {
+            tenantId: actor.tenantId,
+            userId: user,
+            spaceId,
+            channelSlug: slug,
+          }))
+        )
+          allowed.push({
+            and: [
+              { tenant: { equals: actor.tenantId } },
+              { space: { equals: spaceId } },
+              { channel: { equals: slug } },
+            ],
+          })
+      }
+    } catch {
+      /* storage failures never grant private reads */
+    }
+  }
+  return allowed.length ? { or: allowed } : { id: { exists: false } }
+}
+
+// Private Leo may only reuse the caller's own local images on a specific existing post.
+export async function privateGallerySources(
+  payload: Payload,
+  tenant: number,
+  user: number,
+  input: Record<string, unknown>,
+) {
+  const ids = input.imageIds
+  if (
+    !tenant ||
+    !user ||
+    input.collection !== 'posts' ||
+    !Number.isSafeInteger(input.docId) ||
+    Number(input.docId) <= 0 ||
+    (input.mode !== undefined && !['append', 'new_block'].includes(String(input.mode))) ||
+    (input.imageUrls !== undefined &&
+      (!Array.isArray(input.imageUrls) || input.imageUrls.length)) ||
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > 40 ||
+    new Set(ids).size !== ids.length ||
+    !ids.every((i) => Number.isSafeInteger(i) && i > 0)
+  )
+    return false
+  const result = await payload.find({
+    collection: 'media',
+    depth: 0,
+    limit: ids.length,
+    overrideAccess: true,
+    where: {
+      and: [{ id: { in: ids } }, { tenant: { equals: tenant } }, { createdBy: { equals: user } }],
+    },
+  })
+  return ids.every((id) =>
+    result.docs.some(
+      (m) =>
+        m.id === id &&
+        Number(m.tenant) === tenant &&
+        Number(m.createdBy) === user &&
+        m.mimeType?.startsWith('image/'),
+    ),
+  )
 }

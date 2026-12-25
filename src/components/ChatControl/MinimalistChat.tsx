@@ -22,12 +22,22 @@ import type { ChatControlProps } from './types'
 export function MinimalistChat({
   spaceId,
   channelSlug,
+  tenantId,
+  userId,
   position = 'bottom-right',
 }: ChatControlProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const isMobile = useIsMobile()
-  const { messages, isLoading, sendMessage, activeChannel } = useChat(spaceId, channelSlug)
+  const {
+    messages,
+    isLoading,
+    sendMessage,
+    activeChannel,
+    hasMore,
+    isLoadingMore,
+    loadMoreMessages,
+  } = useChat(spaceId, channelSlug, { tenantId, privateUser: userId })
 
   // Deep-link to the full-width Spaces view for THIS space+channel. Doubles as a
   // "which channel am I actually bound to?" readout — resolves the confusion when a
@@ -35,7 +45,7 @@ export function MinimalistChat({
   const spacesHref = spaceId
     ? `/dashboard/spaces/${spaceId}${activeChannel ? `/${activeChannel}` : ''}`
     : null
-  const channelLabel = activeChannel ? `#${activeChannel}` : 'Angel OS'
+  const channelLabel = userId ? 'Private Leo' : activeChannel ? `#${activeChannel}` : 'Angel OS'
   const spacesTitle = `Open in Spaces — space ${spaceId}${activeChannel ? `, #${activeChannel}` : ''}`
 
   // Lock body scroll when mobile sheet is open
@@ -74,8 +84,7 @@ export function MinimalistChat({
     setTouchDelta(0)
   }, [touchDelta])
 
-  const positionClasses =
-    position === 'bottom-left' ? 'bottom-5 left-5' : 'bottom-5 right-5'
+  const positionClasses = position === 'bottom-left' ? 'bottom-5 left-5' : 'bottom-5 right-5'
 
   // Floating button (closed state)
   if (!isOpen) {
@@ -124,7 +133,11 @@ export function MinimalistChat({
               <div>
                 <div className="text-sm font-semibold">LEO</div>
                 {spacesHref ? (
-                  <Link href={spacesHref} title={spacesTitle} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+                  <Link
+                    href={spacesHref}
+                    title={spacesTitle}
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                  >
                     {channelLabel} · space {spaceId}
                     <ExternalLink size={10} />
                   </Link>
@@ -143,10 +156,19 @@ export function MinimalistChat({
           </div>
 
           {/* Messages */}
-          <MessageList messages={messages} isLoading={isLoading} />
+          <MessageList
+            messages={messages}
+            isLoading={isLoading}
+            hasMore={hasMore}
+            isLoadingMore={isLoadingMore}
+            onLoadMore={loadMoreMessages}
+          />
 
           {/* Input - touch friendly */}
           <MessageInput
+            tenantId={tenantId}
+            spaceId={spaceId}
+            channelSlug={activeChannel}
             onSend={sendMessage}
             disabled={isLoading}
             placeholder="Message LEO..."
@@ -175,7 +197,11 @@ export function MinimalistChat({
             <div>
               <div className="text-sm font-semibold">LEO</div>
               {spacesHref ? (
-                <Link href={spacesHref} title={spacesTitle} className="inline-flex items-center gap-1 text-[11px] opacity-60 hover:opacity-100 hover:underline">
+                <Link
+                  href={spacesHref}
+                  title={spacesTitle}
+                  className="inline-flex items-center gap-1 text-[11px] opacity-60 hover:opacity-100 hover:underline"
+                >
                   {channelLabel} · space {spaceId}
                   <ExternalLink size={10} />
                 </Link>
@@ -206,8 +232,17 @@ export function MinimalistChat({
         {/* Body (hidden when minimized) */}
         {!isMinimized && (
           <>
-            <MessageList messages={messages} isLoading={isLoading} />
+            <MessageList
+              messages={messages}
+              isLoading={isLoading}
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={loadMoreMessages}
+            />
             <MessageInput
+              tenantId={tenantId}
+              spaceId={spaceId}
+              channelSlug={activeChannel}
               onSend={sendMessage}
               disabled={isLoading}
               placeholder="Message LEO..."

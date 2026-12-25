@@ -1476,7 +1476,7 @@ export const LEO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'add_gallery_to_page',
     description:
-      'Add, append to, or prune a photo gallery on ANY Page OR Blog Post. Works on the active page/post from Current Screen Context (`collection: "pages" | "posts"`, `docId` or `pageSlug`). Supports `mode`: "new_block" (default, prepends a new Gallery block), "append" (adds images to the existing Gallery block on this page/post), or "remove_ids" (prunes specific media IDs from the existing Gallery block). Emits a live page refresh directive automatically.',
+      'In private Leo, only add to an existing post using collection posts, numeric docId and your own local imageIds. Confirm the exact selection before making a change. For date searches try query_media with YYYYMMDD. A filename alone cannot prove location. Other contexts can manage a gallery on a Page or Blog Post. Works on the active page/post from Current Screen Context (`collection: "pages" | "posts"`, `docId` or `pageSlug`). Supports `mode`: "new_block" (default, prepends a new Gallery block), "append" (adds images to the existing Gallery block on this page/post), or "remove_ids" (prunes specific media IDs from the existing Gallery block). Emits a live page refresh directive automatically.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -10199,6 +10199,10 @@ async function queryMedia(
     conditions.push({ tenant: { equals: ctx.tenantId } })
   }
 
+  if(/^dm-.*-leo$/i.test(ctx.channelSlug||'')){
+    if(!ctx.userId||!ctx.tenantId)return 'No private media context.'
+    conditions.push({createdBy:{equals:ctx.userId}})
+  }
   if (input.search && typeof input.search === 'string') {
     conditions.push({
       or: [
@@ -19001,6 +19005,12 @@ async function addGalleryToPage(
   const collection: 'pages' | 'posts' = input.collection === 'posts' ? 'posts' : 'pages'
   const mode: 'new_block' | 'append' | 'remove_ids' =
     input.mode === 'append' || input.mode === 'remove_ids' ? input.mode : 'new_block'
+  const privateGallery=/^dm-.*-leo$/i.test(ctx.channelSlug||'')
+  if(privateGallery){
+    const {privateGallerySources}=await import('@/services/leoBoundary')
+    if(!ctx.tenantId||!await privateGallerySources(payload,ctx.tenantId,Number(ctx.userId),input))
+      return 'Error: Choose your own local photos and an existing post in this portal.'
+  }
   const rawDocId = input.docId ?? input.postId ?? input.pageId
   const docId = rawDocId != null && /^\d+$/.test(String(rawDocId)) ? Number(rawDocId) : null
   const pageSlug = ((input.pageSlug as string) || 'galleries')
@@ -19048,6 +19058,9 @@ async function addGalleryToPage(
       overrideAccess: true,
     }).catch(() => null)) as Record<string, any> | null
   }
+  if(docId!=null && (!targetDoc||Number(typeof targetDoc.tenant==='object'?targetDoc.tenant?.id:targetDoc.tenant)!==Number(tenantId)))
+    return 'Error: No matching document in this portal.'
+  if(privateGallery&&!targetDoc)return 'Error: No matching post.'
   if (!targetDoc) {
     const existing = await payload.find({
       collection,
@@ -19095,7 +19108,7 @@ async function addGalleryToPage(
         id: targetDoc.id,
         data: { layout } as any,
         overrideAccess: true,
-        overrideLock: true,
+        overrideLock: !privateGallery,
       })
       action = `Appended ${toAdd.length} new image(s) to the existing Gallery on ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`} (${prevImgs.length + toAdd.length} total).`
     } else if (mode === 'remove_ids' && existingIdx >= 0) {
@@ -19118,7 +19131,7 @@ async function addGalleryToPage(
         id: targetDoc.id,
         data: { layout } as any,
         overrideAccess: true,
-        overrideLock: true,
+        overrideLock: !privateGallery,
       })
       action = `Removed ${prevImgs.length - kept.length} image(s) from the Gallery on ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`} (${kept.length} remaining).`
     } else {
@@ -19128,7 +19141,7 @@ async function addGalleryToPage(
         id: targetDoc.id,
         data: { layout: nextLayout } as any,
         overrideAccess: true,
-        overrideLock: true,
+        overrideLock: !privateGallery,
       })
       action = `Added a Gallery block (${resolved.length} images) to ${collection === 'posts' ? `/posts/${resolvedSlug}` : `/${resolvedSlug}`}.`
     }

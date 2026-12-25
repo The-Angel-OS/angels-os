@@ -57,6 +57,11 @@ export const chatSendHandler: PayloadHandler = async (req) => {
     return Response.json({ message: 'Missing required field: content' }, { status: 400 })
   }
 
+  if(body.privateLeo===true || /^dm-.*-leo$/i.test(channel)){
+    const {privateActor}=await import('@/services/leoBoundary')
+    if(req.user.collection!=='users'||!await privateActor(req.payload,req.headers.get('host'),Number(req.user.id),Number(space),channel).catch(()=>null))
+      return Response.json({message:'Reopen private Leo on this portal.'},{status:403})
+  }
   // Validate content is not whitespace-only and enforce length limits.
   // Allow empty text when attachments are present (image-only messages).
   const hasAttachments = Array.isArray(attachments) && attachments.length > 0

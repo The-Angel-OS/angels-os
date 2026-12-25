@@ -305,7 +305,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   return (
     <DashboardProvider initialSpaces={userSpaces} defaultSpaceId={defaultSpaceId} userRole={userRoleData}>
-      <ChatProvider
+      <ChatProvider key={String(tenant?.id)+"."+String(userId)}
         tenantId={tenant?.id ? String(tenant.id) : ''}
         dmSpaceId={dmSpaceId}
         defaultSpaceId={defaultSpaceId}

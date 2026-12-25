@@ -10,7 +10,7 @@ import { MessageInput } from './MessageInput'
 import { useChat, CATCH_ALL_SLUG } from './useChat'
 import { useChatContext } from './ChatProvider'
 import { UnreadBadge } from './UnreadBadge'
-import { parseSpacesDeepLink } from './deepLink'
+import { parseSpacesDeepLink, matchesDestination } from './deepLink'
 import { dmLabel, dmPartner } from './dmLabel'
 import { usePresence } from '@/hooks/usePresence'
 import { getSurface, setSurface, subscribeSurface } from './surfaceStore'
@@ -119,7 +119,7 @@ export function MultiChannelChat({
   const spaces = hasProvider ? chatCtx!.spaces : fetchedSpaces
 
   // Chat — provider or direct hook
-  const directChat = useChat(activeSpaceId, channelSlug)
+  const directChat = useChat(hasProvider?undefined:activeSpaceId, channelSlug)
 
   const messages = hasProvider ? chatCtx!.messages : directChat.messages
   const channels = hasProvider ? chatCtx!.channels : directChat.channels
@@ -205,7 +205,7 @@ export function MultiChannelChat({
   // to a real channel after the channel list loads, then switch. URL-sync is held
   // off (gated on `deepLinkResolved`) until then so the link can't be stomped.
   const [deepLinkChannelId] = useState<string | null>(
-    () => parseSpacesDeepLink(typeof window !== 'undefined' ? window.location.pathname : null)?.channelToken ?? null,
+    () => channelSlug ?? parseSpacesDeepLink(typeof window !== 'undefined' ? window.location.pathname : null)?.channelToken ?? null,
   )
   const deepLinkResolvedRef = useRef(false)
   const [deepLinkResolved, setDeepLinkResolved] = useState(false)
@@ -421,6 +421,7 @@ export function MultiChannelChat({
     // Hold off while a deep-linked channel id is still being resolved — otherwise
     // this writes the default channel's path and stomps the incoming link.
     if (deepLinkChannelId && !deepLinkResolved) return
+    if (!urlSynced.current && !matchesDestination(deepLinkChannelId,activeChannelData)) return
     const path = `/dashboard/spaces/${activeSpaceId}/${activeChannelData.id}`
     if (window.location.pathname === path) {
       urlSynced.current = true
@@ -453,8 +454,7 @@ export function MultiChannelChat({
 
   // Deep-link entry by channel id: when landing on /…/{spaceId}/{channelId}, resolve
   // the captured channel id (id first, slug for legacy links) to a real channel once
-  // the list loads and switch to it. Runs once; releases the URL-sync gate even on a
-  // miss so a stale/foreign link falls back to normal behavior instead of hanging.
+  // the list loads and switch to it. An unknown link provides a return to Spaces.
   useEffect(() => {
     if (deepLinkResolvedRef.current) return
     if (!deepLinkChannelId) {
@@ -466,14 +466,10 @@ export function MultiChannelChat({
     const all = [...channels, ...dmChannels]
     if (all.length === 0) return
     const ch = all.find((c) => String(c.id) === deepLinkChannelId || c.slug === deepLinkChannelId)
+    if (!ch) return // DMs resolve separately from the room list.
     deepLinkResolvedRef.current = true
     setDeepLinkResolved(true)
-    if (ch) {
-      console.debug(`[deeplink] channel ${deepLinkChannelId} → #${ch.slug}`)
-      if (ch.slug !== activeChannel) switchChannel(ch.slug)
-    } else {
-      console.warn(`[deeplink] channel "${deepLinkChannelId}" not found in space ${activeSpaceId} — staying on ${activeChannel}`)
-    }
+    if (ch.slug !== activeChannel) switchChannel(ch.slug)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoadingChannels, channels, dmChannels, deepLinkChannelId])
 
@@ -541,6 +537,9 @@ export function MultiChannelChat({
     )
   }
 
+  // While a DM link resolves never render a remembered room or its composer.
+  if (deepLinkChannelId && !urlSynced.current && (!deepLinkResolved || !matchesDestination(deepLinkChannelId,activeChannelData)))
+    return <p role="status">Opening the requested conversation… <a href="/dashboard/spaces">Return to Spaces</a></p>
   return (
     <div className={`flex h-full min-h-[500px] flex-col md:flex-row overflow-hidden rounded-lg border border-border bg-background ${className}`}>
 

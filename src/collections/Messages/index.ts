@@ -64,7 +64,11 @@ const readMessages: Access = async ({ req }) => {
   const f = await buildMessageReadFilter(payload, user)
   // false → REST list 403 (log spam + broke the channel image picker); a
   // never-match filter returns an empty 200, the correct list semantics.
-  return f === false ? { id: { exists: false } } : f
+  // Legacy channelRef values can point at a public channel. Never authorize a
+  // private Leo read by space visibility or that reference, even for admins.
+  if(f===false && !user)return {id:{exists:false}}
+  const {leoReadScope}=await import('@/services/leoBoundary')
+  return leoReadScope(payload,req.headers?.get?.('host')??null,Number(user?.id),f)
 }
 
 export const Messages: CollectionConfig = {
