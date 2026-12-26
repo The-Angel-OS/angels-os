@@ -16,7 +16,15 @@ export const dmRosterHandler: PayloadHandler = async (req) => {
   if (!user) return Response.json({ message: 'Not authenticated' }, { status: 401 })
 
   const url = new URL(req.url || '', 'http://localhost')
-  const tenantId = url.searchParams.get('tenantId')
+  const { portalActor } = await import('@/services/leoBoundary')
+  const actor =
+    user.collection === 'users'
+      ? await portalActor(payload, headers.get('host'), Number(user.id)).catch(() => null)
+      : null
+  const requested = url.searchParams.get('tenantId')
+  if (!actor || (requested && Number(requested) !== actor.tenantId))
+    return Response.json({ message: 'Join this portal first.' }, { status: 403 })
+  const tenantId = String(actor.tenantId)
   if (!tenantId) return Response.json({ message: 'tenantId is required' }, { status: 400 })
 
   try {
@@ -33,9 +41,14 @@ export const dmRosterHandler: PayloadHandler = async (req) => {
     for (const m of memberships.docs as unknown as Array<Record<string, unknown>>) {
       const u = m.user
       if (u && typeof u === 'object') {
-        const ud = u as { id: number | string; name?: string | null; email?: string | null; isSystemUser?: boolean }
+        const ud = u as {
+          id: number | string
+          name?: string | null
+          email?: string | null
+          isSystemUser?: boolean
+        }
         if (ud.isSystemUser) continue // LEO/system avatars are added explicitly, not as peers
-        members.push({ userId: ud.id, name: ud.name ?? null, email: ud.email ?? null })
+        members.push({ userId: ud.id, name: ud.name?.includes('@') ? null : (ud.name ?? null) })
       } else if (u != null) {
         members.push({ userId: u as number | string })
       }
@@ -45,7 +58,9 @@ export const dmRosterHandler: PayloadHandler = async (req) => {
     const { dmSlugFor } = await import('@/utilities/dmRoster')
     const candidateSlugs = [
       dmSlugFor(user.id, 'leo'),
-      ...members.filter((m) => String(m.userId) !== String(user.id)).map((m) => dmSlugFor(user.id, m.userId)),
+      ...members
+        .filter((m) => String(m.userId) !== String(user.id))
+        .map((m) => dmSlugFor(user.id, m.userId)),
     ]
     const existingSlugs = new Set<string>()
     if (candidateSlugs.length > 0) {
@@ -57,12 +72,19 @@ export const dmRosterHandler: PayloadHandler = async (req) => {
         overrideAccess: true,
       })
       for (const c of channels.docs as unknown as Array<Record<string, unknown>>) {
-        if (typeof c.slug === 'string' && (c.slug!==candidateSlugs[0]||String(c.tenant)===String(tenantId))) existingSlugs.add(c.slug)
+        if (
+          typeof c.slug === 'string' &&
+          (c.slug !== candidateSlugs[0] || String(c.tenant) === String(tenantId))
+        )
+          existingSlugs.add(c.slug)
       }
     }
 
     const roster = buildDmRoster(user.id, members, existingSlugs)
-    return Response.json({ roster, scope: 'tenant', tenantId })
+    return Response.json(
+      { roster, owner: user.id, portal: actor.slug, role: actor.role, scope: 'tenant', tenantId },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    )
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     payload.logger?.error?.(`[dm-roster] ${msg}`)

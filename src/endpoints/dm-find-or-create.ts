@@ -39,6 +39,15 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
 
   const { targetUserId, tenantId: bodyTenantId } = body
   let tenantId = bodyTenantId ? String(bodyTenantId) : ''
+  const human=targetUserId!=='leo' && targetUserId!=='nimue'
+  if(human){
+    const {portalActor}=await import('@/services/leoBoundary')
+    const {peerAllowed}=await import('@/services/people')
+    const actor=user.collection==='users'?await portalActor(payload,headers.get('host'),Number(user.id)).catch(()=>null):null
+    if(!actor||(tenantId&&Number(tenantId)!==actor.tenantId)||(body.expectedOwner!=null&&Number(body.expectedOwner)!==Number(user.id))||!await peerAllowed(payload,actor.tenantId,Number(user.id),targetUserId).catch(()=>false))
+      return Response.json({message:'Choose a current member of this portal.'},{status:403})
+    tenantId=String(actor.tenantId)
+  }
   if(targetUserId==='leo'){
     const {portalActor}=await import('@/services/leoBoundary')
     const actor=user.collection==='users'?await portalActor(payload,headers.get('host'),Number(user.id)).catch(()=>null):null
@@ -94,6 +103,11 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
     const chSpace = (channel as any).space
     const actualSpaceId = chSpace != null && typeof chSpace === 'object' ? chSpace.id : chSpace
 
+    if(human){
+      const {pairChannel}=await import('@/services/people')
+      if(await pairChannel(payload,headers.get('host'),Number(user.id),actualSpaceId,String(channel.slug))!==Number(channel.id))
+        return Response.json({message:'Could not verify both participants.'},{status:403})
+    }
     if(targetUserId==='leo'){
       const {ownsLeoDM}=await import('@/services/merchantReview')
       if(!await ownsLeoDM(payload,{tenantId:Number(tenantId),userId:Number(user.id),spaceId:Number(actualSpaceId),channelSlug:String(channel.slug)}))return Response.json({message:'Private channel unavailable.'},{status:403})
@@ -104,7 +118,7 @@ export const dmFindOrCreateHandler: PayloadHandler = async (req) => {
         slug: (channel as any).slug,
         name: (channel as any).name,
         type: (channel as any).type,
-        members: (channel as any).members,
+        members: human?(channel.members||[]).map(m=>typeof m==='object'?{id:m.id,name:m.name}:m):(channel as any).members,
         source: (channel as any).source,
       },
       dmSpaceId: actualSpaceId != null ? String(actualSpaceId) : dmSpaceId,

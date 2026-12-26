@@ -89,7 +89,13 @@ export const Messages: CollectionConfig = {
     listSearchableFields: ['channel', 'federationId'],
   },
   access: {
-    create: ({ req: { user } }) => Boolean(user),
+    create: async ({req,data})=>{
+      if(!req.user)return false
+      const slug=String(data?.channel||'')
+      if(!/^dm-/i.test(slug))return true
+      // Private writes must go through chat/send, which checks the participant pair.
+      return false
+    },
     read: readMessages,
     update: ({ req: { user } }) => {
       if (!user) return false

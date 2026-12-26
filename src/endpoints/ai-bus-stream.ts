@@ -54,7 +54,7 @@ export function broadcastToSubscribers(message: {
 
   // This tenant-wide stream cannot certify private room membership.
   // The Spaces client reads these handoffs through access-checked Messages.
-  if (protectedChannels.includes(message.channel || '')) return
+  if (/^dm-/i.test(message.channel || '') || protectedChannels.includes(message.channel || '')) return
   for (const sub of subscribers) {
     try {
       // Match tenant

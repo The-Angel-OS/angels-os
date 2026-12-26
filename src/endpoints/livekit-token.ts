@@ -222,6 +222,12 @@ export const liveKitTokenHandler: PayloadHandler = async (req) => {
     }
 
     try {
+      if(/^dm-/i.test(String(channelSlug))){
+        const {pairChannel}=await import('@/services/people')
+        const id=user.collection==='users'?await pairChannel(payload,req.headers.get('host'),Number(user.id),spaceId,String(channelSlug)):null
+        if(!id)return Response.json({error:'Private calls require both participants.'},{status:403})
+        roomName='private:'+id
+      }else{
       const memberships = await payload.find({
         collection: 'space-memberships',
         where: {
@@ -241,6 +247,7 @@ export const liveKitTokenHandler: PayloadHandler = async (req) => {
           { error: 'You are not a member of this space.' },
           { status: 403 },
         )
+      }
       }
     } catch {
       return Response.json({ error: 'Failed to verify space membership.' }, { status: 500 })

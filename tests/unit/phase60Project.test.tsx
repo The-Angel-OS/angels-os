@@ -13,7 +13,7 @@ it('restricts admin Leo reads to the host, space and user even with stale refs',
     .mockResolvedValueOnce({ rows: [{ id: 79 }] })
   const payload = { db: { pool: { query } } } as unknown as Payload
   const result = await leoReadScope(payload, 'test.site', 3, true)
-  expect(result.or).toHaveLength(2)
+  expect(result.or).toHaveLength(3)
   expect(result.or?.[1]).toEqual({
     and: [
       { tenant: { equals: 5 } },

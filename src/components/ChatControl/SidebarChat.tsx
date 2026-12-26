@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { verifiedLeo } from '@/utilities/privateChannel'
 import { Backdrop } from '@/components/Backdrop'
+import { LeoScope } from './LeoScope'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import Link from 'next/link'
@@ -194,6 +195,7 @@ function Panel({ tenantId, userId, className, spaceId, channelSlug }: ChatContro
             <>
               {' '}
               {/* Messages */}
+              <LeoScope userId={userId} tenantId={tenantId} spaceId={spaceId} channel={activeChannel}/>
               <MessageList
                 messages={messages}
                 isLoading={isLoading}

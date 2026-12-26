@@ -1,4 +1,5 @@
 import type { Payload, Where } from 'payload'
+import {sharedPairs,pairRead} from './people'
 import { ownsLeoDM } from './merchantReview'
 import { pool } from './guardianTurn'
 
@@ -97,7 +98,7 @@ export async function leoReadScope(
   const allowed: Where[] = []
   // PostgreSQL NOT ILIKE on the scalar slug. Preserve legacy null channels.
   const ordinary: Where = {
-    or: [{ channel: { not_like: 'dm-%-leo' } }, { channel: { exists: false } }],
+    or: [{ channel: { not_like: 'dm-%' } }, { channel: { exists: false } }],
   }
   if (base) allowed.push(base === true ? ordinary : { and: [base, ordinary] })
   if (host && Number.isSafeInteger(user) && user > 0) {
@@ -126,6 +127,9 @@ export async function leoReadScope(
               { channel: { equals: slug } },
             ],
           })
+        allowed.push({and:[{tenant:{equals:actor.tenantId}},{channel:{equals:'dm-'+user+'-nimue'}}]})
+        const pairs=await sharedPairs(payload,actor.tenantId,user)
+        allowed.push(...pairs.map(pairRead))
       }
     } catch {
       /* storage failures never grant private reads */
