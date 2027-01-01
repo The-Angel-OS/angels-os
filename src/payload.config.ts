@@ -195,6 +195,7 @@ import { setMembershipHandler } from '@/endpoints/set-membership'
 import { setMediaHandler } from '@/endpoints/set-media'
 import { resolveEditHandler } from '@/endpoints/resolve-edit'
 import { ensurePagesNavColumnsHandler } from '@/endpoints/ensure-pages-nav-columns'
+import { galleryReview } from '@/endpoints/leo-gallery-review'
 import { dmRosterHandler } from '@/endpoints/dm-roster'
 import { markReadHandler, unreadHandler } from '@/endpoints/chat-read-state'
 import { navRepairHandler } from '@/endpoints/nav-repair'
@@ -1684,6 +1685,7 @@ export default buildConfig({
     },
     // Virtual DM roster: every tenant member (+ LEO) as a DM marker, channel
     // created lazily on first use. GET; authenticated. ?tenantId=<id>.
+    {path:'/leo/gallery-review',method:'post',handler:galleryReview},
     {
       path: '/messages-ops/dm-roster',
       method: 'get',

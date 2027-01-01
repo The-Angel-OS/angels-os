@@ -57,6 +57,12 @@ export const chatSendHandler: PayloadHandler = async (req) => {
     return Response.json({ message: 'Missing required field: content' }, { status: 400 })
   }
 
+  const direct=/^dm-\d+-\d+$/.test(channel)
+  if(direct){
+    const {pairChannel}=await import('@/services/people')
+    if(req.user.collection!=='users'||!await pairChannel(req.payload,req.headers.get('host'),Number(req.user.id),space,channel).catch(()=>null))
+      return Response.json({message:'This conversation requires both members.'},{status:403})
+  }
   if(body.privateLeo===true || /^dm-.*-leo$/i.test(channel)){
     const {privateActor}=await import('@/services/leoBoundary')
     if(req.user.collection!=='users'||!await privateActor(req.payload,req.headers.get('host'),Number(req.user.id),Number(space),channel).catch(()=>null))
@@ -154,7 +160,7 @@ export const chatSendHandler: PayloadHandler = async (req) => {
     const isAdmin = checkRole(ADMIN_ROLES, req.user)
     const isPublicSpace = spaceVisibility === 'public'
 
-    if (!membership.docs?.length && !isAdmin && !isPublicSpace) {
+    if (!direct && !membership.docs?.length && !isAdmin && !isPublicSpace) {
       return Response.json({ message: 'You do not have access to this space' }, { status: 403 })
     }
   } catch (err) {
@@ -405,7 +411,7 @@ export const chatSendHandler: PayloadHandler = async (req) => {
         : typeof (content as { text?: unknown })?.text === 'string'
           ? ((content as { text: string }).text)
           : ''
-    if (plainTextForEmail.trim() && tenantId != null && !isSystemAuthor) {
+    if (!channel.startsWith("dm-") && plainTextForEmail.trim() && tenantId != null && !isSystemAuthor) {
       const senderUser = req.user as { id: number | string; name?: string; email?: string }
       const senderName = senderUser.name || senderUser.email?.split('@')[0] || 'A member'
       void dispatchSpaceMessageEmails(req.payload, {

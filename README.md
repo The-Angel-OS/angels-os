@@ -194,6 +194,8 @@ The Nimue 215 development build adds an edit plan to Stitch history. Save clip o
 
 [Phase 52 · Clearwater merchandise previews, traffic measures and transcript editing](docs/guardian-phase-fifty-two.md)
 
+[Phase 61 · People, voice rooms and photo review](docs/guardian-phase-sixty-one.md)
+
 [Phase 60 · Private Leo and video projects](docs/guardian-phase-sixty.md)
 
 [Phase 59 · Personal collections and merchant review](docs/guardian-phase-fifty-nine.md)

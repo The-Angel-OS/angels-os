@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { MessageCircle, X, Minus, ChevronDown, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 import { Backdrop } from '@/components/Backdrop'
+import { LeoScope } from './LeoScope'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { useChat } from './useChat'
@@ -156,7 +157,8 @@ export function MinimalistChat({
           </div>
 
           {/* Messages */}
-          <MessageList
+          <LeoScope userId={userId} tenantId={tenantId} spaceId={spaceId} channel={activeChannel}/>
+              <MessageList
             messages={messages}
             isLoading={isLoading}
             hasMore={hasMore}
@@ -232,7 +234,8 @@ export function MinimalistChat({
         {/* Body (hidden when minimized) */}
         {!isMinimized && (
           <>
-            <MessageList
+            <LeoScope userId={userId} tenantId={tenantId} spaceId={spaceId} channel={activeChannel}/>
+              <MessageList
               messages={messages}
               isLoading={isLoading}
               hasMore={hasMore}

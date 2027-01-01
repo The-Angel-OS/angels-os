@@ -19010,6 +19010,7 @@ async function addGalleryToPage(
     const {privateGallerySources}=await import('@/services/leoBoundary')
     if(!ctx.tenantId||!await privateGallerySources(payload,ctx.tenantId,Number(ctx.userId),input))
       return 'Error: Choose your own local photos and an existing post in this portal.'
+    return 'Gallery not published. Open the intended post, tap Review gallery photos in private Leo, check the date and choose the exact photos in order before publishing.'
   }
   const rawDocId = input.docId ?? input.postId ?? input.pageId
   const docId = rawDocId != null && /^\d+$/.test(String(rawDocId)) ? Number(rawDocId) : null

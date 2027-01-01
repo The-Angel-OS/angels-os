@@ -914,6 +914,7 @@ export const leoStreamHandler: PayloadHandler = async (req) => {
     wizardContext: rawWizardContext,
   } = body
 
+  if(/^dm-\d+-\d+$/.test(String(channelSlug)))return Response.json({message:'Open private Leo separately.'},{status:403})
   const privateLeo=isLeoThread(channelSlug)
   const actor=privateLeo && req.user?.collection==='users' && typeof channelSlug==='string'
     ?await privateActor(req.payload,req.headers.get('host'),Number(req.user.id),Number(spaceId),channelSlug).catch(()=>null):null

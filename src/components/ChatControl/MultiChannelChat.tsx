@@ -5,6 +5,7 @@ import { watchFor } from '@/services/guardianDesk'
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Hash, MessageSquare, Plus, X, PanelLeftClose, PanelLeftOpen, Settings, Bot, User, Search, Pin, Mail, Check } from 'lucide-react'
+import { LeoScope } from './LeoScope'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { useChat, CATCH_ALL_SLUG } from './useChat'
@@ -1032,6 +1033,9 @@ export function MultiChannelChat({
                   Clear
                 </button>
               </div>
+            )}
+            {selfUserId && activeChannel === leoDMChannel?.slug && (
+              <LeoScope userId={String(selfUserId)} tenantId={tenantId} spaceId={String(activeSpaceId)} channel={activeChannel} />
             )}
             <MessageList
               messages={filteredMessages}

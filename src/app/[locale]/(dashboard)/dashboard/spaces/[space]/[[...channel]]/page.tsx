@@ -29,6 +29,7 @@ export default async function SpaceDeepLinkPage({
   return (
     <div className="-m-3 md:-m-6 flex h-[calc(100vh-3.5rem)] flex-col">
       <SpacesChat
+        tenantId={tenant?.id != null ? String(tenant.id) : undefined}
         liveKitEnabled={liveKitEnabled}
         initialSpaceSlug={decodeURIComponent(space)}
         initialChannel={channel?.[0] ? decodeURIComponent(channel[0]) : undefined}
