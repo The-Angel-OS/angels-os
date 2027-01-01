@@ -36,6 +36,7 @@ export function VideoHarvesterPanel({
   refreshSignal = 0,
   onHarvestComplete,
 }: VideoHarvesterPanelProps) {
+  const [research,setResearch]=useState<{total:number;checked:string}|null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
@@ -81,6 +82,7 @@ export function VideoHarvesterPanel({
         const data = (await res.json()) as {
           config?: HarvesterConfig
           profiles?: HarvesterProfileSummary[]
+          research?: {total:number;checked:string}|null
           lastReceipt?: HarvesterAuditReceipt | null
           youtube?: { connected?: boolean; channelTitle?: string }
           youtubeAccounts?: Array<{
@@ -93,6 +95,7 @@ export function VideoHarvesterPanel({
         if (data.config) setConfig(data.config)
         if (Array.isArray(data.profiles)) setProfiles(data.profiles)
         if (Array.isArray(data.youtubeAccounts)) setYtAccounts(data.youtubeAccounts)
+        setResearch(data.research??null)
         setReceipt(data.lastReceipt ?? null)
         setYtConnected(Boolean(data.youtube?.connected))
         setYtChannelTitle(data.youtube?.channelTitle)
@@ -428,6 +431,7 @@ export function VideoHarvesterPanel({
 
   return (
     <section className="rounded-lg border border-border bg-card p-5 space-y-5">
+      {tenantId===46 && research && <div className="text-sm">Private research archive · {research.total} likes · {research.checked?'Last import '+new Date(research.checked).toLocaleString():'Awaiting import'} <a className="underline" href="/api/guardian/research">Open public research brief</a></div>}
       {/* Header + Immediate Action Buttons */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">

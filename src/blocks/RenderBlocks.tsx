@@ -1,3 +1,4 @@
+import { Conversation } from './Conversation/Component'
 import { StreetSign } from './StreetSign/StreetSign'
 import { readSign, signName } from '@/utilities/streetSignBlock'
 import { Player } from '@/components/Interactive/Player'
@@ -66,6 +67,7 @@ export type DocContext = {
 }
 
 const blockComponents = {
+  conversation: Conversation,
   archive: ArchiveBlock,
   banner: BannerBlock,
   carousel: CarouselBlock,

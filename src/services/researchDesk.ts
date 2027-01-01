@@ -11,11 +11,15 @@ export async function refreshResearch(payload:Payload){
  const config=await getJsonSetting<{enabled:boolean;sourceMode:string;sourceAccountKey?:string}>(payload,profile,'profile')
  if(!config?.enabled||config.sourceMode!=='liked')return
  const {fetchLikedYouTubeVideos}=await import('../lib/youtube/youtubeOAuth')
- const liked=await fetchLikedYouTubeVideos(payload,46,{accountKey:config.sourceAccountKey||'default',maxResults:350})
+ const liked=await fetchLikedYouTubeVideos(payload,46,{accountKey:config.sourceAccountKey||'default',maxResults:5000,researchArchive:true})
+ if(!liked.length)throw Error('No likes returned. Preserve previous research snapshot.')
+ const unique=[...new Map(liked.map(v=>[v.videoId,v])).values()]
+ await pool(payload).query("insert into guardian_likes(tenant_id,video_id,title,channel,liked_at) select 46,x.id,x.title,x.channel,x.liked from jsonb_to_recordset($1::jsonb) as x(id text,title text,channel text,liked timestamptz) on conflict(tenant_id,video_id) do update set title=excluded.title,channel=excluded.channel,liked_at=coalesce(excluded.liked_at,guardian_likes.liked_at),observed_at=now()",[JSON.stringify(unique.map(v=>({id:v.videoId,title:v.title,channel:v.channelTitle,liked:v.likedAt||null})))])
  const {rows}=await pool(payload).query(`SELECT DISTINCT video_meta->>'videoId' AS video FROM posts WHERE tenant_id=46
   AND _status='published' AND access='public' AND published_on<=now() AND source_type='youtube'
   AND video_meta->>'videoId'=ANY($1::text[])`,[liked.map(v=>v.videoId)])
  await setJsonSetting(payload,scope,'published',{checked:new Date().toISOString(),videos:rows.map(r=>r.video)},{isPrivate:true})
+ return {scanned:unique.length,publicMatches:rows.length}
 }
 
 export const archiveSQL=`WITH archive AS MATERIALIZED (

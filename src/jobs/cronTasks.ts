@@ -472,10 +472,23 @@ const cloudflareTask: TaskConfig<any> = {
   schedule: [{ cron: '0 7 * * * *', queue: CRON_QUEUE }],
 } as TaskConfig<any>
 
+// Independent from the publishing harvester. Profile enablement is checked by refreshResearch.
+const uapLikesTask: TaskConfig<any> = {
+  slug: 'uap-likes',
+  label: 'UAP · private liked video research',
+  handler: async ({req}) => {
+    const {refreshResearch}=await import('@/services/researchDesk')
+    const result=await refreshResearch(req.payload)
+    return {output:result || {skipped:true}}
+  },
+  retries: 1,
+  schedule:[{cron:'0 32 4 * * *',queue:CRON_QUEUE}],
+} as TaskConfig<any>
+
 export const cronTasks: TaskConfig<any>[] = (SPECS.map((spec) => ({
   slug: spec.slug,
   handler: async ({ req }) => callHandler(spec.handler, req, spec.path, spec.slug),
   label: spec.slug,
   retries: spec.retries,
   schedule: [{ cron: spec.cron, queue: CRON_QUEUE }],
-})) as TaskConfig<any>[]).concat(visitorSweepTask, cloudflareTask)
+})) as TaskConfig<any>[]).concat(visitorSweepTask, cloudflareTask, uapLikesTask)

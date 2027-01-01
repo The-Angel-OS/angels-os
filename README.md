@@ -211,3 +211,5 @@ The Nimue 215 development build adds an edit plan to Stitch history. Save clip o
 [Phase 54 · Daily picks and sandbox size reviews](docs/guardian-phase-fifty-four.md)
 
 [Phase 53 · Clearwater Today, variant reviews, menu order and quest progress](docs/guardian-phase-fifty-three.md)
+
+[Phase 62 · Conversational Interface, research and contact activity](docs/guardian-phase-sixty-two.md)
