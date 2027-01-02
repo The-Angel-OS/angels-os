@@ -283,7 +283,7 @@ export async function getValidYouTubeAccessToken(
 export async function fetchLikedYouTubeVideos(
   payload: Payload,
   tenantId: number | string,
-  opts?: { accountKey?: string | null; maxResults?: number; likedWithinDays?: number | null },
+  opts?: { accountKey?: string | null; maxResults?: number; likedWithinDays?: number | null; researchArchive?: boolean },
 ): Promise<LikedYouTubeVideoItem[]> {
   const token = await getValidYouTubeAccessToken(payload, tenantId, opts?.accountKey)
   if (!token) {
@@ -292,7 +292,7 @@ export async function fetchLikedYouTubeVideos(
     )
   }
 
-  const targetMax = Math.max(1, Math.min(600, opts?.maxResults ?? 350))
+  const targetMax = Math.max(1, Math.min(opts?.researchArchive && Number(tenantId)===46 ? 5000 : 600, opts?.maxResults ?? 350))
   const cutoffMs =
     opts?.likedWithinDays && opts.likedWithinDays > 0
       ? Date.now() - opts.likedWithinDays * 86_400_000
@@ -423,7 +423,7 @@ export async function fetchLikedYouTubeVideos(
       signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) {
-      if (collected.length > 0) break
+      if (collected.length > 0 && !opts?.researchArchive) break
       const errTxt = await res.text().catch(() => '')
       throw new Error(`YouTube videos.list(myRating=like) HTTP ${res.status}: ${errTxt.slice(0, 180)}`)
     }
@@ -458,7 +458,7 @@ export async function fetchLikedYouTubeVideos(
       if (collected.length >= targetMax) break
     }
 
-    if (!json.nextPageToken) break
+    if (!json.nextPageToken || nextPageToken===json.nextPageToken) break
     nextPageToken = json.nextPageToken
   }
 

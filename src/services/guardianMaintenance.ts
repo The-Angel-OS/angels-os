@@ -49,8 +49,7 @@ export async function daily(payload:Payload){
   await setSetting(payload,scope,'guardian-shorts',JSON.stringify(await opportunity()),{isPrivate:true})
   const {inspectPlaces}=await import('./placeAudit')
   await inspectPlaces(payload).catch(()=>payload.logger?.warn?.('Channel audit unavailable'))
-  const {refreshResearch}=await import('./researchDesk')
-  await refreshResearch(payload).catch(()=>payload.logger?.warn?.('UAP feed refresh unavailable'))
+  // Private UAP likes have an independent daily task in cronTasks.
   const {collectFieldNote}=await import('./fieldNotes')
   await collectFieldNote(payload).catch(()=>payload.logger?.warn?.('Archive comparison unavailable'))
   await import('./researchWatch').then(m=>m.scan(payload)).catch(()=>payload.logger?.warn?.('Research watch unavailable'))

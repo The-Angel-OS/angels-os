@@ -432,7 +432,13 @@ function ContactsTab({ onChanged }: { onChanged: () => void }) {
                       className="rounded"
                     />
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs">{c.email}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{c.email}
+                    <details className="mt-1 max-w-xs whitespace-normal font-sans">
+                      <summary className="cursor-pointer text-primary">Activity · {c.source==='clerk-lms'?'Clerk LMS':c.source}</summary>
+                      <ol className="space-y-1 py-2">{c.activity?.map((a,i)=><li key={i}>{a}</li>)}</ol>
+                      <small>Recorded sends do not confirm inbox delivery.</small>
+                      <a className="block underline" href={'/admin/collections/contacts/'+c.id}>Edit notes and tags</a>
+                    </details></td>
                   <td className="px-3 py-2 hidden md:table-cell">{c.name || '—'}</td>
                   <td className="px-3 py-2 hidden lg:table-cell">
                     <SourceBadge source={c.source} />

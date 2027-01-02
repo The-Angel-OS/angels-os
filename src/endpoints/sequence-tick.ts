@@ -35,6 +35,7 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
 
   // Same shared-secret gate the other cron endpoints use.
   const secret = process.env.CRON_SECRET
+  if (!secret) return Response.json({error:'Scheduler unavailable'},{status:503})
   if (secret) {
     const auth = req.headers.get('authorization') || ''
     if (auth !== `Bearer ${secret}`) {
@@ -105,8 +106,8 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
         stopped++
         continue
       }
-      if (!contact?.email || contact.contactStatus === 'unsubscribed') {
-        await finish('stopped', 'unsubscribed')
+      if (!contact?.email || contact.contactStatus === 'unsubscribed' || contact.contactStatus === 'bounced' || !contact.unsubscribeToken) {
+        await finish('stopped', contact?.contactStatus === 'unsubscribed' ? 'unsubscribed' : 'failed')
         stopped++
         continue
       }
@@ -175,6 +176,11 @@ export const sequenceTickHandler: PayloadHandler = async (req) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any)
 
+        // Audit after successful advancement. Never retry a send due to an audit failure.
+        try {
+          const {pool}=await import('@/services/guardianTurn')
+          await pool(payload).query('insert into guardian_contact_actions(tenant_id,contact_id,enrollment,step,recorded_at) values($1,$2,$3,$4,$5) on conflict do nothing',[tenantId,contact.id,enrollment.id,nextIndex,now])
+        } catch {payload.logger?.warn?.('Sequence activity capture unavailable')}
         sent++
         const nextDailyCount = (dailySentByTenant.get(tenantKey) || 0) + 1
         dailySentByTenant.set(tenantKey, nextDailyCount)

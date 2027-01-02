@@ -30,6 +30,7 @@ export interface ContactRecord {
   email: string
   name: string | null
   source: string
+  activity?:string[]
   sourceId: string | null
   tags: string[]
   contactStatus: string
@@ -232,12 +233,31 @@ export async function getContacts(filters?: {
     overrideAccess: true,
   })
 
+  const {pool}=await import('@/services/guardianTurn')
+  const {rows}=await pool(payload).query(
+    "select e.contact_id,s.name,e.status,e.current_step,e.last_sent_at,e.next_send_at,e.send_failures,e.stopped_reason,s.is_active,e.enrolled_at, (select count(*) from sequences_steps st where st._parent_id=s.id) steps,(select json_agg(json_build_object('step',a.step,'at',a.recorded_at) order by a.step) from guardian_contact_actions a where a.tenant_id=e.tenant_id and a.contact_id=e.contact_id and a.enrollment=e.id) records from sequence_enrollments e join sequences s on s.id=e.sequence_id and s.tenant_id=e.tenant_id where e.tenant_id=$1 and e.contact_id=any($2::integer[]) order by e.enrolled_at desc",
+    [tenantId,result.docs.map(d=>d.id)])
+  const stamp=(v:string)=>new Date(v).toISOString().slice(0,16).replace('T',' ')+' UTC'
   const contacts: ContactRecord[] = result.docs.map((doc: any) => ({
     id: doc.id,
     email: doc.email,
     name: doc.name || null,
     source: doc.source || 'manual',
     sourceId: doc.sourceId || null,
+    activity:[
+      'Added '+stamp(doc.createdAt)+' · '+(doc.source==='clerk-lms'?'Clerk LMS import':doc.source||'Manual'),
+      ...(doc.lastInvitedAt?['Last invitation '+stamp(doc.lastInvitedAt)]:[]),
+      ...(doc.lastEmailedAt?['Campaign sends '+doc.emailCount+' · last '+stamp(doc.lastEmailedAt)]:[]),
+      ...rows.filter(r=>Number(r.contact_id)===Number(doc.id)).flatMap(r=>[
+        r.name+' · enrolled '+stamp(r.enrolled_at),
+        r.current_step+' of '+r.steps+' sends recorded'+(r.last_sent_at?' · last '+stamp(r.last_sent_at):''),
+        ...(r.records||[]).map((a:{step:number;at:string})=>'Step '+a.step+' · '+stamp(a.at)),
+        ['unsubscribed','bounced'].includes(doc.contactStatus)?'Suppressed · '+doc.contactStatus:
+          !r.is_active?'Paused':r.status!=='active'?r.status+' '+(r.stopped_reason||''):
+          r.next_send_at?(new Date(r.next_send_at).getTime()<=Date.now()?'Queued under daily cap · due ':'Next due ')+stamp(r.next_send_at):'No date scheduled',
+        ...(Number(r.send_failures)?['Failures '+r.send_failures]:[])
+      ]),
+    ],
     tags: doc.tags || [],
     contactStatus: doc.contactStatus || 'lead',
     inviteStatus: doc.inviteStatus || 'not-invited',

@@ -1685,6 +1685,8 @@ export default buildConfig({
     },
     // Virtual DM roster: every tenant member (+ LEO) as a DM marker, channel
     // created lazily on first use. GET; authenticated. ?tenantId=<id>.
+    {path:'/people/calls',method:'post',handler:async req=>(await import('./services/calls')).calls(req)},
+    {path:'/leo/conversations',method:'post',handler:async req=>(await import('./services/conversations')).converse(req)},
     {path:'/leo/gallery-review',method:'post',handler:galleryReview},
     {
       path: '/messages-ops/dm-roster',

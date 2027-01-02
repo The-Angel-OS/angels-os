@@ -16,6 +16,7 @@ import { FormBlock } from '@/blocks/Form/config'
 import { MediaBlock } from '@/blocks/MediaBlock/config'
 import { Calendar } from '@/blocks/Calendar/config'
 import { Donation } from '@/blocks/Donation/config'
+import {Conversation} from '@/blocks/Conversation/config'
 import { GoogleReviews } from '@/blocks/GoogleReviews/config'
 import { MediaText } from '@/blocks/MediaText/config'
 import { TicketForm } from '@/blocks/TicketForm/config'
@@ -237,6 +238,7 @@ export const Pages: CollectionConfig = {
                 MerlinControl,
                 Gallery,
                 GlobeAtlas,
+                Conversation,
                 GoogleReviews,
                 MediaText,
                 TicketForm,

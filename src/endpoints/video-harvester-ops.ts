@@ -121,6 +121,7 @@ export const harvesterConfigGetHandler: PayloadHandler = async (req) => {
     config,
     youtube,
     youtubeAccounts,
+    research: Number(tenantId)===46 ? (await (await import('@/services/guardianTurn')).pool(req.payload).query('select count(*)::int as total,max(observed_at) as checked from guardian_likes where tenant_id=46')).rows[0] : null,
     lastReceipt,
     profiles,
   })
