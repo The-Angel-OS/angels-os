@@ -4,7 +4,7 @@
  * dead address must stop rather than retry forever, and a slow tick must not
  * let step 3 drift days late.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockSendEmail = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock('@/utilities/resolveEmailSender', () => ({
@@ -44,7 +44,7 @@ function makeReq(docs: unknown[]) {
     find: vi.fn().mockResolvedValue({ docs }),
     update: vi.fn().mockResolvedValue({}),
   }
-  const req = new Request('http://localhost/api/sequence-ops/tick', { method: 'POST' })
+  const req = new Request('http://localhost/api/sequence-ops/tick', { method: 'POST', headers: { Authorization: 'Bearer test-scheduler' } })
   return Object.assign(req, { payload }) as never
 }
 
@@ -55,7 +55,22 @@ const updateArg = (req: unknown, i = 0) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
-  delete process.env.CRON_SECRET
+  vi.stubEnv('CRON_SECRET', 'test-scheduler')
+})
+
+afterEach(() => vi.unstubAllEnvs())
+
+it('fails closed if the scheduler has no secret', async () => {
+  vi.stubEnv('CRON_SECRET', '')
+  expect((await sequenceTickHandler(makeReq([enrolment()]))).status).toBe(503)
+  expect(mockSendEmail).not.toHaveBeenCalled()
+})
+
+it.each([{contactStatus:'bounced',unsubscribeToken:'abc'}, {contactStatus:'active',unsubscribeToken:''}])('suppresses ineligible contacts %o', async (fields) => {
+  const req=makeReq([enrolment({contact:{...enrolment().contact,...fields}})])
+  await sequenceTickHandler(req)
+  expect(mockSendEmail).not.toHaveBeenCalled()
+  expect(updateArg(req).data.status).toBe('stopped')
 })
 
 describe('sequence tick — sending', () => {
